@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v24",
+  "./app.js?v=pwa-v25",
   "./styles.css?v=pwa-v6",
   "./login-background.svg",
   "./login.html",
@@ -28,6 +28,7 @@ const state = {
   profile: null,
   sources: [],
   activeCategory: "",
+  activeDashboard: "manning",
   spreadsheetId: "",
   sheetName: "",
   headerRowNumber: 0,
@@ -163,10 +164,37 @@ function selectDashboardView(dashboard) {
   const title = dashboardTitles[dashboard];
   if (!title) return;
 
-  const isManning = dashboard === "manning";
-  els.manningDashboardView.classList.toggle("hidden", !isManning);
-  els.comingSoonView.classList.toggle("hidden", isManning);
-  els.comingSoonTitle.textContent = title;
+  state.activeDashboard = dashboard;
+  updateDashboardView(dashboard);
+  const isDataDashboard = dashboard === "manning" || dashboard === "masterlist";
+  if (!isDataDashboard) return;
+
+  const source = state.sources.find((item) =>
+    normalizeHeader(item.category) === dashboard
+  );
+  if (!source) {
+    state.activeCategory = "";
+    state.spreadsheetId = "";
+    state.sheetName = "";
+    renderSourceOptions();
+    setSelectPlaceholder(els.sheetSelect, "No dashboard assigned");
+    clearTableData();
+    showEmptyState(
+      `${title} dashboard not assigned`,
+      `Ask your master administrator to assign the ${title} dashboard to your account.`,
+    );
+    return;
+  }
+  if (state.activeCategory !== source.category || !state.spreadsheetId) {
+    selectSource(source.category);
+  }
+}
+
+function updateDashboardView(dashboard) {
+  const isDataDashboard = dashboard === "manning" || dashboard === "masterlist";
+  els.manningDashboardView.classList.toggle("hidden", !isDataDashboard);
+  els.comingSoonView.classList.toggle("hidden", isDataDashboard);
+  els.comingSoonTitle.textContent = dashboard.toUpperCase();
   document.querySelectorAll("[data-dashboard]").forEach((item) => {
     const isActive = item.dataset.dashboard === dashboard;
     item.classList.toggle("active", isActive);
@@ -219,14 +247,20 @@ async function loadAssignedDashboard() {
       ? source.allowed_sheets
       : [source.sheet_name]
   }));
-  state.activeCategory = state.sources[0].category;
   renderSourceOptions();
-  selectSource(state.activeCategory);
+  selectDashboardView(state.activeDashboard);
 }
 
 function selectSource(category) {
   const source = state.sources.find((item) => item.category === category);
   if (!source) return;
+  const dashboard = ["manning", "masterlist"].find((item) =>
+    normalizeHeader(source.category) === item
+  );
+  if (dashboard) {
+    state.activeDashboard = dashboard;
+    updateDashboardView(dashboard);
+  }
   state.activeCategory = category;
   state.spreadsheetId = source.spreadsheetId;
   state.sheetName = source.sheetName || "";
@@ -353,7 +387,11 @@ async function loadSheetData() {
     if (isEmployeeSummarySheet()) {
       const missingHeaders = EMPLOYEE_SUMMARY_HEADERS.filter((header) => !state.headers.some((item) => normalizeHeader(item) === normalizeHeader(header)));
       if (missingHeaders.length) {
-        const sheetLabel = isConsolidatedSheet() ? "Consolidated sheet" : "Manning sheet";
+        const sheetLabel = isMasterlistDashboard()
+          ? "Masterlist sheet"
+          : isConsolidatedSheet()
+          ? "Consolidated sheet"
+          : "Manning sheet";
         toast(`${sheetLabel} is missing columns: ${missingHeaders.join(", ")}`);
       }
     }
@@ -955,7 +993,12 @@ function getVisibleColumnIndices() {
 
 function isManningSheet() {
   const sheetName = normalizeHeader(state.sheetName);
-  return sheetName === "manning" || sheetName === "manningsheet";
+  return state.activeDashboard === "manning" &&
+    (sheetName === "manning" || sheetName === "manningsheet");
+}
+
+function isMasterlistDashboard() {
+  return state.activeDashboard === "masterlist";
 }
 
 function isConsolidatedSheet() {
@@ -964,7 +1007,7 @@ function isConsolidatedSheet() {
 }
 
 function isEmployeeSummarySheet() {
-  return isManningSheet() || isConsolidatedSheet();
+  return isManningSheet() || isMasterlistDashboard() || isConsolidatedSheet();
 }
 
 function normalizeHeader(header) {
