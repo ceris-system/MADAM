@@ -375,6 +375,7 @@ dialog form { padding: 22px; }
 .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 20px; }
 .dialog-header h2 { margin: 0; font-size: 20px; }
 .close-button { border: 0; background: transparent; color: #8791a3; font-size: 25px; cursor: pointer; }
+.dialog-message { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 dialog label { display: block; color: #5f6a7d; font-size: 12px; font-weight: 700; margin-top: 12px; }
 .field-help { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
@@ -526,23 +527,6 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 .user-list th { position: static; color: var(--muted); }
 .user-list td { max-width: 240px; white-space: normal; overflow-wrap: anywhere; }
 .user-list tbody tr:hover { background: #fafcff; }
-
-#toast {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  max-width: 360px;
-  padding: 12px 16px;
-  border-radius: 8px;
-  background: var(--navy);
-  color: #fff;
-  font-size: 13px;
-  opacity: 0;
-  transform: translateY(10px);
-  pointer-events: none;
-  transition: .2s ease;
-}
-#toast.visible { opacity: 1; transform: translateY(0); }
 
 @media (max-width: 900px) {
   body { grid-template-columns: 74px minmax(0, 1fr); }

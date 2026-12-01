@@ -298,6 +298,85 @@ function uniqueEmployeeRow(table: EmployeeTable, empCode: string): number {
   return matches[0];
 }
 
+function hasCellData(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  return String(value).trim() !== "";
+}
+
+function nextAvailableRowIndex(table: EmployeeTable): number {
+  for (let index = table.values.length - 1; index > table.headerRowIndex; index--) {
+    if ((table.values[index] || []).some(hasCellData)) return index + 1;
+  }
+  return table.headerRowIndex + 1;
+}
+
+function hasDateValue(value: unknown): boolean {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "string") return false;
+  const text = value.trim();
+  if (!text) return false;
+
+  const isValidDate = (year: number, month: number, day: number) => {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month - 1 &&
+      date.getUTCDate() === day;
+  };
+  const isoDate = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoDate) {
+    return isValidDate(Number(isoDate[1]), Number(isoDate[2]), Number(isoDate[3]));
+  }
+  const localeDate = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (localeDate) {
+    const first = Number(localeDate[1]);
+    const second = Number(localeDate[2]);
+    const parsedYear = Number(localeDate[3]);
+    const year = parsedYear < 100 ? parsedYear + 2000 : parsedYear;
+    return isValidDate(year, first, second) ||
+      isValidDate(year, second, first);
+  }
+  return !Number.isNaN(Date.parse(text));
+}
+
+function inactiveTransferColumnIndexes(table: EmployeeTable) {
+  const findUniqueColumn = (matches: boolean[]) => {
+    const indexes = matches
+      .map((matchesHeader, index) => matchesHeader ? index : -1)
+      .filter((index) => index >= 0);
+    return indexes.length === 1 ? indexes[0] : -1;
+  };
+  return {
+    status: findUniqueColumn(table.headers.map((header) =>
+      normalizeHeader(header) === "status"
+    )),
+    lastDay: findUniqueColumn(table.headers.map((header) =>
+      normalizeHeader(header) === "lastday"
+    )),
+    percentage: findUniqueColumn(table.headers.map((header) =>
+      String(header).trim() === "%"
+    )),
+    transferStatus: findUniqueColumn(table.headers.map((header) =>
+      normalizeHeader(header) === "transferstatus"
+    )),
+    coordinatorRemarks: findUniqueColumn(table.headers.map((header) =>
+      normalizeHeader(header) === "coorremarks"
+    )),
+  };
+}
+
+function isReadyForInactiveTransfer(
+  row: unknown[],
+  columns: ReturnType<typeof inactiveTransferColumnIndexes>,
+): boolean {
+  if (Object.values(columns).some((index) => index < 0)) return false;
+  const status = String(row[columns.status] ?? "").trim().toLowerCase();
+  return (status === "inactive" || status === "awol") &&
+    hasDateValue(row[columns.lastDay]) &&
+    hasCellData(row[columns.percentage]) &&
+    hasCellData(row[columns.transferStatus]) &&
+    hasCellData(row[columns.coordinatorRemarks]);
+}
+
 async function getDropdownOptions(category: string): Promise<DropdownOptions> {
   const areaAssignments =
     areaAssignmentsByDashboard[normalizeHeader(category)] || [];
@@ -469,9 +548,6 @@ Deno.serve(async (request: Request) => {
         body.changes,
         action === "append" ? appendFields : updateFields,
       );
-      if (action === "update" && changes.length === 0) {
-        throw new HttpError(400, "Change at least one editable field.");
-      }
       if (action === "append" && !changes.some((change) => change.field === "empcode")) {
         throw new HttpError(400, "EMPCODE is required when adding an employee.");
       }
@@ -546,26 +622,124 @@ Deno.serve(async (request: Request) => {
       ) {
         throw new HttpError(409, "That EMPCODE is already in use.");
       }
-      const requests = columnChanges.map((change) => {
-        return {
-          updateCells: {
-            range: {
+      const currentRow = table.values[rowIndex] || [];
+      const updatedRow = [...currentRow];
+      columnChanges.forEach((change) => {
+        updatedRow[change.columnIndex] = change.value;
+      });
+      const transferColumns = inactiveTransferColumnIndexes(table);
+      const shouldTransfer = action === "update" &&
+        isReadyForInactiveTransfer(updatedRow, transferColumns);
+      if (action === "update" && changes.length === 0 && !shouldTransfer) {
+        return jsonResponse({ unchanged: true, transferred: false });
+      }
+
+      const requests: Record<string, unknown>[] = columnChanges.map((change) => ({
+        updateCells: {
+          range: {
+            sheetId: sheet.sheetId,
+            startRowIndex: rowIndex,
+            endRowIndex: rowIndex + 1,
+            startColumnIndex: change.columnIndex,
+            endColumnIndex: change.columnIndex + 1,
+          },
+          rows: [{ values: [googleCellData(change)] }],
+          fields: googleCellFields(change),
+        },
+      }));
+      if (shouldTransfer) {
+        const inactiveSheets = (metadata.sheets || []).filter((item) =>
+          normalizeHeader(item.properties?.title) === "inactive"
+        );
+        if (inactiveSheets.length !== 1) {
+          throw new HttpError(
+            400,
+            "Could not uniquely find the INACTIVE sheet. The source row was not changed.",
+          );
+        }
+        const inactiveSheetName = inactiveSheets[0].properties?.title;
+        if (!inactiveSheetName) {
+          throw new HttpError(
+            400,
+            "The INACTIVE sheet is missing its tab name. The source row was not changed.",
+          );
+        }
+        const inactiveSheet = findSheet(metadata, inactiveSheetName);
+        const inactiveTable = await getEmployeeTable(
+          spreadsheetId,
+          inactiveSheetName,
+        );
+        const matchingHeaders = table.headers.length === inactiveTable.headers.length &&
+          table.headers.every((header, index) =>
+            normalizeHeader(header) === normalizeHeader(inactiveTable.headers[index])
+          );
+        if (!matchingHeaders) {
+          throw new HttpError(
+            400,
+            "The MANNING and INACTIVE sheets have different columns. The source row was not changed.",
+          );
+        }
+        if (matchingEmployeeRows(inactiveTable, empCode).length) {
+          throw new HttpError(
+            409,
+            `EMPCODE ${empCode} already exists in INACTIVE. The source row was not changed.`,
+          );
+        }
+        const destinationRowIndex = nextAvailableRowIndex(inactiveTable);
+        const inactiveRowCount = inactiveSheet.gridProperties?.rowCount;
+        if (typeof inactiveRowCount !== "number") {
+          throw new HttpError(
+            500,
+            "Could not determine the INACTIVE sheet row count. The source row was not changed.",
+          );
+        }
+        if (destinationRowIndex >= inactiveRowCount) {
+          requests.push({
+            appendDimension: {
+              sheetId: inactiveSheet.sheetId,
+              dimension: "ROWS",
+              length: destinationRowIndex - inactiveRowCount + 1,
+            },
+          });
+        }
+        requests.push({
+          copyPaste: {
+            source: {
               sheetId: sheet.sheetId,
               startRowIndex: rowIndex,
               endRowIndex: rowIndex + 1,
-              startColumnIndex: change.columnIndex,
-              endColumnIndex: change.columnIndex + 1,
+              startColumnIndex: 0,
+              endColumnIndex: table.headers.length,
             },
-            rows: [{ values: [googleCellData(change)] }],
-            fields: googleCellFields(change),
+            destination: {
+              sheetId: inactiveSheet.sheetId,
+              startRowIndex: destinationRowIndex,
+              endRowIndex: destinationRowIndex + 1,
+              startColumnIndex: 0,
+              endColumnIndex: table.headers.length,
+            },
+            pasteType: "PASTE_NORMAL",
+            pasteOrientation: "NORMAL",
           },
-        };
-      });
+        });
+        requests.push({
+          deleteDimension: {
+            range: {
+              sheetId: sheet.sheetId,
+              dimension: "ROWS",
+              startIndex: rowIndex,
+              endIndex: rowIndex + 1,
+            },
+          },
+        });
+      }
       const result = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
         { method: "POST", body: JSON.stringify({ requests }) },
       );
-      return jsonResponse(result);
+      return jsonResponse(shouldTransfer
+        ? { ...result, transferred: true }
+        : result);
     }
 
     if (action === "delete") {

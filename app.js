@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v22",
-  "./styles.css?v=pwa-v5",
+  "./app.js?v=pwa-v23",
+  "./styles.css?v=pwa-v6",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -39,6 +39,7 @@ const state = {
   editingEmpCode: null,
   openingRow: false,
   savingRow: false,
+  deletingRow: false,
   isRefreshing: false,
   appUpdatePending: false,
   tableProgress: 0,
@@ -101,7 +102,11 @@ const els = {
   detailsSubtitle: document.querySelector("#detailsSubtitle"),
   detailsFields: document.querySelector("#detailsFields"),
   closeDetailsDrawerButton: document.querySelector("#closeDetailsDrawerButton"),
-  toast: document.querySelector("#toast")
+  noticeDialog: document.querySelector("#noticeDialog"),
+  noticeTitle: document.querySelector("#noticeTitle"),
+  noticeMessage: document.querySelector("#noticeMessage"),
+  confirmDialog: document.querySelector("#confirmDialog"),
+  confirmMessage: document.querySelector("#confirmMessage")
 };
 
 renderSourceOptions();
@@ -114,6 +119,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
 els.rowDialog.addEventListener("close", applyPendingAppUpdate);
+els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 document.querySelectorAll("[data-dashboard]").forEach((item) => {
@@ -465,7 +471,10 @@ async function checkForAppAssetUpdates() {
 }
 
 function reloadForAppUpdate() {
-  if (els.rowDialog.open || state.isRefreshing || state.savingRow) {
+  if (
+    els.rowDialog.open || els.noticeDialog.open || els.confirmDialog.open ||
+    state.isRefreshing || state.savingRow || state.deletingRow
+  ) {
     state.appUpdatePending = true;
     toast("An update is ready and will apply after you finish this task.");
     return;
@@ -474,8 +483,11 @@ function reloadForAppUpdate() {
 }
 
 function applyPendingAppUpdate() {
-  if (!state.appUpdatePending || state.isRefreshing || state.savingRow) return;
-  if (els.rowDialog.open) return;
+  if (
+    !state.appUpdatePending || state.isRefreshing || state.savingRow ||
+    state.deletingRow
+  ) return;
+  if (els.rowDialog.open || els.noticeDialog.open || els.confirmDialog.open) return;
   state.appUpdatePending = false;
   window.location.reload();
 }
@@ -703,7 +715,11 @@ function renderEmployeeFields(row, rawRow, options, isEditing) {
           control.setAttribute("aria-invalid", "true");
           if (control.dataset.duplicateNotified !== value) {
             control.dataset.duplicateNotified = value;
-            window.alert(`EMPCODE "${value}" already exists. Data will not be saved.`);
+            showNoticeModal(
+              `EMPCODE "${value}" already exists. Data will not be saved.`,
+              "Duplicate EMPCODE",
+              () => clearDuplicateEmployeeCode(control),
+            );
             clearDuplicateEmployeeCode(control);
           }
         });
@@ -818,8 +834,11 @@ async function saveRow(event) {
     return;
   }
   if (!isEditing && duplicateEmployeeCodeExists(empCodeControl.value)) {
-    window.alert(`EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`);
-    clearDuplicateEmployeeCode(empCodeControl);
+    showNoticeModal(
+      `EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`,
+      "Duplicate EMPCODE",
+      () => clearDuplicateEmployeeCode(empCodeControl),
+    );
     return;
   }
   const changes = controls
@@ -828,32 +847,40 @@ async function saveRow(event) {
       field: control.dataset.field,
       value: control.value,
     }));
-  if (isEditing && !changes.length) {
-    els.rowDialog.close();
-    toast("No changes to save.");
-    return;
-  }
-
   state.savingRow = true;
   els.saveRowButton.disabled = true;
   els.saveRowButton.textContent = "Saving...";
   els.rowMessage.textContent = "";
   els.rowMessage.classList.remove("error");
   try {
-    await api(isEditing ? "update" : "append", {
+    const result = await api(isEditing ? "update" : "append", {
       sheetName: state.sheetName,
       empCode: state.editingEmpCode,
       changes
     });
+    if (isEditing && result?.unchanged) {
+      els.rowDialog.close();
+      toast("No changes to save.");
+      return;
+    }
     const refreshed = await loadSheetData();
     els.rowDialog.close();
-    toast(refreshed
-      ? (isEditing ? "Row updated" : "Row added")
-      : "Row saved, but the table could not be refreshed.");
+    if (isEditing && result?.transferred) {
+      toast(refreshed
+        ? "Employee transferred to the INACTIVE sheet."
+        : "Employee transferred to the INACTIVE sheet, but the Manning table could not be refreshed.");
+    } else {
+      toast(refreshed
+        ? (isEditing ? "Row updated" : "Row added")
+        : "Row saved, but the table could not be refreshed.");
+    }
   } catch (error) {
     if (!isEditing && error.message === "That EMPCODE is already in use.") {
-      window.alert(`EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`);
-      clearDuplicateEmployeeCode(empCodeControl);
+      showNoticeModal(
+        `EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`,
+        "Duplicate EMPCODE",
+        () => clearDuplicateEmployeeCode(empCodeControl),
+      );
       return;
     }
     els.rowMessage.textContent = error.message || "Could not save this row.";
@@ -871,19 +898,28 @@ async function deleteRow(rowIndex) {
     toast("Deleting is only available on the MANNING tab.");
     return;
   }
+  if (state.savingRow || state.deletingRow) return;
   const empCodeIndex = state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
   const empCode = String(state.rows[rowIndex]?.[empCodeIndex] ?? "").trim();
   if (empCodeIndex < 0 || !empCode) {
     toast("This employee has no EMPCODE. Refresh the table and try again.");
     return;
   }
-  if (!window.confirm(`Permanently delete the employee with EMPCODE ${empCode}?`)) return;
+  const confirmed = await confirmModal(`Permanently delete the employee with EMPCODE ${empCode}?`);
+  if (!confirmed) {
+    applyPendingAppUpdate();
+    return;
+  }
+  state.deletingRow = true;
   try {
     await api("delete", { sheetName: state.sheetName, empCode });
     const refreshed = await loadSheetData();
     toast(refreshed ? "Row deleted" : "Row deleted, but the table could not be refreshed.");
   } catch (error) {
     toast(error.message || "Could not delete this row.");
+  } finally {
+    state.deletingRow = false;
+    applyPendingAppUpdate();
   }
 }
 
@@ -970,8 +1006,24 @@ function formatDetailLabel(header) {
 }
 
 function toast(message) {
-  els.toast.textContent = message;
-  els.toast.classList.add("visible");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => els.toast.classList.remove("visible"), 3200);
+  showNoticeModal(message);
+}
+
+function showNoticeModal(message, title = "Notification", onClose) {
+  els.noticeTitle.textContent = title;
+  els.noticeMessage.textContent = message;
+  if (onClose) els.noticeDialog.addEventListener("close", onClose, { once: true });
+  if (!els.noticeDialog.open) els.noticeDialog.showModal();
+}
+
+function confirmModal(message) {
+  if (els.confirmDialog.open) return Promise.resolve(false);
+  els.confirmMessage.textContent = message;
+  els.confirmDialog.returnValue = "";
+  return new Promise((resolve) => {
+    els.confirmDialog.addEventListener("close", () => {
+      resolve(els.confirmDialog.returnValue === "confirm");
+    }, { once: true });
+    els.confirmDialog.showModal();
+  });
 }

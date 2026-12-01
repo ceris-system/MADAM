@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v5" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v6" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -207,12 +207,37 @@
       </div>
     </dialog>
 
-    <div id="toast" role="status" aria-live="polite"></div>
+    <dialog id="noticeDialog" aria-labelledby="noticeTitle" aria-describedby="noticeMessage">
+      <form method="dialog">
+        <div class="dialog-header">
+          <h2 id="noticeTitle">Notification</h2>
+          <button class="close-button" type="submit" value="ok" aria-label="Close">×</button>
+        </div>
+        <p id="noticeMessage" class="dialog-message"></p>
+        <div class="dialog-actions">
+          <button class="primary-button" type="submit" value="ok">OK</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+      <form method="dialog">
+        <div class="dialog-header">
+          <h2 id="confirmTitle">Confirm action</h2>
+          <button class="close-button" type="submit" value="cancel" aria-label="Close">×</button>
+        </div>
+        <p id="confirmMessage" class="dialog-message"></p>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="submit" value="cancel" autofocus>Cancel</button>
+          <button class="primary-button" type="submit" value="confirm">Confirm</button>
+        </div>
+      </form>
+    </dialog>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v22"></script>
+    <script src="app.js?v=pwa-v23"></script>
   </body>
 </html>
