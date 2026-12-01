@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v21",
+  "./app.js?v=pwa-v22",
   "./styles.css?v=pwa-v5",
   "./login-background.svg",
   "./login.html",
@@ -149,6 +149,8 @@ function getActiveSource() {
 function selectDashboardView(dashboard) {
   const dashboardTitles = {
     manning: "MANNING",
+    sil: "SIL",
+    masterlist: "MASTERLIST",
     attendance: "ATTENDANCE",
     others: "OTHERS"
   };
