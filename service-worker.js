@@ -1,4 +1,4 @@
-const CACHE_NAME = "mama-sita-dashboard-v2";
+const CACHE_NAME = "mama-sita-dashboard-v3";
 const APP_SHELL = [
   new URL("./index.html", self.location).href,
   new URL("./styles.css?v=pwa-v1", self.location).href,

@@ -1,5 +1,5 @@
 const STORAGE = {
-  clientId: "apps-google-client-id",
+  apiKey: "apps-google-sheets-api-key",
   sources: "apps-google-spreadsheet-sources",
   activeCategory: "apps-google-active-spreadsheet-category",
   appRevision: "apps-dashboard-asset-revision"
@@ -26,12 +26,9 @@ const DEFAULT_SOURCE = {
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
 
 const state = {
-  accessToken: null,
-  tokenClient: null,
-  tokenClientClientId: null,
   installPrompt: null,
   checkingAppAssets: false,
-  clientId: localStorage.getItem(STORAGE.clientId) || "",
+  apiKey: localStorage.getItem(STORAGE.apiKey) || "",
   sources: [],
   activeCategory: "",
   spreadsheetId: DEFAULT_SOURCE.spreadsheetId,
@@ -40,8 +37,6 @@ const state = {
   sheets: [],
   headers: [],
   rows: [],
-  rowNumbers: [],
-  editingRowIndex: null,
   isRefreshing: false,
   appUpdatePending: false,
   tableProgress: 0,
@@ -57,7 +52,7 @@ const els = {
   settingsButton: document.querySelector("#settingsButton"),
   settingsDialog: document.querySelector("#settingsDialog"),
   settingsForm: document.querySelector("#settingsForm"),
-  clientIdInput: document.querySelector("#clientIdInput"),
+  apiKeyInput: document.querySelector("#apiKeyInput"),
   sourceSelect: document.querySelector("#sourceSelect"),
   deleteSourceButton: document.querySelector("#deleteSourceButton"),
   spreadsheetDialog: document.querySelector("#spreadsheetDialog"),
@@ -72,7 +67,6 @@ const els = {
   tableProgressPercent: document.querySelector("#tableProgressPercent"),
   tableProgressBar: document.querySelector("#tableProgressBar"),
   searchInput: document.querySelector("#searchInput"),
-  tableAddButton: document.querySelector("#tableAddButton"),
   addAppButton: document.querySelector("#addAppButton"),
   tableHead: document.querySelector("#tableHead"),
   tableBody: document.querySelector("#tableBody"),
@@ -81,10 +75,6 @@ const els = {
   visibleCount: document.querySelector("#visibleCount"),
   lastUpdated: document.querySelector("#lastUpdated"),
   connectionLabel: document.querySelector("#connectionLabel"),
-  rowDialog: document.querySelector("#rowDialog"),
-  rowDialogTitle: document.querySelector("#rowDialogTitle"),
-  rowForm: document.querySelector("#rowForm"),
-  rowFields: document.querySelector("#rowFields"),
   detailsDrawer: document.querySelector("#detailsDrawer"),
   detailsAvatar: document.querySelector("#detailsAvatar"),
   detailsTitle: document.querySelector("#detailsTitle"),
@@ -94,7 +84,8 @@ const els = {
   toast: document.querySelector("#toast")
 };
 
-els.clientIdInput.value = state.clientId;
+localStorage.removeItem("apps-google-client-id");
+els.apiKeyInput.value = state.apiKey;
 state.sources = readSavedSources();
 const savedCategory = localStorage.getItem(STORAGE.activeCategory);
 state.activeCategory = state.sources.some((source) => source.category === savedCategory)
@@ -109,36 +100,39 @@ renderSourceOptions();
 localStorage.removeItem("apps-google-spreadsheet-id");
 localStorage.removeItem("apps-google-spreadsheet-url");
 localStorage.removeItem("apps-google-sheet-name");
+els.connectionLabel.textContent = state.apiKey ? "API key ready" : "API key required";
 
 els.settingsButton.addEventListener("click", () => els.settingsDialog.showModal());
 els.settingsForm.addEventListener("submit", (event) => {
   if (event.submitter?.value === "cancel") return;
   event.preventDefault();
-  const clientId = els.clientIdInput.value.trim();
-  if (!clientId) return;
-  if (clientId !== state.clientId) {
-    state.clientId = clientId;
-    state.tokenClient = null;
-    state.tokenClientClientId = null;
-    state.accessToken = null;
+  const apiKey = els.apiKeyInput.value.trim();
+  if (!apiKey) return;
+  const keyChanged = apiKey !== state.apiKey;
+  try {
+    localStorage.setItem(STORAGE.apiKey, apiKey);
+  } catch (error) {
+    toast(`Could not save the API key: ${error.message}`);
+    return;
+  }
+  if (keyChanged) {
+    state.apiKey = apiKey;
     state.sheets = [];
-    state.headers = [];
-    state.rows = [];
-    state.rowNumbers = [];
+    clearTableData();
     setSelectPlaceholder(els.sheetSelect, "Select a spreadsheet");
-    showEmptyState("Connect your spreadsheet", "Choose a Google Spreadsheet and sheet to manage app records.");
-    els.connectionLabel.textContent = "Not connected";
-    document.querySelector(".status-dot").classList.remove("online");
-    els.connectButton.textContent = "Add spreadsheet";
+    showEmptyState("Choose a public spreadsheet", "Add a publicly viewable spreadsheet to load its data.");
+    els.connectionLabel.textContent = "API key ready";
     updateRefreshButton();
   }
-  localStorage.setItem(STORAGE.clientId, state.clientId);
   els.settingsDialog.close();
-  toast("OAuth Client ID saved");
-  if (!state.accessToken && getActiveSource()) requestGoogleAuthorization();
+  document.querySelector(".status-dot").classList.add("online");
+  toast("API key saved");
+  if (getActiveSource()) loadSpreadsheet(state.spreadsheetId);
 });
 
 els.connectButton.addEventListener("click", openSpreadsheetDialog);
+els.addAppButton.textContent = "Add spreadsheet";
+els.addAppButton.addEventListener("click", openSpreadsheetDialog);
 els.installButton.addEventListener("click", handleInstallClick);
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
@@ -182,7 +176,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkForAppAssetUpdates();
 });
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
-for (const dialog of [els.rowDialog, els.spreadsheetDialog, els.settingsDialog]) {
+for (const dialog of [els.spreadsheetDialog, els.settingsDialog]) {
   dialog.addEventListener("close", applyPendingAppUpdate);
 }
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
@@ -195,15 +189,8 @@ els.spreadsheetForm.addEventListener("submit", (event) => {
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 els.refreshButton.addEventListener("click", refreshSpreadsheet);
 els.searchInput.addEventListener("input", renderTable);
-els.tableAddButton.addEventListener("click", openAddRow);
-els.addAppButton.addEventListener("click", () => state.headers.length ? openAddRow() : els.settingsDialog.showModal());
 els.closeDetailsDrawerButton.addEventListener("click", () => els.detailsDrawer.close());
-
-els.rowForm.addEventListener("submit", (event) => {
-  if (event.submitter?.value === "cancel") return;
-  event.preventDefault();
-  saveRow();
-});
+if (state.apiKey && initialSource) loadSpreadsheet(state.spreadsheetId);
 
 function readSavedSources() {
   const saved = localStorage.getItem(STORAGE.sources);
@@ -254,7 +241,7 @@ function openSpreadsheetDialog() {
   const source = getActiveSource();
   els.spreadsheetCategoryInput.value = source?.category || "";
   els.spreadsheetUrlInput.value = source?.url || "";
-  els.saveSpreadsheetButton.textContent = state.accessToken ? "Save & load" : "Save & connect";
+  els.saveSpreadsheetButton.textContent = "Save & load";
   els.spreadsheetDialog.showModal();
 }
 
@@ -303,8 +290,7 @@ function addSpreadsheetSource() {
   state.sheetName = source.sheetName;
   renderSourceOptions();
   els.spreadsheetDialog.close();
-  if (state.accessToken) loadSpreadsheet(id);
-  else requestGoogleAuthorization();
+  loadSpreadsheet(id);
 }
 
 function selectSource(category) {
@@ -314,8 +300,7 @@ function selectSource(category) {
   state.spreadsheetId = spreadsheetIdFromUrl(source.url);
   state.sheetName = source.sheetName || "";
   persistSourceConfig(state.sources, category);
-  if (state.accessToken) loadSpreadsheet(state.spreadsheetId);
-  else requestGoogleAuthorization();
+  loadSpreadsheet(state.spreadsheetId);
 }
 
 async function refreshSpreadsheet() {
@@ -328,12 +313,7 @@ async function refreshSpreadsheet() {
     toast(error.message || "Enter a valid Google Sheets URL or spreadsheet ID");
     return;
   }
-
-  if (!state.accessToken) {
-    state.sheetName = source.sheetName || "";
-    requestGoogleAuthorization();
-    return;
-  }
+  if (!promptForApiKey()) return;
 
   state.isRefreshing = true;
   els.refreshButton.disabled = true;
@@ -376,68 +356,31 @@ function deleteSelectedSource() {
     setSelectPlaceholder(els.sheetSelect, "No spreadsheet selected");
     showEmptyState("No spreadsheet selected", "Add a spreadsheet URL to choose a spreadsheet source.");
   } else {
-    showEmptyState("Connect your spreadsheet", `Connect to load the "${nextCategory}" spreadsheet.`);
+    showEmptyState("Choose a public spreadsheet", `Load the "${nextCategory}" spreadsheet.`);
     selectSource(nextCategory);
   }
   toast(`Removed "${source.category}" from this dashboard`);
 }
 
-function requestGoogleAuthorization() {
-  if (!state.clientId) {
-    els.settingsDialog.showModal();
-    els.clientIdInput.focus();
-    return;
-  }
-  if (!initializeTokenClient()) return;
-  state.tokenClient.requestAccessToken({ prompt: "" });
-}
-
-function initializeTokenClient() {
-  if (!window.google?.accounts?.oauth2) {
-    toast("Google Identity Services is still loading");
+function promptForApiKey() {
+  if (!state.apiKey) {
+    if (!els.settingsDialog.open) els.settingsDialog.showModal();
+    els.apiKeyInput.focus();
     return false;
-  }
-  if (!state.tokenClient || state.tokenClientClientId !== state.clientId) {
-    state.tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: state.clientId,
-      scope: "https://www.googleapis.com/auth/spreadsheets",
-      callback: (response) => {
-        if (response.error) {
-          toast(response.error_description || "Google authorization failed");
-          return;
-        }
-        state.accessToken = response.access_token;
-        els.connectButton.textContent = "Add spreadsheet";
-        els.connectionLabel.textContent = "Google Sheets connected";
-        document.querySelector(".status-dot").classList.add("online");
-        updateRefreshButton();
-        const source = getActiveSource();
-        if (!source) {
-          toast("Add a spreadsheet URL first");
-          return;
-        }
-        state.spreadsheetId = spreadsheetIdFromUrl(source.url);
-        state.sheetName = source.sheetName || "";
-        loadSpreadsheet(state.spreadsheetId);
-      }
-    });
-    state.tokenClientClientId = state.clientId;
   }
   return true;
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(`https://sheets.googleapis.com/v4/${path}`, {
+  if (!state.apiKey) throw new Error("Enter a Google Sheets API key in Settings");
+  const url = new URL(path, "https://sheets.googleapis.com/v4/");
+  url.searchParams.set("key", state.apiKey);
+  const response = await fetch(url, {
     ...options,
-    headers: {
-      Authorization: `Bearer ${state.accessToken}`,
-      "Content-Type": "application/json",
-      ...(options.headers || {})
-    }
+    headers: options.headers || {}
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    if (response.status === 401) markDisconnected();
     throw new Error(body.error?.message || `Request failed (${response.status})`);
   }
   return response.status === 204 ? null : response.json();
@@ -453,12 +396,15 @@ function spreadsheetIdFromUrl(value) {
 
 async function loadSpreadsheet(id) {
   if (!id) return false;
+  if (!promptForApiKey()) return false;
   state.spreadsheetId = id;
   setSelectPlaceholder(els.sheetSelect, "Loading sheets...");
   clearTableData();
   try {
     const data = await api(`spreadsheets/${id}?fields=properties(title),sheets.properties(sheetId,title)`);
     state.sheets = data.sheets || [];
+    els.connectionLabel.textContent = "Public read-only";
+    document.querySelector(".status-dot").classList.add("online");
     els.sheetSelect.innerHTML = "";
     if (!state.sheets.length) {
       setSelectPlaceholder(els.sheetSelect, "No sheets found");
@@ -480,6 +426,8 @@ async function loadSpreadsheet(id) {
     return await selectSheet(els.sheetSelect.value);
   } catch (error) {
     setSelectPlaceholder(els.sheetSelect, "Could not load sheets");
+    els.connectionLabel.textContent = "Public Sheets unavailable";
+    document.querySelector(".status-dot").classList.remove("online");
     const message = error.message || "Could not load sheets from this spreadsheet";
     showEmptyState("Could not load sheets", message);
     toast(message);
@@ -501,6 +449,7 @@ async function selectSheet(name) {
 
 async function loadSheetData() {
   if (!state.spreadsheetId || !state.sheetName) return false;
+  if (!promptForApiKey()) return false;
   try {
     const range = encodeURIComponent(`${quoteSheetName(state.sheetName)}!A1:Z1000`);
     const data = await api(`spreadsheets/${state.spreadsheetId}/values/${range}`);
@@ -511,12 +460,10 @@ async function loadSheetData() {
       : [];
     while (state.headers.length && !state.headers[state.headers.length - 1]) state.headers.pop();
     state.rows = [];
-    state.rowNumbers = [];
     if (state.headerRowNumber) {
       values.slice(state.headerRowNumber).forEach((row, index) => {
         if (row.some((cell) => String(cell ?? "").trim())) {
           state.rows.push(row);
-          state.rowNumbers.push(state.headerRowNumber + index + 1);
         }
       });
     }
@@ -528,7 +475,8 @@ async function loadSheetData() {
       }
     }
     renderTable();
-    els.tableAddButton.disabled = !state.headers.length || isConsolidatedSheet();
+    els.connectionLabel.textContent = "Public read-only";
+    document.querySelector(".status-dot").classList.add("online");
     els.lastUpdated.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return true;
   } catch (error) {
@@ -596,21 +544,18 @@ function clearTableData() {
   state.headerRowNumber = 0;
   state.headers = [];
   state.rows = [];
-  state.rowNumbers = [];
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
   els.totalCount.textContent = "0";
   els.visibleCount.textContent = "0";
   els.lastUpdated.textContent = "—";
   els.searchInput.disabled = true;
-  els.tableAddButton.disabled = true;
-  els.addAppButton.disabled = isConsolidatedSheet();
   els.refreshButton.disabled = state.isRefreshing || !getActiveSource();
 }
 
 function updateRefreshButton() {
   els.refreshButton.disabled = state.isRefreshing || !getActiveSource();
-  els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : state.accessToken ? "Refresh" : "Reconnect";
+  els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : state.apiKey ? "Refresh" : "Set up key";
 }
 
 function isAppInstalled() {
@@ -648,7 +593,7 @@ async function checkForAppAssetUpdates() {
 }
 
 function reloadForAppUpdate() {
-  const formIsOpen = [els.rowDialog, els.spreadsheetDialog, els.settingsDialog].some((dialog) => dialog.open);
+  const formIsOpen = [els.spreadsheetDialog, els.settingsDialog].some((dialog) => dialog.open);
   if (formIsOpen || state.isRefreshing) {
     state.appUpdatePending = true;
     toast("An update is ready and will apply after you finish this task.");
@@ -659,7 +604,7 @@ function reloadForAppUpdate() {
 
 function applyPendingAppUpdate() {
   if (!state.appUpdatePending || state.isRefreshing) return;
-  if ([els.rowDialog, els.spreadsheetDialog, els.settingsDialog].some((dialog) => dialog.open)) return;
+  if ([els.spreadsheetDialog, els.settingsDialog].some((dialog) => dialog.open)) return;
   state.appUpdatePending = false;
   window.location.reload();
 }
@@ -698,13 +643,6 @@ async function handleInstallClick() {
     console.error("App installation failed:", error);
     toast("Could not start the app installation");
   }
-}
-
-function markDisconnected() {
-  state.accessToken = null;
-  els.connectionLabel.textContent = "Not connected";
-  document.querySelector(".status-dot").classList.remove("online");
-  updateRefreshButton();
 }
 
 function quoteSheetName(name) {
@@ -751,24 +689,22 @@ function renderTable() {
     els.emptyState.querySelector("h2").textContent = "No header row found";
     els.emptyState.querySelector("p").textContent = "Could not find at least two distinct column labels in the first 50 rows.";
     els.searchInput.disabled = true;
-    els.tableAddButton.disabled = true;
-    els.addAppButton.disabled = isConsolidatedSheet();
     return;
   }
 
   els.emptyState.classList.add("hidden");
-  els.tableAddButton.disabled = isConsolidatedSheet();
-  els.addAppButton.disabled = isConsolidatedSheet();
   const headRow = document.createElement("tr");
   visibleColumnIndices.forEach((columnIndex) => {
     const th = document.createElement("th");
     th.textContent = state.headers[columnIndex];
     headRow.appendChild(th);
   });
-  const actionHead = document.createElement("th");
-  actionHead.textContent = isConsolidatedSheet() ? "Details" : "Actions";
-  actionHead.className = "actions";
-  headRow.appendChild(actionHead);
+  if (isEmployeeSummarySheet()) {
+    const actionHead = document.createElement("th");
+    actionHead.textContent = "Details";
+    actionHead.className = "actions";
+    headRow.appendChild(actionHead);
+  }
   els.tableHead.appendChild(headRow);
 
   rows.forEach((row) => {
@@ -780,14 +716,9 @@ function renderTable() {
       td.title = td.textContent;
       tr.appendChild(td);
     });
-    const actions = document.createElement("td");
-    actions.className = "actions";
-    if (!isConsolidatedSheet()) {
-      actions.innerHTML = `<button class="row-action" type="button" title="Edit" aria-label="Edit row"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L19.7 7.8a2.1 2.1 0 0 0-3-3L4 16.5Z"/><path d="m14.8 6.7 3 3"/></svg></button><button class="row-action delete" type="button" title="Delete" aria-label="Delete row"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15"/><path d="m6.5 7 .8 12h9.4l.8-12"/><path d="M9 7V4.8h6V7"/><path d="M10 11v5M14 11v5"/></svg></button>`;
-      actions.children[0].addEventListener("click", () => openEditRow(realIndex));
-      actions.children[1].addEventListener("click", () => deleteRow(realIndex));
-    }
     if (isEmployeeSummarySheet()) {
+      const actions = document.createElement("td");
+      actions.className = "actions";
       const detailsButton = document.createElement("button");
       detailsButton.className = "row-action";
       detailsButton.type = "button";
@@ -800,8 +731,8 @@ function renderTable() {
       tr.addEventListener("click", (event) => {
         if (!event.target.closest("button")) openDetailsDrawer(realIndex);
       });
+      tr.appendChild(actions);
     }
-    tr.appendChild(actions);
     els.tableBody.appendChild(tr);
   });
 }
@@ -872,111 +803,6 @@ function openDetailsDrawer(rowIndex) {
 
 function formatDetailLabel(header) {
   return String(header).toLowerCase().replace(/(^|[\s/(-])([a-z])/g, (match, prefix, letter) => `${prefix}${letter.toUpperCase()}`);
-}
-
-function openAddRow() {
-  if (!state.headers.length || isConsolidatedSheet()) return;
-  state.editingRowIndex = null;
-  els.rowDialogTitle.textContent = "Add app";
-  buildRowFields([]);
-  els.rowDialog.showModal();
-}
-
-function openEditRow(index) {
-  if (isConsolidatedSheet()) return;
-  state.editingRowIndex = index;
-  els.rowDialogTitle.textContent = "Edit app";
-  buildRowFields(state.rows[index]);
-  els.rowDialog.showModal();
-}
-
-function buildRowFields(row) {
-  els.rowFields.innerHTML = "";
-  state.headers.forEach((header, index) => {
-    const label = document.createElement("label");
-    label.textContent = header;
-    const input = document.createElement("input");
-    input.name = `column-${index}`;
-    input.value = row[index] ?? "";
-    label.appendChild(input);
-    els.rowFields.appendChild(label);
-  });
-}
-
-async function saveRow() {
-  if (isConsolidatedSheet()) return;
-  const values = state.headers.map((_, index) => els.rowFields.querySelector(`[name="column-${index}"]`).value);
-  try {
-    if (state.editingRowIndex === null) {
-      const range = encodeURIComponent(`${quoteSheetName(state.sheetName)}!A1`);
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${state.spreadsheetId}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${state.accessToken}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ values: [values] })
-      }).then(checkFetchResponse);
-      toast("App added");
-    } else {
-      const sheetRow = state.rowNumbers[state.editingRowIndex];
-      if (!sheetRow) throw new Error("Could not identify the selected spreadsheet row");
-      const range = encodeURIComponent(`${quoteSheetName(state.sheetName)}!A${sheetRow}:${columnLetter(state.headers.length)}${sheetRow}`);
-      await api(`spreadsheets/${state.spreadsheetId}/values/${range}?valueInputOption=USER_ENTERED`, {
-        method: "PUT",
-        body: JSON.stringify({ values: [values] })
-      });
-      toast("App updated");
-    }
-    els.rowDialog.close();
-    await loadSheetData();
-  } catch (error) {
-    toast(error.message);
-  }
-}
-
-async function deleteRow(index) {
-  if (isConsolidatedSheet()) return;
-  if (!confirm("Delete this row from the spreadsheet?")) return;
-  try {
-    const sheet = state.sheets.find((item) => item.properties.title === state.sheetName);
-    const sheetId = sheet?.properties.sheetId;
-    if (sheetId === undefined) throw new Error("Could not identify the selected sheet");
-    const sheetRow = state.rowNumbers[index];
-    if (!sheetRow) throw new Error("Could not identify the selected spreadsheet row");
-    await api(`spreadsheets/${state.spreadsheetId}:batchUpdate`, {
-      method: "POST",
-      body: JSON.stringify({
-        requests: [{
-          deleteDimension: {
-            range: { sheetId, dimension: "ROWS", startIndex: sheetRow - 1, endIndex: sheetRow }
-          }
-        }]
-      })
-    });
-    toast("App deleted");
-    await loadSheetData();
-  } catch (error) {
-    toast(error.message);
-  }
-}
-
-async function checkFetchResponse(response) {
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.error?.message || "Could not save the row");
-  }
-  return response.json();
-}
-
-function columnLetter(count) {
-  let value = "";
-  while (count > 0) {
-    count--;
-    value = String.fromCharCode(65 + (count % 26)) + value;
-    count = Math.floor(count / 26);
-  }
-  return value;
 }
 
 function toast(message) {

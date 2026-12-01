@@ -32,13 +32,13 @@
 
       <button class="sidebar-add" id="addAppButton" type="button">
         <span>+</span>
-        <span>Add app</span>
+        <span>Add spreadsheet</span>
       </button>
 
       <div class="sidebar-footer">
         <div class="sheet-status">
           <span class="status-dot"></span>
-          <span id="connectionLabel">Not connected</span>
+          <span id="connectionLabel">API key required</span>
         </div>
         <button id="settingsButton" class="icon-button" type="button" aria-label="Settings">
           <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5zm7.4-3.5c.04-.33.06-.66.06-1s-.02-.67-.06-1l2.1-1.64-2-3.46-2.47 1a8 8 0 0 0-1.73-1L14.9 2h-4l-.4 3.9a8 8 0 0 0-1.73 1l-2.47-1-2 3.46 2.1 1.64c-.04.33-.06.66-.06 1s.02.67.06 1l-2.1 1.64 2 3.46 2.47-1a8 8 0 0 0 1.73 1l.4 3.9h4l.4-3.9a8 8 0 0 0 1.73-1l2.47 1 2-3.46-2.1-1.64z" /></svg>
@@ -99,9 +99,6 @@
             <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
             <input id="searchInput" type="search" placeholder="Search apps..." disabled />
           </div>
-          <button id="tableAddButton" class="primary-button compact" type="button" disabled>
-            <span>+</span> Add row
-          </button>
         </div>
         <div class="table-scroll">
           <table>
@@ -112,8 +109,8 @@
             <div class="empty-icon">
               <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>
             </div>
-            <h2>Connect your spreadsheet</h2>
-            <p>Choose a Google Spreadsheet and sheet to manage app records.</p>
+            <h2>Choose a public spreadsheet</h2>
+            <p>Add a publicly viewable spreadsheet to load its data.</p>
           </div>
           <div id="tableLoading" class="table-loading hidden" role="status" aria-live="polite">
             <div class="table-loading-panel">
@@ -146,35 +143,18 @@
         <div class="dialog-header">
           <div>
             <p class="eyebrow">Configuration</p>
-            <h2>Google Sheets connection</h2>
+            <h2>Public Sheets access</h2>
           </div>
           <button class="close-button" value="cancel" aria-label="Close" type="submit">×</button>
         </div>
         <label>
-          OAuth 2.0 Web Client ID
-          <input id="clientIdInput" type="text" placeholder="123456789-example.apps.googleusercontent.com" required />
+          Google Sheets API key
+          <input id="apiKeyInput" type="text" autocomplete="off" placeholder="AIza..." required />
         </label>
-        <p class="field-help">Create a Web client in Google Cloud, then add this page's URL to Authorized JavaScript origins.</p>
+        <p class="field-help">Enable the Google Sheets API, restrict this key to that API and your website's referrer, and make each spreadsheet publicly viewable. This dashboard is read-only; anyone can read a public sheet outside the app too.</p>
         <div class="dialog-actions">
           <button class="secondary-button" value="cancel" type="submit">Cancel</button>
           <button id="saveSettingsButton" class="primary-button" value="default" type="submit">Save</button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog id="rowDialog">
-      <form id="rowForm" method="dialog">
-        <div class="dialog-header">
-          <div>
-            <p class="eyebrow">Spreadsheet row</p>
-            <h2 id="rowDialogTitle">Add app</h2>
-          </div>
-          <button class="close-button" value="cancel" aria-label="Close" type="submit">×</button>
-        </div>
-        <div id="rowFields"></div>
-        <div class="dialog-actions">
-          <button class="secondary-button" value="cancel" type="submit">Cancel</button>
-          <button id="saveRowButton" class="primary-button" value="default" type="submit">Save</button>
         </div>
       </form>
     </dialog>
@@ -204,7 +184,7 @@
       <form id="spreadsheetForm" method="dialog">
         <div class="dialog-header">
           <div>
-            <p class="eyebrow">Private source</p>
+            <p class="eyebrow">Public source</p>
             <h2>Add spreadsheet</h2>
           </div>
           <button class="close-button" value="cancel" aria-label="Close" type="submit">×</button>
@@ -217,10 +197,10 @@
           Google Spreadsheet URL
           <input id="spreadsheetUrlInput" type="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
         </label>
-        <p class="field-help">Use a new category for each spreadsheet. Saving an existing category updates it. Only these URLs are loaded; Drive files aren't listed.</p>
+        <p class="field-help">Each spreadsheet must be publicly viewable. The dashboard can read and display its data but cannot change it. Use a new category for each spreadsheet.</p>
         <div class="dialog-actions">
           <button class="secondary-button" value="cancel" type="submit">Cancel</button>
-          <button id="saveSpreadsheetButton" class="primary-button" value="default" type="submit">Save &amp; connect</button>
+          <button id="saveSpreadsheetButton" class="primary-button" value="default" type="submit">Save &amp; load</button>
         </div>
       </form>
     </dialog>
@@ -243,7 +223,6 @@
 
     <div id="toast" role="status" aria-live="polite"></div>
 
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script src="app.js?v=pwa-v1"></script>
   </body>
 </html>
