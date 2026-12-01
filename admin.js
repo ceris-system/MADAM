@@ -68,7 +68,7 @@ async function loadUsers(successMessage = "") {
     const result = await invokeAdmin("list");
     const serviceAccountInfo = document.querySelector("#serviceAccountInfo");
     serviceAccountInfo.textContent = result.googleServiceAccountEmail
-      ? `Before assigning a spreadsheet, share it with ${result.googleServiceAccountEmail} as an Editor. Enter only the tabs users should see; only MANNING allows changes.`
+      ? ``
       : "Set GOOGLE_SERVICE_ACCOUNT_EMAIL in Supabase secrets and share the spreadsheet with that account as an Editor.";
     const users = result.users || [];
     renderAssignmentTargets(users);
