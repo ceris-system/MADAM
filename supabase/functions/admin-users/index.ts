@@ -306,12 +306,13 @@ async function assignDashboard(body: Record<string, unknown>) {
     normalizeDashboardCategory(item.category) ===
       normalizeDashboardCategory(category)
   );
-  if (matchingCategories.length) {
+  if (matchingCategories.length > 1) {
     throw new HttpError(
       409,
-      `${category} is already assigned to this account. Remove its current assignment before adding a different spreadsheet.`,
+      `The account has multiple ${category} assignments. Remove the duplicates before updating this dashboard.`,
     );
   }
+  const storedCategory = matchingCategories[0]?.category || category;
   const allowedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
   const sheetName = allowedSheets[0];
   const spreadsheetId = spreadsheetIdFromInput(
@@ -321,20 +322,23 @@ async function assignDashboard(body: Record<string, unknown>) {
 
   const { data: dashboard, error: assignmentError } = await adminClient
     .from("user_dashboards")
-    .insert({
-      user_id: userId,
-      category,
-      spreadsheet_id: spreadsheetId,
-      sheet_name: sheetName,
-      allowed_sheets: allowedSheets,
-    })
+    .upsert(
+      {
+        user_id: userId,
+        category: storedCategory,
+        spreadsheet_id: spreadsheetId,
+        sheet_name: sheetName,
+        allowed_sheets: allowedSheets,
+      },
+      { onConflict: "user_id,category" },
+    )
     .select("category, spreadsheet_id, sheet_name, allowed_sheets")
     .single();
   if (assignmentError || !dashboard) {
     throw new HttpError(
       assignmentError?.code === "23505" ? 409 : 500,
       assignmentError?.code === "23505"
-        ? `${category} is already assigned to this account. Remove its current assignment first.`
+        ? `Could not update the ${category} assignment because a duplicate already exists.`
         : "Could not assign this spreadsheet to the account.",
     );
   }
@@ -342,6 +346,7 @@ async function assignDashboard(body: Record<string, unknown>) {
   return {
     user: { id: profile.id, username: profile.username },
     dashboard,
+    replaced: matchingCategories.length === 1,
   };
 }
 

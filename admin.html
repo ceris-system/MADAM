@@ -84,7 +84,7 @@
               <option value="ATTENDANCE">ATTENDANCE</option>
               <option value="OTHERS">OTHERS</option>
             </select>
-            <p class="field-help">Each account can have one spreadsheet per dashboard. Remove the current assignment below before replacing its spreadsheet.</p>
+            <p class="field-help">Each account can have one spreadsheet per dashboard. Assigning this dashboard again replaces its spreadsheet and allowed tabs; use Remove below to revoke access entirely.</p>
             <label for="assignmentSpreadsheetInput">Google spreadsheet URL or ID</label>
             <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="assignmentSheetNamesInput">Allowed sheet tabs</label>
@@ -140,6 +140,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./admin.js?v=admin-v3"></script>
+    <script src="./admin.js?v=admin-v4"></script>
   </body>
 </html>

@@ -303,7 +303,9 @@ assignDashboardForm.addEventListener("submit", async (event) => {
     const assignment = result.assignment;
     setFormMessage(
       assignDashboardMessage,
-      `${assignment.dashboard.category} was assigned to ${assignment.user.username}.`,
+      `${assignment.dashboard.category} was ${
+        assignment.replaced ? "updated for" : "assigned to"
+      } ${assignment.user.username}.`,
       "success"
     );
     assignDashboardForm.reset();
