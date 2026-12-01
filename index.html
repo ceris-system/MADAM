@@ -135,12 +135,23 @@
 
     <dialog id="rowDialog">
       <form id="rowForm">
-        <div class="dialog-header">
+        <div id="rowAddHeader" class="dialog-header">
           <div>
             <p class="eyebrow">Spreadsheet row</p>
             <h2 id="rowDialogTitle">Add employee</h2>
           </div>
           <button id="closeRowDialogButton" class="close-button" aria-label="Close" type="button">×</button>
+        </div>
+        <div id="rowEditHeader" class="profile-header hidden">
+          <div id="rowEmployeeAvatar" class="profile-avatar" aria-hidden="true">?</div>
+          <div>
+            <p class="eyebrow">Employee record</p>
+            <h2 id="rowEmployeeName">Employee details</h2>
+            <p id="rowEmployeeCode" class="drawer-subtitle"></p>
+          </div>
+          <button id="closeRowEditDialogButton" class="drawer-close" type="button" aria-label="Close edit employee">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
         </div>
         <p id="rowHelp" class="field-help">New employee entries include only EMPCODE, STATUS, POSTING, AREA ASSIGNMENT/SECTION, and POSITION.</p>
         <div id="rowFields"></div>
@@ -195,6 +206,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v12"></script>
+    <script src="app.js?v=pwa-v17"></script>
   </body>
 </html>

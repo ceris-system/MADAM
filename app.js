@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v12",
+  "./app.js?v=pwa-v17",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -76,7 +76,12 @@ const els = {
   tableAddButton: document.querySelector("#tableAddButton"),
   rowDialog: document.querySelector("#rowDialog"),
   rowForm: document.querySelector("#rowForm"),
+  rowAddHeader: document.querySelector("#rowAddHeader"),
+  rowEditHeader: document.querySelector("#rowEditHeader"),
   rowDialogTitle: document.querySelector("#rowDialogTitle"),
+  rowEmployeeAvatar: document.querySelector("#rowEmployeeAvatar"),
+  rowEmployeeName: document.querySelector("#rowEmployeeName"),
+  rowEmployeeCode: document.querySelector("#rowEmployeeCode"),
   rowHelp: document.querySelector("#rowHelp"),
   rowFields: document.querySelector("#rowFields"),
   rowMessage: document.querySelector("#rowMessage"),
@@ -156,6 +161,7 @@ els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.rowForm.addEventListener("submit", saveRow);
 document.querySelector("#cancelRowButton").addEventListener("click", () => els.rowDialog.close());
 document.querySelector("#closeRowDialogButton").addEventListener("click", () => els.rowDialog.close());
+document.querySelector("#closeRowEditDialogButton").addEventListener("click", () => els.rowDialog.close());
 els.closeDetailsDrawerButton.addEventListener("click", () => els.detailsDrawer.close());
 els.logoutButton.addEventListener("click", signOut);
 
@@ -616,10 +622,6 @@ function renderTable() {
         detailsButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>`;
         detailsButton.addEventListener("click", () => openDetailsDrawer(realIndex));
         actions.appendChild(detailsButton);
-        tr.classList.add("has-details");
-        tr.addEventListener("click", (event) => {
-          if (!event.target.closest("button")) openDetailsDrawer(realIndex);
-        });
       }
       if (canEdit) {
         const editButton = document.createElement("button");
@@ -676,7 +678,21 @@ async function openRowDialog(rowIndex = null) {
   state.editingEmpCode = isEditing ? empCode : null;
   state.openingRow = true;
   updateCrudControls();
+  els.rowAddHeader.classList.toggle("hidden", isEditing);
+  els.rowEditHeader.classList.toggle("hidden", !isEditing);
   els.rowDialogTitle.textContent = isEditing ? "Edit employee" : "Add employee";
+  if (isEditing) {
+    const fullNameIndex = state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
+    const fullName = fullNameIndex >= 0 ? String(row[fullNameIndex] ?? "").trim() : "";
+    els.rowEmployeeName.textContent = fullName || "Employee details";
+    els.rowEmployeeAvatar.textContent = fullName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join("") || "?";
+    els.rowEmployeeCode.textContent = `Employee code: ${empCode}`;
+  }
   els.rowHelp.textContent = isEditing
     ? "Only STATUS, LAST DAY, and COOR REMARKS can be edited."
     : "New employee entries include only EMPCODE, STATUS, POSTING, AREA ASSIGNMENT/SECTION, and POSITION.";
@@ -733,6 +749,22 @@ function renderEmployeeFields(row, rawRow, options, isEditing) {
       control.maxLength = 100;
       control.required = true;
       control.value = currentValue;
+      if (!isEditing) {
+        control.addEventListener("input", () => {
+          control.removeAttribute("aria-invalid");
+          control.dataset.duplicateNotified = "";
+        });
+        control.addEventListener("blur", () => {
+          const value = control.value.trim();
+          if (!duplicateEmployeeCodeExists(value)) return;
+          control.setAttribute("aria-invalid", "true");
+          if (control.dataset.duplicateNotified !== value) {
+            control.dataset.duplicateNotified = value;
+            window.alert(`EMPCODE "${value}" already exists. Data will not be saved.`);
+            clearDuplicateEmployeeCode(control);
+          }
+        });
+      }
     } else if (field === "status") {
       control = createSelectControl(statusOptions, currentValue, "Select status", true);
     } else if (field === "posting") {
@@ -774,6 +806,22 @@ function renderEmployeeFields(row, rawRow, options, isEditing) {
     label.appendChild(control);
     els.rowFields.appendChild(label);
   });
+}
+
+function duplicateEmployeeCodeExists(value) {
+  const empCode = String(value ?? "").trim().toUpperCase();
+  if (!empCode) return false;
+  const empCodeIndex = state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
+  return empCodeIndex >= 0 && state.rows.some((row) =>
+    String(row[empCodeIndex] ?? "").trim().toUpperCase() === empCode
+  );
+}
+
+function clearDuplicateEmployeeCode(control) {
+  control.value = "";
+  control.removeAttribute("aria-invalid");
+  control.dataset.duplicateNotified = "";
+  control.focus();
 }
 
 function createSelectControl(values, currentValue, placeholder, normalizeChoice = false) {
@@ -826,6 +874,11 @@ async function saveRow(event) {
     els.rowMessage.classList.add("error");
     return;
   }
+  if (!isEditing && duplicateEmployeeCodeExists(empCodeControl.value)) {
+    window.alert(`EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`);
+    clearDuplicateEmployeeCode(empCodeControl);
+    return;
+  }
   const changes = controls
     .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
     .map((control) => ({
@@ -855,6 +908,11 @@ async function saveRow(event) {
       ? (isEditing ? "Row updated" : "Row added")
       : "Row saved, but the table could not be refreshed.");
   } catch (error) {
+    if (!isEditing && error.message === "That EMPCODE is already in use.") {
+      window.alert(`EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`);
+      clearDuplicateEmployeeCode(empCodeControl);
+      return;
+    }
     els.rowMessage.textContent = error.message || "Could not save this row.";
     els.rowMessage.classList.add("error");
   } finally {
