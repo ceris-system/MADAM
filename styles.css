@@ -468,7 +468,7 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 .credential-actions .form-message { margin: 0; }
 .users-card { grid-column: 1 / -1; overflow: hidden; }
 .user-list-wrap { width: 100%; overflow-x: auto; }
-.user-list { min-width: 560px; }
+.user-list { min-width: 640px; }
 .user-list th, .user-list td { padding: 11px 12px; font-size: 11px; }
 .user-list th { position: static; color: var(--muted); }
 .user-list td { max-width: 240px; white-space: normal; overflow-wrap: anywhere; }

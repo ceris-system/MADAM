@@ -58,7 +58,7 @@ function renderAssignmentTargets(users) {
   assignDashboardButton.disabled = users.length === 0;
 }
 
-async function loadUsers() {
+async function loadUsers(successMessage = "") {
   usersMessage.textContent = "Loading accounts...";
   usersTableBody.replaceChildren();
   try {
@@ -77,11 +77,50 @@ async function loadUsers() {
         `${dashboard.category} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`
       ).join(", "));
       addCell(row, user.must_change_password ? "Password change required" : "Active");
+      const actionsCell = document.createElement("td");
+      if (user.role === "master_admin") {
+        actionsCell.textContent = "Protected";
+      } else {
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "secondary-button danger-button compact";
+        deleteButton.textContent = "Delete";
+        deleteButton.setAttribute("aria-label", `Delete ${user.username} account`);
+        deleteButton.addEventListener("click", () =>
+          deleteUserAccount(user.id, user.username, deleteButton)
+        );
+        actionsCell.appendChild(deleteButton);
+      }
+      row.appendChild(actionsCell);
       usersTableBody.appendChild(row);
     }
-    setFormMessage(usersMessage, users.length ? "" : "No users have been added yet.", users.length ? "success" : "error");
+    if (successMessage) {
+      setFormMessage(usersMessage, successMessage, "success");
+    } else if (users.length) {
+      setFormMessage(usersMessage, "", "success");
+    } else {
+      setFormMessage(usersMessage, "No users have been added yet.", "error");
+    }
   } catch (error) {
     setFormMessage(usersMessage, error.message || "Could not load users.");
+  }
+}
+
+async function deleteUserAccount(userId, username, button) {
+  const confirmed = window.confirm(
+    `Permanently delete ${username}'s account and dashboard assignments? Their Google spreadsheets will not be deleted.`,
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  button.textContent = "Deleting...";
+  try {
+    await invokeAdmin("delete", { userId });
+    await loadUsers(`${username} was deleted.`);
+  } catch (error) {
+    setFormMessage(usersMessage, error.message || "Could not delete this account.");
+    button.disabled = false;
+    button.textContent = "Delete";
   }
 }
 

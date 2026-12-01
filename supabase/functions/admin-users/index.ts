@@ -43,6 +43,17 @@ function spreadsheetIdFromInput(value: unknown): string {
   return id;
 }
 
+function requiredUserId(value: unknown): string {
+  const userId = requiredText(value, "Account", 36);
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      .test(userId)
+  ) {
+    throw new HttpError(400, "Choose a valid account.");
+  }
+  return userId;
+}
+
 function requiredSheetNames(value: unknown, legacyValue: unknown): string[] {
   const entries = Array.isArray(value)
     ? value
@@ -248,13 +259,7 @@ async function createUser(body: Record<string, unknown>) {
 }
 
 async function assignDashboard(body: Record<string, unknown>) {
-  const userId = requiredText(body.userId, "Account", 36);
-  if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-      .test(userId)
-  ) {
-    throw new HttpError(400, "Choose a valid account.");
-  }
+  const userId = requiredUserId(body.userId);
 
   const { data: profile, error: profileError } = await adminClient
     .from("profiles")
@@ -296,6 +301,37 @@ async function assignDashboard(body: Record<string, unknown>) {
   };
 }
 
+async function deleteUserAccount(
+  value: unknown,
+  actingUserId: string,
+): Promise<{ id: string; username: string }> {
+  const userId = requiredUserId(value);
+  if (userId === actingUserId) {
+    throw new HttpError(403, "You cannot delete your own account.");
+  }
+
+  const { data: profile, error: profileError } = await adminClient
+    .from("profiles")
+    .select("id, username, role")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError) {
+    throw new HttpError(500, "Could not load the account to delete.");
+  }
+  if (!profile) throw new HttpError(404, "The selected account does not exist.");
+  if (profile.role === "master_admin") {
+    throw new HttpError(403, "Master-admin accounts cannot be deleted here.");
+  }
+
+  const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
+  if (deleteError) {
+    console.error("Could not delete user account:", deleteError);
+    throw new HttpError(500, "Could not delete the account.");
+  }
+
+  return { id: profile.id, username: profile.username };
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -305,7 +341,7 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
-    await requireMasterAdmin(request);
+    const { user } = await requireMasterAdmin(request);
     const body = await readJson(request);
     if (body.action === "list") {
       return jsonResponse({
@@ -319,6 +355,11 @@ Deno.serve(async (request: Request) => {
     }
     if (body.action === "assign") {
       return jsonResponse({ assignment: await assignDashboard(body) }, 200);
+    }
+    if (body.action === "delete") {
+      return jsonResponse({
+        deleted: await deleteUserAccount(body.userId, user.id),
+      });
     }
     throw new HttpError(400, "Unsupported user-management action.");
   } catch (error) {

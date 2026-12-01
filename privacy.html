@@ -33,6 +33,8 @@
             Supabase Auth verifies sign-in credentials and stores password hashes. The application stores each
             account's username, role, required-password-change status, and assigned spreadsheet details in Supabase.
             The browser receives a signed-in session token; the application does not store a user's password.
+            A master administrator can delete regular accounts; this removes their sign-in and dashboard assignments
+            but does not delete the Google spreadsheets.
           </p>
           <p>
             Google Sheets requests pass through authenticated Supabase Edge Functions. Each request is checked
