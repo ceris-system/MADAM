@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Mama Sita's Apps Dashboard",
   "short_name": "Mama Sita's",
-  "description": "A private Google Sheets dashboard for Mama Sita's apps.",
+  "description": "A secure, user-assigned Google Sheets dashboard for Mama Sita's apps.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

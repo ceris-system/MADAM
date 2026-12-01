@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#17233c" />
+    <title>Sign in | Mama Sita's Apps</title>
+    <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v2" />
+  </head>
+  <body class="auth-page">
+    <main class="auth-card">
+      <a class="auth-brand" href="./login.html" aria-label="Mama Sita's Apps">
+        <img src="./icons/mama-sita-192.png" alt="" />
+        <span>Mama Sita's <strong>Apps</strong></span>
+      </a>
+      <div class="auth-heading">
+        <p class="eyebrow">Private workspace</p>
+        <h1>Welcome back</h1>
+        <p>Sign in with the username and password provided by your administrator.</p>
+      </div>
+
+      <form id="loginForm" class="auth-form">
+        <label for="usernameInput">Username</label>
+        <input id="usernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" required />
+        <label for="passwordInput">Password</label>
+        <input id="passwordInput" name="password" type="password" autocomplete="current-password" maxlength="72" required />
+        <p id="loginMessage" class="form-message" role="status" aria-live="polite"></p>
+        <button id="loginButton" class="primary-button auth-submit" type="submit">Sign in</button>
+      </form>
+
+      <form id="passwordChangeForm" class="auth-form" hidden>
+        <div class="password-change-note">
+          <strong>Set a new password</strong>
+          <span>Your administrator's temporary password can only be used once. Choose at least 12 characters.</span>
+        </div>
+        <label for="newPasswordInput">New password</label>
+        <input id="newPasswordInput" name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required />
+        <label for="confirmPasswordInput">Confirm new password</label>
+        <input id="confirmPasswordInput" name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required />
+        <p id="passwordMessage" class="form-message" role="status" aria-live="polite"></p>
+        <button id="changePasswordButton" class="primary-button auth-submit" type="submit">Update password</button>
+      </form>
+
+      <footer class="auth-footer"><a href="./privacy.html">Privacy policy</a></footer>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+    <script src="./supabase-config.js"></script>
+    <script src="./supabase-client.js"></script>
+    <script src="./login.js"></script>
+  </body>
+</html>

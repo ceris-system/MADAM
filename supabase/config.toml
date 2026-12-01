@@ -1,0 +1,10 @@
+project_id = "madam-dashboard"
+
+[functions.admin-users]
+verify_jwt = true
+
+[functions.user-sheets]
+verify_jwt = true
+
+[functions.complete-password-change]
+verify_jwt = true

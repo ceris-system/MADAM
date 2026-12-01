@@ -7,77 +7,78 @@
     <meta name="description" content="Privacy information for Mama Sita's Apps Dashboard." />
     <title>Privacy Policy | Mama Sita's Apps Dashboard</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v1" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v2" />
   </head>
   <body class="policy-page">
     <main class="policy-main">
-      <a class="policy-back" href="./">← Back to dashboard</a>
+      <a class="policy-back" href="./login.html">← Back to sign in</a>
       <header class="policy-header">
         <p class="eyebrow">Privacy policy</p>
         <h1>Mama Sita's Apps Dashboard</h1>
-        <p class="policy-updated">Effective date: November 28, 2026</p>
+        <p class="policy-updated">Effective date: December 1, 2026</p>
       </header>
 
       <div class="policy-content">
         <section>
           <h2>What this dashboard does</h2>
           <p>
-            This browser-based dashboard reads and displays rows from Google Sheets that are publicly viewable.
-            It is read-only and does not add, edit, or delete spreadsheet data.
+            Mama Sita's Apps provides username-and-password sign-in, user-specific dashboard assignments, and
+            tools to view, add, edit, and delete rows in assigned Google Sheets.
           </p>
         </section>
 
         <section>
-          <h2>Public spreadsheet access</h2>
+          <h2>Accounts and access</h2>
           <p>
-            The dashboard uses a Google Sheets API key to read only the spreadsheet URLs configured in the browser.
-            It does not ask users to sign in to Google. Each spreadsheet must be publicly viewable. Anyone may read
-            a public spreadsheet directly, whether or not they can open this dashboard or pass any separate app login.
+            Supabase Auth verifies sign-in credentials and stores password hashes. The application stores each
+            account's username, role, required-password-change status, and assigned spreadsheet details in Supabase.
+            The browser receives a signed-in session token; the application does not store a user's password.
           </p>
           <p>
-            Spreadsheet contents are fetched and displayed in your browser and are sent directly between your
-            browser and Google's services. The dashboard operator does not run a server that stores spreadsheet
-            contents.
+            Google Sheets requests pass through authenticated Supabase Edge Functions. Each request is checked
+            against the signed-in user's dashboard assignment. Google service-account credentials and the Supabase
+            service-role key are stored as server-side secrets and are not included in the website.
           </p>
         </section>
 
         <section>
-          <h2>Information stored on your device</h2>
+          <h2>Spreadsheet data</h2>
           <p>
-            The dashboard stores the Google Sheets API key, spreadsheet category names and URLs, selected
-            categories, and sheet names in your browser's local storage. A small app-version marker is also stored
-            there and refreshed as new releases are detected. This information does not automatically sync to
-            other devices. Clearing the site's stored data removes it.
+            Spreadsheet rows are requested from Google through the backend and displayed in your browser. The
+            dashboard can write changes to the assigned sheet when the Google service account has Editor access.
+            The application does not intentionally save spreadsheet row contents in its database or service-worker
+            cache.
           </p>
           <p>
-            The API key is not a user password and does not grant access to private spreadsheets. It should be
-            restricted in Google Cloud to the Sheets API and this website's referrer. The service worker caches
-            static app files for offline loading; it does not cache spreadsheet contents. Reading Sheets requires
+            Supabase Auth keeps a session token in browser storage so a user can remain signed in. Static website
+            files may be cached for installation and offline loading, but sign-in and spreadsheet operations require
             an internet connection.
           </p>
         </section>
 
         <section>
-          <h2>Sharing, removal, and revoking access</h2>
+          <h2>Access changes and account removal</h2>
           <p>
-            The dashboard does not send spreadsheet contents to the dashboard operator or another dashboard
-            service. Publicly viewable spreadsheets can be accessed by anyone. To stop public access, change the
-            spreadsheet's Google sharing settings; it will then stop loading in this dashboard. Removing a source
-            from the dashboard removes its saved URL from this browser only and does not delete the spreadsheet.
+            A master administrator can create accounts and assign a spreadsheet. Removing or changing an assignment
+            blocks the user from further access through this application. The spreadsheet owner must also remove the
+            Google service account from the spreadsheet's sharing settings to revoke the backend's Google access.
           </p>
           <p>
-            You can remove the saved API key by clearing this site's local storage. You can also delete or rotate
-            the API key in Google Cloud Console.
+            Account deletion and password resets are managed by the project administrator in Supabase. Clearing
+            browser storage signs the user out on that device but does not delete the account or its assignment.
           </p>
         </section>
 
         <section>
           <h2>Third-party services</h2>
           <p>
-            Spreadsheet requests use Google services, and the dashboard is hosted on GitHub
-            Pages. Those providers may process technical information needed to deliver their services under their
-            own privacy policies:
-            <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and
+            The dashboard uses Supabase for authentication and backend functions, Google Sheets for assigned
+            spreadsheet data, jsDelivr to load the Supabase browser library, and GitHub Pages for website hosting.
+            These providers may process technical information needed to deliver their services under their own
+            privacy policies:
+            <a href="https://supabase.com/privacy">Supabase Privacy Policy</a>,
+            <a href="https://policies.google.com/privacy">Google Privacy Policy</a>,
+            <a href="https://www.jsdelivr.com/terms/privacy-policy-jsdelivr-net">jsDelivr Privacy Policy</a>, and
             <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.
           </p>
         </section>

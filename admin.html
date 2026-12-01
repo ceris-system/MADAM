@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#17233c" />
+    <title>User management | Mama Sita's Apps</title>
+    <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v2" />
+  </head>
+  <body class="admin-page">
+    <main class="admin-main">
+      <header class="admin-header">
+        <div>
+          <a class="admin-back" href="./index.html">← Dashboard</a>
+          <p class="eyebrow">Master admin</p>
+          <h1>User management</h1>
+          <p>Create a login and assign that user a private Google Sheets dashboard.</p>
+        </div>
+        <button id="adminSignOutButton" class="secondary-button" type="button">Sign out</button>
+      </header>
+
+      <section class="admin-grid">
+        <article class="admin-card">
+          <div class="admin-card-heading">
+            <div>
+              <p class="eyebrow">New account</p>
+              <h2>Add a dashboard user</h2>
+            </div>
+          </div>
+          <form id="createUserForm" class="admin-form">
+            <label for="newUsernameInput">Username</label>
+            <input id="newUsernameInput" name="username" type="text" minlength="3" maxlength="30" autocomplete="off" placeholder="e.g. juan.perez" required />
+            <label for="temporaryPasswordInput">Temporary password</label>
+            <input id="temporaryPasswordInput" name="temporaryPassword" type="password" minlength="12" maxlength="72" autocomplete="new-password" required />
+            <p class="field-help">Use 12–72 characters. The user must change it when they first sign in. The temporary password will be shown once after creation so you can share it securely.</p>
+            <label for="dashboardCategoryInput">Dashboard category</label>
+            <input id="dashboardCategoryInput" name="category" type="text" maxlength="80" placeholder="e.g. Manning" required />
+            <label for="spreadsheetUrlInput">Google spreadsheet URL or ID</label>
+            <input id="spreadsheetUrlInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
+            <label for="sheetNameInput">Default sheet tab</label>
+            <input id="sheetNameInput" name="sheetName" type="text" maxlength="100" placeholder="e.g. Manning" required />
+            <p id="serviceAccountInfo" class="field-help">Share the spreadsheet with the configured Google service-account email as an Editor before adding the user. Each user receives one assigned spreadsheet.</p>
+            <p id="createUserMessage" class="form-message" role="status" aria-live="polite"></p>
+            <div id="credentialResult" class="credential-result hidden" aria-live="polite">
+              <div><span>Username</span><code id="createdUsername"></code></div>
+              <div><span>Temporary password</span><code id="createdTemporaryPassword"></code></div>
+              <div class="credential-actions">
+                <button id="copyCredentialButton" class="secondary-button compact" type="button">Copy credentials</button>
+                <span id="copyCredentialMessage" class="form-message" role="status"></span>
+              </div>
+            </div>
+            <button id="createUserButton" class="primary-button" type="submit">Create user and dashboard</button>
+          </form>
+        </article>
+
+        <article class="admin-card users-card">
+          <div class="admin-card-heading">
+            <div>
+              <p class="eyebrow">Accounts</p>
+              <h2>Existing users</h2>
+            </div>
+            <button id="reloadUsersButton" class="secondary-button compact" type="button">Refresh</button>
+          </div>
+          <p id="usersMessage" class="form-message" role="status" aria-live="polite"></p>
+          <div class="user-list-wrap">
+            <table class="user-list">
+              <thead>
+                <tr><th>Username</th><th>Role</th><th>Dashboard</th><th>Access</th></tr>
+              </thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+      <footer class="app-footer"><a href="./privacy.html">Privacy policy</a></footer>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+    <script src="./supabase-config.js"></script>
+    <script src="./supabase-client.js"></script>
+    <script src="./admin.js"></script>
+  </body>
+</html>

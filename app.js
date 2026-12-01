@@ -1,14 +1,18 @@
 const STORAGE = {
-  apiKey: "apps-google-sheets-api-key",
-  sources: "apps-google-spreadsheet-sources",
-  activeCategory: "apps-google-active-spreadsheet-category",
   appRevision: "apps-dashboard-asset-revision"
 };
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v1",
-  "./styles.css?v=pwa-v1",
+  "./app.js?v=pwa-v2",
+  "./styles.css?v=pwa-v2",
+  "./login.html",
+  "./login.js",
+  "./admin.html",
+  "./admin.js",
+  "./supabase-config.js",
+  "./supabase-client.js",
+  "./auth-guard.js",
   "./service-worker.js",
   "./manifest.webmanifest",
   "./privacy.html",
@@ -16,27 +20,24 @@ const APP_UPDATE_ASSETS = [
   "./icons/mama-sita-512.png"
 ];
 
-const DEFAULT_SOURCE = {
-  category: "Manning",
-  url: "https://docs.google.com/spreadsheets/d/1pbyUYMmbDTipbufbELPPSnM6El28xm1LY9g1614KwK0",
-  spreadsheetId: "1pbyUYMmbDTipbufbELPPSnM6El28xm1LY9g1614KwK0",
-  sheetName: "manning"
-};
-
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
 
 const state = {
   installPrompt: null,
   checkingAppAssets: false,
-  apiKey: localStorage.getItem(STORAGE.apiKey) || "",
+  user: null,
+  profile: null,
   sources: [],
   activeCategory: "",
-  spreadsheetId: DEFAULT_SOURCE.spreadsheetId,
-  sheetName: DEFAULT_SOURCE.sheetName,
+  spreadsheetId: "",
+  sheetName: "",
   headerRowNumber: 0,
   sheets: [],
   headers: [],
   rows: [],
+  rowNumbers: [],
+  editingRowNumber: null,
+  savingRow: false,
   isRefreshing: false,
   appUpdatePending: false,
   tableProgress: 0,
@@ -44,22 +45,25 @@ const state = {
   tableProgressHideTimer: null
 };
 
+try {
+  [
+    "apps-google-sheets-api-key",
+    "apps-google-spreadsheet-sources",
+    "apps-google-active-spreadsheet-category",
+    "apps-google-client-id",
+    "apps-google-spreadsheet-id",
+    "apps-google-spreadsheet-url",
+    "apps-google-sheet-name"
+  ].forEach((key) => localStorage.removeItem(key));
+} catch (error) {
+  console.warn("Could not clear obsolete public spreadsheet settings:", error);
+}
+
 const els = {
-  connectButton: document.querySelector("#connectButton"),
   installButton: document.querySelector("#installButton"),
   installDialog: document.querySelector("#installDialog"),
   installInstructions: document.querySelector("#installInstructions"),
-  settingsButton: document.querySelector("#settingsButton"),
-  settingsDialog: document.querySelector("#settingsDialog"),
-  settingsForm: document.querySelector("#settingsForm"),
-  apiKeyInput: document.querySelector("#apiKeyInput"),
   sourceSelect: document.querySelector("#sourceSelect"),
-  deleteSourceButton: document.querySelector("#deleteSourceButton"),
-  spreadsheetDialog: document.querySelector("#spreadsheetDialog"),
-  spreadsheetForm: document.querySelector("#spreadsheetForm"),
-  spreadsheetCategoryInput: document.querySelector("#spreadsheetCategoryInput"),
-  spreadsheetUrlInput: document.querySelector("#spreadsheetUrlInput"),
-  saveSpreadsheetButton: document.querySelector("#saveSpreadsheetButton"),
   sheetSelect: document.querySelector("#sheetSelect"),
   refreshButton: document.querySelector("#refreshButton"),
   refreshButtonLabel: document.querySelector("#refreshButtonLabel"),
@@ -67,7 +71,15 @@ const els = {
   tableProgressPercent: document.querySelector("#tableProgressPercent"),
   tableProgressBar: document.querySelector("#tableProgressBar"),
   searchInput: document.querySelector("#searchInput"),
-  addAppButton: document.querySelector("#addAppButton"),
+  tableAddButton: document.querySelector("#tableAddButton"),
+  rowDialog: document.querySelector("#rowDialog"),
+  rowForm: document.querySelector("#rowForm"),
+  rowDialogTitle: document.querySelector("#rowDialogTitle"),
+  rowFields: document.querySelector("#rowFields"),
+  rowMessage: document.querySelector("#rowMessage"),
+  saveRowButton: document.querySelector("#saveRowButton"),
+  manageUsersLink: document.querySelector("#manageUsersLink"),
+  logoutButton: document.querySelector("#logoutButton"),
   tableHead: document.querySelector("#tableHead"),
   tableBody: document.querySelector("#tableBody"),
   emptyState: document.querySelector("#emptyState"),
@@ -84,55 +96,8 @@ const els = {
   toast: document.querySelector("#toast")
 };
 
-localStorage.removeItem("apps-google-client-id");
-els.apiKeyInput.value = state.apiKey;
-state.sources = readSavedSources();
-const savedCategory = localStorage.getItem(STORAGE.activeCategory);
-state.activeCategory = state.sources.some((source) => source.category === savedCategory)
-  ? savedCategory
-  : state.sources.find((source) => source.category === DEFAULT_SOURCE.category)?.category || state.sources[0]?.category || "";
-const initialSource = getActiveSource();
-if (initialSource) {
-  state.spreadsheetId = spreadsheetIdFromUrl(initialSource.url);
-  state.sheetName = initialSource.sheetName || "";
-}
 renderSourceOptions();
-localStorage.removeItem("apps-google-spreadsheet-id");
-localStorage.removeItem("apps-google-spreadsheet-url");
-localStorage.removeItem("apps-google-sheet-name");
-els.connectionLabel.textContent = state.apiKey ? "API key ready" : "API key required";
-
-els.settingsButton.addEventListener("click", () => els.settingsDialog.showModal());
-els.settingsForm.addEventListener("submit", (event) => {
-  if (event.submitter?.value === "cancel") return;
-  event.preventDefault();
-  const apiKey = els.apiKeyInput.value.trim();
-  if (!apiKey) return;
-  const keyChanged = apiKey !== state.apiKey;
-  try {
-    localStorage.setItem(STORAGE.apiKey, apiKey);
-  } catch (error) {
-    toast(`Could not save the API key: ${error.message}`);
-    return;
-  }
-  if (keyChanged) {
-    state.apiKey = apiKey;
-    state.sheets = [];
-    clearTableData();
-    setSelectPlaceholder(els.sheetSelect, "Select a spreadsheet");
-    showEmptyState("Choose a public spreadsheet", "Add a publicly viewable spreadsheet to load its data.");
-    els.connectionLabel.textContent = "API key ready";
-    updateRefreshButton();
-  }
-  els.settingsDialog.close();
-  document.querySelector(".status-dot").classList.add("online");
-  toast("API key saved");
-  if (getActiveSource()) loadSpreadsheet(state.spreadsheetId);
-});
-
-els.connectButton.addEventListener("click", openSpreadsheetDialog);
-els.addAppButton.textContent = "Add spreadsheet";
-els.addAppButton.addEventListener("click", openSpreadsheetDialog);
+els.connectionLabel.textContent = "Checking sign-in...";
 els.installButton.addEventListener("click", handleInstallClick);
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
@@ -176,48 +141,31 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkForAppAssetUpdates();
 });
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
-for (const dialog of [els.spreadsheetDialog, els.settingsDialog]) {
+for (const dialog of [els.rowDialog, els.installDialog]) {
   dialog.addEventListener("close", applyPendingAppUpdate);
 }
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
-els.deleteSourceButton.addEventListener("click", deleteSelectedSource);
-els.spreadsheetForm.addEventListener("submit", (event) => {
-  if (event.submitter?.value === "cancel") return;
-  event.preventDefault();
-  addSpreadsheetSource();
-});
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 els.refreshButton.addEventListener("click", refreshSpreadsheet);
 els.searchInput.addEventListener("input", renderTable);
+els.tableAddButton.addEventListener("click", () => openRowDialog());
+els.rowForm.addEventListener("submit", saveRow);
+document.querySelector("#cancelRowButton").addEventListener("click", () => els.rowDialog.close());
+document.querySelector("#closeRowDialogButton").addEventListener("click", () => els.rowDialog.close());
 els.closeDetailsDrawerButton.addEventListener("click", () => els.detailsDrawer.close());
-if (state.apiKey && initialSource) loadSpreadsheet(state.spreadsheetId);
+els.logoutButton.addEventListener("click", signOut);
 
-function readSavedSources() {
-  const saved = localStorage.getItem(STORAGE.sources);
-  if (!saved) {
-    const legacyUrl = localStorage.getItem("apps-google-spreadsheet-url");
-    return [{ ...DEFAULT_SOURCE, url: legacyUrl || DEFAULT_SOURCE.url }];
-  }
-  try {
-    const sources = JSON.parse(saved);
-    if (!Array.isArray(sources)) throw new Error("Saved spreadsheet categories must be a list");
-    const validSources = sources.map((source) => {
-      if (!source || typeof source.category !== "string" || typeof source.url !== "string") {
-        throw new Error("A saved spreadsheet category is missing its name or URL");
-      }
-      spreadsheetIdFromUrl(source.url);
-      return {
-        category: source.category.trim(),
-        url: source.url.trim(),
-        sheetName: typeof source.sheetName === "string" ? source.sheetName : ""
-      };
-    }).filter((source) => source.category);
-    return validSources;
-  } catch (error) {
-    toast(`Could not read saved spreadsheet categories: ${error.message}`);
-    return [{ ...DEFAULT_SOURCE }];
-  }
-}
+window.MADAM_AUTH_READY.then(async (auth) => {
+  if (!auth) return;
+  state.user = auth.user;
+  state.profile = auth.profile;
+  els.connectionLabel.textContent = `Signed in: ${auth.profile.username}`;
+  if (auth.profile.role === "master_admin") els.manageUsersLink.classList.remove("hidden");
+  await loadAssignedDashboard();
+}).catch((error) => {
+  console.error("Dashboard initialization failed:", error);
+  toast(error.message || "Could not load your dashboard.");
+});
 
 function getActiveSource() {
   return state.sources.find((source) => source.category === state.activeCategory);
@@ -233,73 +181,44 @@ function renderSourceOptions() {
   });
   els.sourceSelect.disabled = state.sources.length === 0;
   els.sourceSelect.value = state.activeCategory;
-  els.deleteSourceButton.disabled = !getActiveSource();
   updateRefreshButton();
 }
 
-function openSpreadsheetDialog() {
-  const source = getActiveSource();
-  els.spreadsheetCategoryInput.value = source?.category || "";
-  els.spreadsheetUrlInput.value = source?.url || "";
-  els.saveSpreadsheetButton.textContent = "Save & load";
-  els.spreadsheetDialog.showModal();
-}
-
-function persistSourceConfig(sources, activeCategory) {
-  try {
-    localStorage.setItem(STORAGE.sources, JSON.stringify(sources));
-    localStorage.setItem(STORAGE.activeCategory, activeCategory);
-    return true;
-  } catch (error) {
-    toast(`Could not save spreadsheet categories: ${error.message}`);
-    return false;
-  }
-}
-
-function addSpreadsheetSource() {
-  const category = els.spreadsheetCategoryInput.value.trim();
-  const url = els.spreadsheetUrlInput.value.trim();
-  if (!category) {
-    toast("Enter a category name");
+async function loadAssignedDashboard() {
+  const { data, error } = await window.madamSupabase
+    .from("user_dashboards")
+    .select("category, spreadsheet_id, sheet_name")
+    .eq("user_id", state.user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    els.connectionLabel.textContent = "No dashboard assigned";
+    setSelectPlaceholder(els.sourceSelect, "No dashboard assigned");
+    setSelectPlaceholder(els.sheetSelect, "No dashboard assigned");
+    showEmptyState("No dashboard assigned", "Ask your master administrator to assign a dashboard to your account.");
+    updateRefreshButton();
     return;
   }
 
-  let id;
-  try {
-    id = spreadsheetIdFromUrl(url);
-  } catch (error) {
-    toast(error.message);
-    return;
-  }
-
-  const existingIndex = state.sources.findIndex((source) => source.category.toLowerCase() === category.toLowerCase());
-  const existing = existingIndex >= 0 ? state.sources[existingIndex] : null;
   const source = {
-    category,
-    url,
-    sheetName: existing && spreadsheetIdFromUrl(existing.url) === id ? existing.sheetName : ""
+    category: data.category,
+    spreadsheetId: data.spreadsheet_id,
+    sheetName: data.sheet_name
   };
-  const nextSources = [...state.sources];
-  if (existingIndex >= 0) nextSources[existingIndex] = source;
-  else nextSources.push(source);
-  if (!persistSourceConfig(nextSources, category)) return;
-
-  state.sources = nextSources;
-  state.activeCategory = category;
-  state.spreadsheetId = id;
+  state.sources = [source];
+  state.activeCategory = source.category;
+  state.spreadsheetId = source.spreadsheetId;
   state.sheetName = source.sheetName;
   renderSourceOptions();
-  els.spreadsheetDialog.close();
-  loadSpreadsheet(id);
+  await loadSpreadsheet(state.spreadsheetId);
 }
 
 function selectSource(category) {
   const source = state.sources.find((item) => item.category === category);
   if (!source) return;
   state.activeCategory = category;
-  state.spreadsheetId = spreadsheetIdFromUrl(source.url);
+  state.spreadsheetId = source.spreadsheetId;
   state.sheetName = source.sheetName || "";
-  persistSourceConfig(state.sources, category);
   loadSpreadsheet(state.spreadsheetId);
 }
 
@@ -307,13 +226,6 @@ async function refreshSpreadsheet() {
   if (state.isRefreshing) return;
   const source = getActiveSource();
   if (!source) return;
-  try {
-    state.spreadsheetId = spreadsheetIdFromUrl(source.url);
-  } catch (error) {
-    toast(error.message || "Enter a valid Google Sheets URL or spreadsheet ID");
-    return;
-  }
-  if (!promptForApiKey()) return;
 
   state.isRefreshing = true;
   els.refreshButton.disabled = true;
@@ -332,78 +244,29 @@ async function refreshSpreadsheet() {
   }
 }
 
-function deleteSelectedSource() {
-  const source = getActiveSource();
-  if (!source) return;
-  const confirmed = window.confirm(
-    `Remove "${source.category}" from this dashboard? This removes its saved URL from this browser only; it will not delete the spreadsheet from Google Drive.`
-  );
-  if (!confirmed) return;
-
-  const nextSources = state.sources.filter((item) => item.category !== source.category);
-  const nextCategory = nextSources[0]?.category || "";
-  if (!persistSourceConfig(nextSources, nextCategory)) return;
-
-  state.sources = nextSources;
-  state.activeCategory = nextCategory;
-  state.spreadsheetId = "";
-  state.sheetName = "";
-  state.sheets = [];
-  renderSourceOptions();
-  clearTableData();
-
-  if (!nextSources.length) {
-    setSelectPlaceholder(els.sheetSelect, "No spreadsheet selected");
-    showEmptyState("No spreadsheet selected", "Add a spreadsheet URL to choose a spreadsheet source.");
-  } else {
-    showEmptyState("Choose a public spreadsheet", `Load the "${nextCategory}" spreadsheet.`);
-    selectSource(nextCategory);
-  }
-  toast(`Removed "${source.category}" from this dashboard`);
-}
-
-function promptForApiKey() {
-  if (!state.apiKey) {
-    if (!els.settingsDialog.open) els.settingsDialog.showModal();
-    els.apiKeyInput.focus();
-    return false;
-  }
-  return true;
-}
-
-async function api(path, options = {}) {
-  if (!state.apiKey) throw new Error("Enter a Google Sheets API key in Settings");
-  const url = new URL(path, "https://sheets.googleapis.com/v4/");
-  url.searchParams.set("key", state.apiKey);
-  const response = await fetch(url, {
-    ...options,
-    headers: options.headers || {}
+async function api(action, payload = {}) {
+  if (!window.madamSupabase) throw new Error("The authenticated connection is unavailable.");
+  const { data, error } = await window.madamSupabase.functions.invoke("user-sheets", {
+    body: {
+      action,
+      spreadsheetId: state.spreadsheetId,
+      ...payload
+    }
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.error?.message || `Request failed (${response.status})`);
-  }
-  return response.status === 204 ? null : response.json();
-}
-
-function spreadsheetIdFromUrl(value) {
-  const input = value.trim();
-  const match = input.match(/^https?:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/i);
-  if (match) return match[1];
-  if (/^[a-zA-Z0-9_-]+$/.test(input)) return input;
-  throw new Error("Enter a valid Google Sheets URL or spreadsheet ID");
+  if (error) throw new Error(error.message || "The spreadsheet request failed.");
+  if (data?.error) throw new Error(data.error);
+  return data;
 }
 
 async function loadSpreadsheet(id) {
   if (!id) return false;
-  if (!promptForApiKey()) return false;
   state.spreadsheetId = id;
   setSelectPlaceholder(els.sheetSelect, "Loading sheets...");
   clearTableData();
   try {
-    const data = await api(`spreadsheets/${id}?fields=properties(title),sheets.properties(sheetId,title)`);
+    const data = await api("metadata");
     state.sheets = data.sheets || [];
-    els.connectionLabel.textContent = "Public read-only";
+    els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
     els.sheetSelect.innerHTML = "";
     if (!state.sheets.length) {
@@ -426,7 +289,7 @@ async function loadSpreadsheet(id) {
     return await selectSheet(els.sheetSelect.value);
   } catch (error) {
     setSelectPlaceholder(els.sheetSelect, "Could not load sheets");
-    els.connectionLabel.textContent = "Public Sheets unavailable";
+    els.connectionLabel.textContent = "Dashboard unavailable";
     document.querySelector(".status-dot").classList.remove("online");
     const message = error.message || "Could not load sheets from this spreadsheet";
     showEmptyState("Could not load sheets", message);
@@ -438,21 +301,14 @@ async function loadSpreadsheet(id) {
 async function selectSheet(name) {
   if (!name) return false;
   state.sheetName = name;
-  const source = getActiveSource();
-  if (source) {
-    source.sheetName = name;
-    persistSourceConfig(state.sources, state.activeCategory);
-  }
   els.searchInput.disabled = false;
   return await loadSheetData();
 }
 
 async function loadSheetData() {
   if (!state.spreadsheetId || !state.sheetName) return false;
-  if (!promptForApiKey()) return false;
   try {
-    const range = encodeURIComponent(`${quoteSheetName(state.sheetName)}!A1:Z1000`);
-    const data = await api(`spreadsheets/${state.spreadsheetId}/values/${range}`);
+    const data = await api("values", { sheetName: state.sheetName });
     const values = data.values || [];
     state.headerRowNumber = detectHeaderRow(values);
     state.headers = state.headerRowNumber
@@ -460,10 +316,12 @@ async function loadSheetData() {
       : [];
     while (state.headers.length && !state.headers[state.headers.length - 1]) state.headers.pop();
     state.rows = [];
+    state.rowNumbers = [];
     if (state.headerRowNumber) {
       values.slice(state.headerRowNumber).forEach((row, index) => {
         if (row.some((cell) => String(cell ?? "").trim())) {
           state.rows.push(row);
+          state.rowNumbers.push(state.headerRowNumber + index + 1);
         }
       });
     }
@@ -475,7 +333,7 @@ async function loadSheetData() {
       }
     }
     renderTable();
-    els.connectionLabel.textContent = "Public read-only";
+    els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
     els.lastUpdated.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return true;
@@ -544,18 +402,20 @@ function clearTableData() {
   state.headerRowNumber = 0;
   state.headers = [];
   state.rows = [];
+  state.rowNumbers = [];
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
   els.totalCount.textContent = "0";
   els.visibleCount.textContent = "0";
   els.lastUpdated.textContent = "—";
   els.searchInput.disabled = true;
+  els.tableAddButton.disabled = true;
   els.refreshButton.disabled = state.isRefreshing || !getActiveSource();
 }
 
 function updateRefreshButton() {
   els.refreshButton.disabled = state.isRefreshing || !getActiveSource();
-  els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : state.apiKey ? "Refresh" : "Set up key";
+  els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : "Refresh";
 }
 
 function isAppInstalled() {
@@ -593,8 +453,8 @@ async function checkForAppAssetUpdates() {
 }
 
 function reloadForAppUpdate() {
-  const formIsOpen = [els.spreadsheetDialog, els.settingsDialog].some((dialog) => dialog.open);
-  if (formIsOpen || state.isRefreshing) {
+  const formIsOpen = [els.rowDialog, els.installDialog].some((dialog) => dialog.open);
+  if (formIsOpen || state.isRefreshing || state.savingRow) {
     state.appUpdatePending = true;
     toast("An update is ready and will apply after you finish this task.");
     return;
@@ -603,8 +463,8 @@ function reloadForAppUpdate() {
 }
 
 function applyPendingAppUpdate() {
-  if (!state.appUpdatePending || state.isRefreshing) return;
-  if ([els.spreadsheetDialog, els.settingsDialog].some((dialog) => dialog.open)) return;
+  if (!state.appUpdatePending || state.isRefreshing || state.savingRow) return;
+  if ([els.rowDialog, els.installDialog].some((dialog) => dialog.open)) return;
   state.appUpdatePending = false;
   window.location.reload();
 }
@@ -643,10 +503,6 @@ async function handleInstallClick() {
     console.error("App installation failed:", error);
     toast("Could not start the app installation");
   }
-}
-
-function quoteSheetName(name) {
-  return `'${name.replace(/'/g, "''")}'`;
 }
 
 function detectHeaderRow(values) {
@@ -689,22 +545,23 @@ function renderTable() {
     els.emptyState.querySelector("h2").textContent = "No header row found";
     els.emptyState.querySelector("p").textContent = "Could not find at least two distinct column labels in the first 50 rows.";
     els.searchInput.disabled = true;
+    els.tableAddButton.disabled = true;
     return;
   }
 
   els.emptyState.classList.add("hidden");
+  els.searchInput.disabled = false;
+  els.tableAddButton.disabled = false;
   const headRow = document.createElement("tr");
   visibleColumnIndices.forEach((columnIndex) => {
     const th = document.createElement("th");
     th.textContent = state.headers[columnIndex];
     headRow.appendChild(th);
   });
-  if (isEmployeeSummarySheet()) {
-    const actionHead = document.createElement("th");
-    actionHead.textContent = "Details";
-    actionHead.className = "actions";
-    headRow.appendChild(actionHead);
-  }
+  const actionHead = document.createElement("th");
+  actionHead.textContent = "Actions";
+  actionHead.className = "actions";
+  headRow.appendChild(actionHead);
   els.tableHead.appendChild(headRow);
 
   rows.forEach((row) => {
@@ -716,9 +573,9 @@ function renderTable() {
       td.title = td.textContent;
       tr.appendChild(td);
     });
+    const actions = document.createElement("td");
+    actions.className = "actions";
     if (isEmployeeSummarySheet()) {
-      const actions = document.createElement("td");
-      actions.className = "actions";
       const detailsButton = document.createElement("button");
       detailsButton.className = "row-action";
       detailsButton.type = "button";
@@ -731,10 +588,122 @@ function renderTable() {
       tr.addEventListener("click", (event) => {
         if (!event.target.closest("button")) openDetailsDrawer(realIndex);
       });
-      tr.appendChild(actions);
     }
+    const editButton = document.createElement("button");
+    editButton.className = "row-action";
+    editButton.type = "button";
+    editButton.title = "Edit row";
+    editButton.setAttribute("aria-label", "Edit row");
+    editButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`;
+    editButton.addEventListener("click", () => openRowDialog(realIndex));
+    actions.appendChild(editButton);
+
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "row-action delete";
+    deleteButton.type = "button";
+    deleteButton.title = "Delete row";
+    deleteButton.setAttribute("aria-label", "Delete row");
+    deleteButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="m6 7 1 14h10l1-14M9 7V4h6v3"/></svg>`;
+    deleteButton.addEventListener("click", () => deleteRow(realIndex));
+    actions.appendChild(deleteButton);
+    tr.appendChild(actions);
     els.tableBody.appendChild(tr);
   });
+}
+
+function openRowDialog(rowIndex = null) {
+  if (!state.headers.length) {
+    toast("Load a sheet with a header row before adding data.");
+    return;
+  }
+  const isEditing = Number.isInteger(rowIndex);
+  const row = isEditing ? state.rows[rowIndex] : [];
+  if (isEditing && !row) return;
+
+  state.editingRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
+  els.rowDialogTitle.textContent = isEditing ? "Edit row" : "Add row";
+  els.saveRowButton.textContent = isEditing ? "Save changes" : "Add row";
+  els.rowMessage.textContent = "";
+  els.rowMessage.classList.remove("error");
+  els.rowFields.replaceChildren();
+
+  state.headers.forEach((header, index) => {
+    const label = document.createElement("label");
+    label.textContent = header || `Column ${index + 1}`;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.name = `column-${index}`;
+    input.autocomplete = "off";
+    input.value = String(row[index] ?? "");
+    label.appendChild(input);
+    els.rowFields.appendChild(label);
+  });
+  els.rowDialog.showModal();
+  els.rowFields.querySelector("input")?.focus();
+}
+
+async function saveRow(event) {
+  event.preventDefault();
+  if (state.savingRow) return;
+
+  const values = Array.from(els.rowFields.querySelectorAll("input"), (input) => input.value);
+  if (!values.some((value) => value.trim())) {
+    els.rowMessage.textContent = "Enter at least one value before saving.";
+    els.rowMessage.classList.add("error");
+    return;
+  }
+
+  state.savingRow = true;
+  els.saveRowButton.disabled = true;
+  els.saveRowButton.textContent = "Saving...";
+  els.rowMessage.textContent = "";
+  els.rowMessage.classList.remove("error");
+  try {
+    const isEditing = Number.isInteger(state.editingRowNumber);
+    await api(isEditing ? "update" : "append", {
+      sheetName: state.sheetName,
+      rowNumber: state.editingRowNumber,
+      values
+    });
+    const refreshed = await loadSheetData();
+    els.rowDialog.close();
+    toast(refreshed
+      ? (isEditing ? "Row updated" : "Row added")
+      : "Row saved, but the table could not be refreshed.");
+  } catch (error) {
+    els.rowMessage.textContent = error.message || "Could not save this row.";
+    els.rowMessage.classList.add("error");
+  } finally {
+    state.savingRow = false;
+    els.saveRowButton.disabled = false;
+    els.saveRowButton.textContent = Number.isInteger(state.editingRowNumber) ? "Save changes" : "Add row";
+    applyPendingAppUpdate();
+  }
+}
+
+async function deleteRow(rowIndex) {
+  const rowNumber = state.rowNumbers[rowIndex];
+  if (!Number.isInteger(rowNumber)) {
+    toast("This row cannot be identified. Refresh the table and try again.");
+    return;
+  }
+  if (!window.confirm(`Permanently delete row ${rowNumber} from this spreadsheet?`)) return;
+  try {
+    await api("delete", { sheetName: state.sheetName, rowNumber });
+    const refreshed = await loadSheetData();
+    toast(refreshed ? "Row deleted" : "Row deleted, but the table could not be refreshed.");
+  } catch (error) {
+    toast(error.message || "Could not delete this row.");
+  }
+}
+
+async function signOut() {
+  const { error } = await window.madamSupabase.auth.signOut();
+  if (error) {
+    toast(error.message || "Could not sign out.");
+    return;
+  }
+  window.location.replace("./login.html");
 }
 
 function getVisibleColumnIndices() {

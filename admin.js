@@ -1,0 +1,145 @@
+const createUserForm = document.querySelector("#createUserForm");
+const createUserButton = document.querySelector("#createUserButton");
+const createUserMessage = document.querySelector("#createUserMessage");
+const credentialResult = document.querySelector("#credentialResult");
+const createdUsername = document.querySelector("#createdUsername");
+const createdTemporaryPassword = document.querySelector("#createdTemporaryPassword");
+const copyCredentialMessage = document.querySelector("#copyCredentialMessage");
+const usersTableBody = document.querySelector("#usersTableBody");
+const usersMessage = document.querySelector("#usersMessage");
+
+function setFormMessage(element, message, type = "error") {
+  element.textContent = message;
+  element.classList.toggle("error", type === "error" && Boolean(message));
+  element.classList.toggle("success", type === "success" && Boolean(message));
+}
+
+function addCell(row, value) {
+  const cell = document.createElement("td");
+  cell.textContent = value || "—";
+  row.appendChild(cell);
+}
+
+async function invokeAdmin(action, payload = {}) {
+  const { data, error } = await window.madamSupabase.functions.invoke("admin-users", {
+    body: { action, ...payload }
+  });
+  if (error) throw new Error(error.message || "User management request failed.");
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+async function loadUsers() {
+  usersMessage.textContent = "Loading accounts...";
+  usersTableBody.replaceChildren();
+  try {
+    const result = await invokeAdmin("list");
+    const serviceAccountInfo = document.querySelector("#serviceAccountInfo");
+    serviceAccountInfo.textContent = result.googleServiceAccountEmail
+      ? `Before adding a user, share the spreadsheet with ${result.googleServiceAccountEmail} as an Editor. Each user receives one assigned spreadsheet.`
+      : "Set GOOGLE_SERVICE_ACCOUNT_EMAIL in Supabase secrets and share the spreadsheet with that account as an Editor.";
+    for (const user of result.users || []) {
+      const row = document.createElement("tr");
+      addCell(row, user.username);
+      addCell(row, user.role === "master_admin" ? "Master admin" : "User");
+      addCell(row, user.dashboard
+        ? `${user.dashboard.category} / ${user.dashboard.sheet_name} (${user.dashboard.spreadsheet_id})`
+        : "");
+      addCell(row, user.must_change_password ? "Password change required" : "Active");
+      usersTableBody.appendChild(row);
+    }
+    setFormMessage(usersMessage, result.users?.length ? "" : "No users have been added yet.", result.users?.length ? "success" : "error");
+  } catch (error) {
+    setFormMessage(usersMessage, error.message || "Could not load users.");
+  }
+}
+
+async function initializeAdminPage() {
+  if (window.MADAM_SUPABASE_ERROR || !window.madamSupabase) {
+    setFormMessage(createUserMessage, window.MADAM_SUPABASE_ERROR || "Supabase is not configured.");
+    createUserButton.disabled = true;
+    document.querySelector("#adminSignOutButton").disabled = true;
+    document.querySelector("#reloadUsersButton").disabled = true;
+    return;
+  }
+
+  const { data: sessionData, error: sessionError } = await window.madamSupabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!sessionData.session) {
+    window.location.replace("./login.html");
+    return;
+  }
+
+  const { data: profile, error: profileError } = await window.madamSupabase
+    .from("profiles")
+    .select("role, must_change_password")
+    .eq("id", sessionData.session.user.id)
+    .single();
+  if (profileError) throw profileError;
+  if (profile.must_change_password) {
+    window.location.replace("./login.html?change=1");
+    return;
+  }
+  if (profile.role !== "master_admin") {
+    window.location.replace("./index.html");
+    return;
+  }
+  await loadUsers();
+}
+
+createUserForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setFormMessage(createUserMessage, "");
+  credentialResult.classList.add("hidden");
+  copyCredentialMessage.textContent = "";
+  createUserButton.disabled = true;
+  createUserButton.textContent = "Creating...";
+  const form = new FormData(createUserForm);
+  const temporaryPassword = String(form.get("temporaryPassword") || "");
+  try {
+    const result = await invokeAdmin("create", {
+      username: form.get("username"),
+      temporaryPassword: form.get("temporaryPassword"),
+      category: form.get("category"),
+      spreadsheetUrl: form.get("spreadsheetUrl"),
+      sheetName: form.get("sheetName")
+    });
+    setFormMessage(createUserMessage, `${result.user.username} was created. Share the temporary password securely; it must be changed at first sign-in.`, "success");
+    createdUsername.textContent = result.user.username;
+    createdTemporaryPassword.textContent = temporaryPassword;
+    credentialResult.classList.remove("hidden");
+    createUserForm.reset();
+    await loadUsers();
+  } catch (error) {
+    setFormMessage(createUserMessage, error.message || "Could not create the user.");
+  } finally {
+    createUserButton.disabled = false;
+    createUserButton.textContent = "Create user and dashboard";
+  }
+});
+
+document.querySelector("#copyCredentialButton").addEventListener("click", async () => {
+  const username = createdUsername.textContent;
+  const password = createdTemporaryPassword.textContent;
+  if (!username || !password) return;
+  try {
+    await navigator.clipboard.writeText(`Username: ${username}\nTemporary password: ${password}`);
+    setFormMessage(copyCredentialMessage, "Credentials copied. Share them securely.", "success");
+  } catch (error) {
+    setFormMessage(copyCredentialMessage, error.message || "Could not copy credentials. Select them to copy manually.");
+  }
+});
+
+document.querySelector("#reloadUsersButton").addEventListener("click", loadUsers);
+document.querySelector("#adminSignOutButton").addEventListener("click", async () => {
+  const { error } = await window.madamSupabase.auth.signOut();
+  if (error) {
+    setFormMessage(usersMessage, error.message);
+    return;
+  }
+  window.location.replace("./login.html");
+});
+
+initializeAdminPage().catch((error) => {
+  setFormMessage(usersMessage, error.message || "Could not verify master-admin access.");
+});
