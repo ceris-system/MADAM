@@ -15,7 +15,7 @@
           <a class="admin-back" href="./index.html">← Dashboard</a>
           <p class="eyebrow">Master admin</p>
           <h1>User management</h1>
-          <p>Create a login and assign that user a private Google Sheets dashboard.</p>
+          <p>Create logins and assign one or more private Google Sheets dashboards to any account.</p>
         </div>
         <button id="adminSignOutButton" class="secondary-button" type="button">Sign out</button>
       </header>
@@ -40,7 +40,7 @@
             <input id="spreadsheetUrlInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="sheetNameInput">Default sheet tab</label>
             <input id="sheetNameInput" name="sheetName" type="text" maxlength="100" placeholder="e.g. Manning" required />
-            <p id="serviceAccountInfo" class="field-help">Share the spreadsheet with the configured Google service-account email as an Editor before adding the user. Each user receives one assigned spreadsheet.</p>
+            <p id="serviceAccountInfo" class="field-help">Share each spreadsheet with the configured Google service-account email as an Editor before assigning it. Users can switch between assigned dashboards and their tabs.</p>
             <p id="createUserMessage" class="form-message" role="status" aria-live="polite"></p>
             <div id="credentialResult" class="credential-result hidden" aria-live="polite">
               <div><span>Username</span><code id="createdUsername"></code></div>
@@ -51,6 +51,30 @@
               </div>
             </div>
             <button id="createUserButton" class="primary-button" type="submit">Create user and dashboard</button>
+          </form>
+        </article>
+
+        <article class="admin-card">
+          <div class="admin-card-heading">
+            <div>
+              <p class="eyebrow">Existing account</p>
+              <h2>Assign another spreadsheet</h2>
+            </div>
+          </div>
+          <form id="assignDashboardForm" class="admin-form">
+            <label for="assignmentUserSelect">Account</label>
+            <select id="assignmentUserSelect" name="userId" required>
+              <option value="">Select an account</option>
+            </select>
+            <label for="assignmentCategoryInput">Dashboard name</label>
+            <input id="assignmentCategoryInput" name="category" type="text" maxlength="80" placeholder="e.g. Manning" required />
+            <label for="assignmentSpreadsheetInput">Google spreadsheet URL or ID</label>
+            <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
+            <label for="assignmentSheetNameInput">Default sheet tab</label>
+            <input id="assignmentSheetNameInput" name="sheetName" type="text" maxlength="100" placeholder="e.g. Manning" required />
+            <p class="field-help">Use a different dashboard name for each spreadsheet. Reusing an existing name replaces that account’s assignment. Every tab in the spreadsheet will be available in the dashboard.</p>
+            <p id="assignDashboardMessage" class="form-message" role="status" aria-live="polite"></p>
+            <button id="assignDashboardButton" class="primary-button" type="submit">Assign spreadsheet</button>
           </form>
         </article>
 
@@ -66,7 +90,7 @@
           <div class="user-list-wrap">
             <table class="user-list">
               <thead>
-                <tr><th>Username</th><th>Role</th><th>Dashboard</th><th>Access</th></tr>
+                <tr><th>Username</th><th>Role</th><th>Dashboards</th><th>Access</th></tr>
               </thead>
               <tbody id="usersTableBody"></tbody>
             </table>

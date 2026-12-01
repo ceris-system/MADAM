@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v2",
+  "./app.js?v=pwa-v3",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -189,9 +189,9 @@ async function loadAssignedDashboard() {
     .from("user_dashboards")
     .select("category, spreadsheet_id, sheet_name")
     .eq("user_id", state.user.id)
-    .maybeSingle();
+    .order("category");
   if (error) throw error;
-  if (!data) {
+  if (!data?.length) {
     els.connectionLabel.textContent = "No dashboard assigned";
     setSelectPlaceholder(els.sourceSelect, "No dashboard assigned");
     setSelectPlaceholder(els.sheetSelect, "No dashboard assigned");
@@ -200,17 +200,14 @@ async function loadAssignedDashboard() {
     return;
   }
 
-  const source = {
-    category: data.category,
-    spreadsheetId: data.spreadsheet_id,
-    sheetName: data.sheet_name
-  };
-  state.sources = [source];
-  state.activeCategory = source.category;
-  state.spreadsheetId = source.spreadsheetId;
-  state.sheetName = source.sheetName;
+  state.sources = data.map((source) => ({
+    category: source.category,
+    spreadsheetId: source.spreadsheet_id,
+    sheetName: source.sheet_name
+  }));
+  state.activeCategory = state.sources[0].category;
   renderSourceOptions();
-  await loadSpreadsheet(state.spreadsheetId);
+  selectSource(state.activeCategory);
 }
 
 function selectSource(category) {
@@ -249,6 +246,7 @@ async function api(action, payload = {}) {
   const { data, error } = await window.madamSupabase.functions.invoke("user-sheets", {
     body: {
       action,
+      category: state.activeCategory,
       spreadsheetId: state.spreadsheetId,
       ...payload
     }

@@ -7,6 +7,10 @@ const createdTemporaryPassword = document.querySelector("#createdTemporaryPasswo
 const copyCredentialMessage = document.querySelector("#copyCredentialMessage");
 const usersTableBody = document.querySelector("#usersTableBody");
 const usersMessage = document.querySelector("#usersMessage");
+const assignDashboardForm = document.querySelector("#assignDashboardForm");
+const assignDashboardButton = document.querySelector("#assignDashboardButton");
+const assignDashboardMessage = document.querySelector("#assignDashboardMessage");
+const assignmentUserSelect = document.querySelector("#assignmentUserSelect");
 
 function setFormMessage(element, message, type = "error") {
   element.textContent = message;
@@ -29,6 +33,15 @@ async function invokeAdmin(action, payload = {}) {
   return data;
 }
 
+function renderAssignmentTargets(users) {
+  assignmentUserSelect.replaceChildren(new Option("Select an account", ""));
+  for (const user of users) {
+    const roleLabel = user.role === "master_admin" ? "Master admin" : "User";
+    assignmentUserSelect.add(new Option(`${user.username} (${roleLabel})`, user.id));
+  }
+  assignDashboardButton.disabled = users.length === 0;
+}
+
 async function loadUsers() {
   usersMessage.textContent = "Loading accounts...";
   usersTableBody.replaceChildren();
@@ -36,19 +49,21 @@ async function loadUsers() {
     const result = await invokeAdmin("list");
     const serviceAccountInfo = document.querySelector("#serviceAccountInfo");
     serviceAccountInfo.textContent = result.googleServiceAccountEmail
-      ? `Before adding a user, share the spreadsheet with ${result.googleServiceAccountEmail} as an Editor. Each user receives one assigned spreadsheet.`
+      ? `Before assigning a spreadsheet, share it with ${result.googleServiceAccountEmail} as an Editor. Each account can have multiple dashboards.`
       : "Set GOOGLE_SERVICE_ACCOUNT_EMAIL in Supabase secrets and share the spreadsheet with that account as an Editor.";
-    for (const user of result.users || []) {
+    const users = result.users || [];
+    renderAssignmentTargets(users);
+    for (const user of users) {
       const row = document.createElement("tr");
       addCell(row, user.username);
       addCell(row, user.role === "master_admin" ? "Master admin" : "User");
-      addCell(row, user.dashboard
-        ? `${user.dashboard.category} / ${user.dashboard.sheet_name} (${user.dashboard.spreadsheet_id})`
-        : "");
+      addCell(row, (user.dashboards || []).map((dashboard) =>
+        `${dashboard.category} / ${dashboard.sheet_name}`
+      ).join(", "));
       addCell(row, user.must_change_password ? "Password change required" : "Active");
       usersTableBody.appendChild(row);
     }
-    setFormMessage(usersMessage, result.users?.length ? "" : "No users have been added yet.", result.users?.length ? "success" : "error");
+    setFormMessage(usersMessage, users.length ? "" : "No users have been added yet.", users.length ? "success" : "error");
   } catch (error) {
     setFormMessage(usersMessage, error.message || "Could not load users.");
   }
@@ -115,6 +130,35 @@ createUserForm.addEventListener("submit", async (event) => {
   } finally {
     createUserButton.disabled = false;
     createUserButton.textContent = "Create user and dashboard";
+  }
+});
+
+assignDashboardForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setFormMessage(assignDashboardMessage, "");
+  assignDashboardButton.disabled = true;
+  assignDashboardButton.textContent = "Assigning...";
+  const form = new FormData(assignDashboardForm);
+  try {
+    const result = await invokeAdmin("assign", {
+      userId: form.get("userId"),
+      category: form.get("category"),
+      spreadsheetUrl: form.get("spreadsheetUrl"),
+      sheetName: form.get("sheetName")
+    });
+    const assignment = result.assignment;
+    setFormMessage(
+      assignDashboardMessage,
+      `${assignment.dashboard.category} was assigned to ${assignment.user.username}.`,
+      "success"
+    );
+    assignDashboardForm.reset();
+    await loadUsers();
+  } catch (error) {
+    setFormMessage(assignDashboardMessage, error.message || "Could not assign this spreadsheet.");
+  } finally {
+    assignDashboardButton.disabled = false;
+    assignDashboardButton.textContent = "Assign spreadsheet";
   }
 });
 

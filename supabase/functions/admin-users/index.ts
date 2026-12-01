@@ -43,6 +43,36 @@ function spreadsheetIdFromInput(value: unknown): string {
   return id;
 }
 
+async function verifySpreadsheetAccess(
+  spreadsheetId: string,
+  sheetName: string,
+): Promise<void> {
+  let spreadsheet: Record<string, unknown>;
+  try {
+    spreadsheet = await googleApi(spreadsheetMetadataPath(spreadsheetId));
+  } catch (error) {
+    const message = error instanceof Error
+      ? error.message
+      : "Google Sheets could not access the spreadsheet.";
+    throw new HttpError(
+      400,
+      `Could not verify this spreadsheet. Share it with the configured Google service account as an Editor, then try again. ${message}`,
+    );
+  }
+  const sheets = Array.isArray(spreadsheet.sheets) ? spreadsheet.sheets : [];
+  const hasSheet = sheets.some((sheet) => {
+    const properties =
+      (sheet as { properties?: { title?: string } }).properties;
+    return properties?.title === sheetName;
+  });
+  if (!hasSheet) {
+    throw new HttpError(
+      400,
+      `The spreadsheet does not contain a tab named "${sheetName}".`,
+    );
+  }
+}
+
 function authEmail(username: string): string {
   return `${username}@users.madam.invalid`;
 }
@@ -73,12 +103,11 @@ async function listUsers() {
     throw new HttpError(500, "Could not load user accounts.");
   }
 
-  const dashboardByUser = new Map(
-    (dashboards || []).map((dashboard) => [dashboard.user_id, dashboard]),
-  );
   return (profiles || []).map((profile) => ({
     ...profile,
-    dashboard: dashboardByUser.get(profile.id) || null,
+    dashboards: (dashboards || []).filter((dashboard) =>
+      dashboard.user_id === profile.id
+    ),
   }));
 }
 
@@ -103,30 +132,7 @@ async function createUser(body: Record<string, unknown>) {
     body.spreadsheetUrl ?? body.spreadsheetId,
   );
 
-  let spreadsheet: Record<string, unknown>;
-  try {
-    spreadsheet = await googleApi(spreadsheetMetadataPath(spreadsheetId));
-  } catch (error) {
-    const message = error instanceof Error
-      ? error.message
-      : "Google Sheets could not access the spreadsheet.";
-    throw new HttpError(
-      400,
-      `Could not verify this spreadsheet. Share it with the configured Google service account as an Editor, then try again. ${message}`,
-    );
-  }
-  const sheets = Array.isArray(spreadsheet.sheets) ? spreadsheet.sheets : [];
-  const hasSheet = sheets.some((sheet) => {
-    const properties =
-      (sheet as { properties?: { title?: string } }).properties;
-    return properties?.title === sheetName;
-  });
-  if (!hasSheet) {
-    throw new HttpError(
-      400,
-      `The spreadsheet does not contain a tab named "${sheetName}".`,
-    );
-  }
+  await verifySpreadsheetAccess(spreadsheetId, sheetName);
 
   const { data: created, error: createError } = await adminClient.auth.admin
     .createUser({
@@ -178,7 +184,7 @@ async function createUser(body: Record<string, unknown>) {
   }
 
   const { error: assignmentError } = await adminClient.from("user_dashboards")
-    .upsert({
+    .insert({
       user_id: created.user.id,
       category,
       spreadsheet_id: spreadsheetId,
@@ -208,6 +214,53 @@ async function createUser(body: Record<string, unknown>) {
   };
 }
 
+async function assignDashboard(body: Record<string, unknown>) {
+  const userId = requiredText(body.userId, "Account", 36);
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      .test(userId)
+  ) {
+    throw new HttpError(400, "Choose a valid account.");
+  }
+
+  const { data: profile, error: profileError } = await adminClient
+    .from("profiles")
+    .select("id, username")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError) throw new HttpError(500, "Could not load the selected account.");
+  if (!profile) throw new HttpError(404, "The selected account does not exist.");
+
+  const category = requiredText(body.category, "Dashboard name", 80);
+  const sheetName = requiredText(body.sheetName, "Sheet tab name", 100);
+  const spreadsheetId = spreadsheetIdFromInput(
+    body.spreadsheetUrl ?? body.spreadsheetId,
+  );
+  await verifySpreadsheetAccess(spreadsheetId, sheetName);
+
+  const { data: dashboard, error: assignmentError } = await adminClient
+    .from("user_dashboards")
+    .upsert(
+      {
+        user_id: userId,
+        category,
+        spreadsheet_id: spreadsheetId,
+        sheet_name: sheetName,
+      },
+      { onConflict: "user_id,category" },
+    )
+    .select("category, spreadsheet_id, sheet_name")
+    .single();
+  if (assignmentError || !dashboard) {
+    throw new HttpError(500, "Could not assign this spreadsheet to the account.");
+  }
+
+  return {
+    user: { id: profile.id, username: profile.username },
+    dashboard,
+  };
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -228,6 +281,9 @@ Deno.serve(async (request: Request) => {
     }
     if (body.action === "create") {
       return jsonResponse({ user: await createUser(body) }, 201);
+    }
+    if (body.action === "assign") {
+      return jsonResponse({ assignment: await assignDashboard(body) }, 200);
     }
     throw new HttpError(400, "Unsupported user-management action.");
   } catch (error) {

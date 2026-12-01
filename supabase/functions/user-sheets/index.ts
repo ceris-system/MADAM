@@ -94,20 +94,34 @@ Deno.serve(async (request: Request) => {
       );
     }
 
-    const { data: assignment, error: assignmentError } = await adminClient
+    const body = await readJson(request);
+    const { data: assignments, error: assignmentError } = await adminClient
       .from("user_dashboards")
       .select("category, spreadsheet_id, sheet_name")
-      .eq("user_id", user.id)
-      .single();
-    if (assignmentError || !assignment) {
+      .eq("user_id", user.id);
+    if (assignmentError) {
+      throw new HttpError(500, "Could not load your dashboard assignments.");
+    }
+    const requestedCategory = typeof body.category === "string"
+      ? body.category.trim()
+      : "";
+    const requestedSpreadsheetId = body.spreadsheetId;
+    let assignment = requestedCategory
+      ? assignments?.find((item) => item.category === requestedCategory)
+      : requestedSpreadsheetId
+      ? assignments?.find((item) =>
+        item.spreadsheet_id === requestedSpreadsheetId
+      )
+      : null;
+    if (!assignment && !requestedCategory && !requestedSpreadsheetId) {
+      assignment = assignments?.length === 1 ? assignments[0] : null;
+    }
+    if (!assignment) {
       throw new HttpError(
         403,
         "No dashboard has been assigned to your account.",
       );
     }
-
-    const body = await readJson(request);
-    const requestedSpreadsheetId = body.spreadsheetId;
     if (
       requestedSpreadsheetId &&
       requestedSpreadsheetId !== assignment.spreadsheet_id
