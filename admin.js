@@ -85,7 +85,9 @@ async function loadUsers(successMessage = "") {
         const assignment = document.createElement("div");
         assignment.className = "dashboard-assignment";
         const label = document.createElement("span");
-        label.textContent = `${dashboard.category} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`;
+        const spreadsheetName = dashboard.spreadsheet_name ||
+          dashboard.spreadsheet_id;
+        label.textContent = `${dashboard.category} / ${spreadsheetName} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`;
         assignment.appendChild(label);
         const removeButton = document.createElement("button");
         removeButton.type = "button";
@@ -93,13 +95,15 @@ async function loadUsers(successMessage = "") {
         removeButton.textContent = "Remove";
         removeButton.setAttribute(
           "aria-label",
-          `Remove ${dashboard.category} from ${user.username}`,
+          `Remove ${spreadsheetName} from ${dashboard.category} for ${user.username}`,
         );
         removeButton.addEventListener("click", () =>
           removeDashboardAssignment(
             user.id,
             user.username,
             dashboard.category,
+            spreadsheetName,
+            dashboard.spreadsheet_id,
             dashboards.length === 1,
             removeButton,
           )
@@ -160,6 +164,8 @@ async function removeDashboardAssignment(
   userId,
   username,
   category,
+  spreadsheetName,
+  spreadsheetId,
   isLastDashboard,
   button,
 ) {
@@ -167,15 +173,15 @@ async function removeDashboardAssignment(
     ? " This will leave the account with no dashboard access."
     : "";
   const confirmed = window.confirm(
-    `Remove the ${category} spreadsheet assignment from ${username}? This will not delete the Google spreadsheet.${accessImpact}`,
+    `Remove "${spreadsheetName}" from ${category} for ${username}? This will not delete the Google spreadsheet.${accessImpact}`,
   );
   if (!confirmed) return;
 
   button.disabled = true;
   button.textContent = "Removing...";
   try {
-    await invokeAdmin("unassign", { userId, category });
-    await loadUsers(`${category} was removed from ${username}.`);
+    await invokeAdmin("unassign", { userId, category, spreadsheetId });
+    await loadUsers(`${category} spreadsheet was removed from ${username}.`);
   } catch (error) {
     setFormMessage(usersMessage, error.message || "Could not remove this dashboard.");
     button.disabled = false;

@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v25",
+  "./app.js?v=pwa-v26",
   "./styles.css?v=pwa-v6",
   "./login-background.svg",
   "./login.html",
   "./login.js",
   "./admin.html",
-  "./admin.js?v=admin-v4",
+  "./admin.js?v=admin-v5",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -150,7 +150,14 @@ window.MADAM_AUTH_READY.then(async (auth) => {
 });
 
 function getActiveSource() {
-  return state.sources.find((source) => source.category === state.activeCategory);
+  return state.sources.find((source) =>
+    source.category === state.activeCategory &&
+    source.spreadsheetId === state.spreadsheetId
+  );
+}
+
+function sourceOptionValue(source) {
+  return JSON.stringify([source.category, source.spreadsheetId]);
 }
 
 function selectDashboardView(dashboard) {
@@ -169,10 +176,10 @@ function selectDashboardView(dashboard) {
   const isDataDashboard = dashboard === "manning" || dashboard === "masterlist";
   if (!isDataDashboard) return;
 
-  const source = state.sources.find((item) =>
+  const dashboardSources = state.sources.filter((item) =>
     normalizeHeader(item.category) === dashboard
   );
-  if (!source) {
+  if (!dashboardSources.length) {
     state.activeCategory = "";
     state.spreadsheetId = "";
     state.sheetName = "";
@@ -185,9 +192,13 @@ function selectDashboardView(dashboard) {
     );
     return;
   }
-  if (state.activeCategory !== source.category || !state.spreadsheetId) {
-    selectSource(source.category);
-  }
+  const activeSource = getActiveSource();
+  const source = activeSource &&
+      normalizeHeader(activeSource.category) === dashboard
+    ? activeSource
+    : dashboardSources[0];
+  if (source !== activeSource) selectSource(sourceOptionValue(source));
+  else renderSourceOptions();
 }
 
 function updateDashboardView(dashboard) {
@@ -212,23 +223,44 @@ function updateCrudControls() {
 
 function renderSourceOptions() {
   els.sourceSelect.innerHTML = "";
-  state.sources.forEach((source) => {
+  const sources = state.sources.filter((source) =>
+    normalizeHeader(source.category) === state.activeDashboard
+  );
+  if (!sources.length) {
+    setSelectPlaceholder(els.sourceSelect, "No spreadsheets assigned");
+    updateRefreshButton();
+    return;
+  }
+
+  const nameCounts = new Map();
+  sources.forEach((source) => {
+    const name = source.spreadsheetName || source.spreadsheetId;
+    nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
+  });
+  sources.forEach((source) => {
     const option = document.createElement("option");
-    option.value = source.category;
-    option.textContent = source.category;
+    option.value = sourceOptionValue(source);
+    const name = source.spreadsheetName || source.spreadsheetId;
+    option.textContent = nameCounts.get(name) > 1
+      ? `${name} (${source.spreadsheetId.slice(-6)})`
+      : name;
     els.sourceSelect.appendChild(option);
   });
-  els.sourceSelect.disabled = state.sources.length === 0;
-  els.sourceSelect.value = state.activeCategory;
+  els.sourceSelect.disabled = false;
+  const activeSource = getActiveSource();
+  els.sourceSelect.value = activeSource
+    ? sourceOptionValue(activeSource)
+    : sourceOptionValue(sources[0]);
   updateRefreshButton();
 }
 
 async function loadAssignedDashboard() {
   const { data, error } = await window.madamSupabase
     .from("user_dashboards")
-    .select("category, spreadsheet_id, sheet_name, allowed_sheets")
+    .select("category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets")
     .eq("user_id", state.user.id)
-    .order("category");
+    .order("category")
+    .order("spreadsheet_name");
   if (error) throw error;
   if (!data?.length) {
     els.connectionLabel.textContent = "No dashboard assigned";
@@ -242,6 +274,7 @@ async function loadAssignedDashboard() {
   state.sources = data.map((source) => ({
     category: source.category,
     spreadsheetId: source.spreadsheet_id,
+    spreadsheetName: source.spreadsheet_name || source.spreadsheet_id,
     sheetName: source.sheet_name,
     allowedSheets: Array.isArray(source.allowed_sheets) && source.allowed_sheets.length
       ? source.allowed_sheets
@@ -251,8 +284,10 @@ async function loadAssignedDashboard() {
   selectDashboardView(state.activeDashboard);
 }
 
-function selectSource(category) {
-  const source = state.sources.find((item) => item.category === category);
+function selectSource(sourceKey) {
+  const source = state.sources.find((item) =>
+    sourceOptionValue(item) === sourceKey
+  );
   if (!source) return;
   const dashboard = ["manning", "masterlist"].find((item) =>
     normalizeHeader(source.category) === item
@@ -261,9 +296,10 @@ function selectSource(category) {
     state.activeDashboard = dashboard;
     updateDashboardView(dashboard);
   }
-  state.activeCategory = category;
+  state.activeCategory = source.category;
   state.spreadsheetId = source.spreadsheetId;
   state.sheetName = source.sheetName || "";
+  renderSourceOptions();
   updateCrudControls();
   loadSpreadsheet(state.spreadsheetId);
 }

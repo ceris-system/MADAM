@@ -108,7 +108,7 @@ function requiredSheetNames(value: unknown, legacyValue: unknown): string[] {
 async function verifySpreadsheetAccess(
   spreadsheetId: string,
   sheetNames: string[],
-): Promise<void> {
+): Promise<string> {
   let spreadsheet: Record<string, unknown>;
   try {
     spreadsheet = await googleApi(spreadsheetMetadataPath(spreadsheetId));
@@ -136,6 +136,10 @@ async function verifySpreadsheetAccess(
       `The spreadsheet does not contain these tab name(s): ${missingNames.join(", ")}.`,
     );
   }
+  const properties = spreadsheet.properties as { title?: unknown } | undefined;
+  return typeof properties?.title === "string" && properties.title.trim()
+    ? properties.title.trim()
+    : spreadsheetId;
 }
 
 function authEmail(username: string): string {
@@ -162,7 +166,7 @@ async function listUsers() {
       .order("username"),
     adminClient
       .from("user_dashboards")
-      .select("user_id, category, spreadsheet_id, sheet_name, allowed_sheets"),
+      .select("user_id, category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets"),
   ]);
   if (profileError || dashboardError) {
     throw new HttpError(500, "Could not load user accounts.");
@@ -198,7 +202,10 @@ async function createUser(body: Record<string, unknown>) {
     body.spreadsheetUrl ?? body.spreadsheetId,
   );
 
-  await verifySpreadsheetAccess(spreadsheetId, allowedSheets);
+  const spreadsheetName = await verifySpreadsheetAccess(
+    spreadsheetId,
+    allowedSheets,
+  );
 
   const { data: created, error: createError } = await adminClient.auth.admin
     .createUser({
@@ -254,6 +261,7 @@ async function createUser(body: Record<string, unknown>) {
       user_id: created.user.id,
       category,
       spreadsheet_id: spreadsheetId,
+      spreadsheet_name: spreadsheetName,
       sheet_name: sheetName,
       allowed_sheets: allowedSheets,
     });
@@ -276,6 +284,7 @@ async function createUser(body: Record<string, unknown>) {
     dashboard: {
       category,
       spreadsheet_id: spreadsheetId,
+      spreadsheet_name: spreadsheetName,
       sheet_name: sheetName,
       allowed_sheets: allowedSheets,
     },
@@ -297,7 +306,7 @@ async function assignDashboard(body: Record<string, unknown>) {
   const { data: existingDashboards, error: existingDashboardsError } =
     await adminClient
       .from("user_dashboards")
-      .select("category")
+      .select("category, spreadsheet_id")
       .eq("user_id", userId);
   if (existingDashboardsError) {
     throw new HttpError(500, "Could not check the account's existing dashboards.");
@@ -306,7 +315,8 @@ async function assignDashboard(body: Record<string, unknown>) {
     normalizeDashboardCategory(item.category) ===
       normalizeDashboardCategory(category)
   );
-  if (matchingCategories.length > 1) {
+  const isManningDashboard = normalizeDashboardCategory(category) === "manning";
+  if (!isManningDashboard && matchingCategories.length > 1) {
     throw new HttpError(
       409,
       `The account has multiple ${category} assignments. Remove the duplicates before updating this dashboard.`,
@@ -318,27 +328,54 @@ async function assignDashboard(body: Record<string, unknown>) {
   const spreadsheetId = spreadsheetIdFromInput(
     body.spreadsheetUrl ?? body.spreadsheetId,
   );
-  await verifySpreadsheetAccess(spreadsheetId, allowedSheets);
-
-  const { data: dashboard, error: assignmentError } = await adminClient
-    .from("user_dashboards")
-    .upsert(
-      {
+  const spreadsheetName = await verifySpreadsheetAccess(
+    spreadsheetId,
+    allowedSheets,
+  );
+  const exactAssignment = matchingCategories.find((item) =>
+    item.spreadsheet_id === spreadsheetId
+  );
+  const replaceTarget = exactAssignment ||
+    (!isManningDashboard ? matchingCategories[0] : undefined);
+  const assignmentValues = {
+    spreadsheet_id: spreadsheetId,
+    spreadsheet_name: spreadsheetName,
+    sheet_name: sheetName,
+    allowed_sheets: allowedSheets,
+  };
+  const selection =
+    "category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets";
+  let dashboard;
+  let assignmentError;
+  if (replaceTarget) {
+    const result = await adminClient
+      .from("user_dashboards")
+      .update(assignmentValues)
+      .eq("user_id", userId)
+      .eq("category", replaceTarget.category)
+      .eq("spreadsheet_id", replaceTarget.spreadsheet_id)
+      .select(selection)
+      .single();
+    dashboard = result.data;
+    assignmentError = result.error;
+  } else {
+    const result = await adminClient
+      .from("user_dashboards")
+      .insert({
         user_id: userId,
         category: storedCategory,
-        spreadsheet_id: spreadsheetId,
-        sheet_name: sheetName,
-        allowed_sheets: allowedSheets,
-      },
-      { onConflict: "user_id,category" },
-    )
-    .select("category, spreadsheet_id, sheet_name, allowed_sheets")
-    .single();
+        ...assignmentValues,
+      })
+      .select(selection)
+      .single();
+    dashboard = result.data;
+    assignmentError = result.error;
+  }
   if (assignmentError || !dashboard) {
     throw new HttpError(
       assignmentError?.code === "23505" ? 409 : 500,
       assignmentError?.code === "23505"
-        ? `Could not update the ${category} assignment because a duplicate already exists.`
+        ? `That spreadsheet is already assigned under ${category}.`
         : "Could not assign this spreadsheet to the account.",
     );
   }
@@ -346,13 +383,14 @@ async function assignDashboard(body: Record<string, unknown>) {
   return {
     user: { id: profile.id, username: profile.username },
     dashboard,
-    replaced: matchingCategories.length === 1,
+    replaced: Boolean(replaceTarget),
   };
 }
 
 async function unassignDashboard(body: Record<string, unknown>) {
   const userId = requiredUserId(body.userId);
   const category = requiredText(body.category, "Dashboard name", 80);
+  const spreadsheetId = spreadsheetIdFromInput(body.spreadsheetId);
   const { data: profile, error: profileError } = await adminClient
     .from("profiles")
     .select("id, username, role")
@@ -365,7 +403,8 @@ async function unassignDashboard(body: Record<string, unknown>) {
     .delete()
     .eq("user_id", userId)
     .eq("category", category)
-    .select("category")
+    .eq("spreadsheet_id", spreadsheetId)
+    .select("category, spreadsheet_id, spreadsheet_name")
     .maybeSingle();
   if (deleteError) {
     throw new HttpError(500, "Could not remove the dashboard assignment.");

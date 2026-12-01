@@ -492,7 +492,7 @@ Deno.serve(async (request: Request) => {
     const body = await readJson(request);
     const { data: assignments, error: assignmentError } = await adminClient
       .from("user_dashboards")
-      .select("category, spreadsheet_id, sheet_name, allowed_sheets")
+      .select("category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets")
       .eq("user_id", user.id);
     if (assignmentError) {
       throw new HttpError(500, "Could not load your dashboard assignments.");
@@ -500,13 +500,18 @@ Deno.serve(async (request: Request) => {
     const requestedCategory = typeof body.category === "string"
       ? body.category.trim()
       : "";
-    const requestedSpreadsheetId = body.spreadsheetId;
-    let assignment = requestedCategory
-      ? assignments?.find((item) => item.category === requestedCategory)
-      : requestedSpreadsheetId
-      ? assignments?.find((item) =>
+    const requestedSpreadsheetId = typeof body.spreadsheetId === "string"
+      ? body.spreadsheetId.trim()
+      : "";
+    const categoryAssignments = requestedCategory
+      ? (assignments || []).filter((item) => item.category === requestedCategory)
+      : assignments || [];
+    let assignment = requestedSpreadsheetId
+      ? categoryAssignments.find((item) =>
         item.spreadsheet_id === requestedSpreadsheetId
       )
+      : categoryAssignments.length === 1
+      ? categoryAssignments[0]
       : null;
     if (!assignment && !requestedCategory && !requestedSpreadsheetId) {
       assignment = assignments?.length === 1 ? assignments[0] : null;
@@ -514,7 +519,7 @@ Deno.serve(async (request: Request) => {
     if (!assignment) {
       throw new HttpError(
         403,
-        "No dashboard has been assigned to your account.",
+        "No matching spreadsheet is assigned for the selected dashboard.",
       );
     }
     if (
