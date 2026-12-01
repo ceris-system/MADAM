@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v29",
+  "./app.js?v=pwa-v31",
   "./styles.css?v=pwa-v8",
   "./login-background.svg",
   "./login.html",
@@ -21,6 +21,23 @@ const APP_UPDATE_ASSETS = [
 ];
 
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
+const DASHBOARD_MONTH_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  timeZone: "UTC"
+});
+const DASHBOARD_MONTH_NAMES = [
+  "january", "february", "march", "april", "may", "june",
+  "july", "august", "september", "october", "november", "december"
+];
+const MASTERLIST_SUMMARY_COLUMNS = [
+  { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
+  { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
+  { label: "FULL NAME", aliases: ["FULL NAME", "EMPLOYEE NAME", "NAME"] },
+  { label: "AREA", aliases: ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"] },
+  { label: "POSITION", aliases: ["POSITION"] },
+  { label: "DATE HIRED", aliases: ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"] },
+  { label: "EMP STATUS", aliases: ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"] }
+];
 const BUILT_IN_DASHBOARD_TITLES = {
   manning: "MANNING",
   sil: "SIL",
@@ -436,7 +453,9 @@ async function loadSheetData() {
       });
     }
     if (isEmployeeSummarySheet()) {
-      const missingHeaders = EMPLOYEE_SUMMARY_HEADERS.filter((header) => !state.headers.some((item) => normalizeHeader(item) === normalizeHeader(header)));
+      const missingHeaders = isMasterlistDashboard()
+        ? getMasterlistColumns().filter((column) => column.index < 0).map((column) => column.label)
+        : EMPLOYEE_SUMMARY_HEADERS.filter((header) => !state.headers.some((item) => normalizeHeader(item) === normalizeHeader(header)));
       if (missingHeaders.length) {
         const sheetLabel = isMasterlistDashboard()
           ? "Masterlist sheet"
@@ -609,7 +628,7 @@ function filteredRows() {
 
 function renderTable() {
   const rows = filteredRows();
-  const visibleColumnIndices = getVisibleColumnIndices();
+  const visibleColumns = getVisibleColumns();
   els.totalCount.textContent = state.rows.length;
   els.visibleCount.textContent = rows.length;
 
@@ -632,14 +651,14 @@ function renderTable() {
   const showDetails = isEmployeeSummarySheet();
   const showActions = canEdit || showDetails;
   const headRow = document.createElement("tr");
-  visibleColumnIndices.forEach((columnIndex) => {
+  visibleColumns.forEach(({ index, label }) => {
     const th = document.createElement("th");
-    th.textContent = state.headers[columnIndex];
+    th.textContent = label;
     headRow.appendChild(th);
   });
   if (showActions) {
     const actionHead = document.createElement("th");
-    actionHead.textContent = "Actions";
+    actionHead.textContent = isMasterlistDashboard() ? "VIEW DETAILS" : "Actions";
     actionHead.className = "actions";
     headRow.appendChild(actionHead);
   }
@@ -647,10 +666,11 @@ function renderTable() {
 
   rows.forEach((row) => {
     const realIndex = state.rows.indexOf(row);
+    const rawRow = state.rawRows[state.rowNumbers[realIndex] - 1] || [];
     const tr = document.createElement("tr");
-    visibleColumnIndices.forEach((columnIndex) => {
+    visibleColumns.forEach(({ index }) => {
       const td = document.createElement("td");
-      td.textContent = row[columnIndex] ?? "";
+      td.textContent = formatDashboardCell(row[index], rawRow[index], state.headers[index]);
       td.title = td.textContent;
       tr.appendChild(td);
     });
@@ -906,6 +926,73 @@ function dateInputValue(rawValue, formattedValue) {
   return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
 }
 
+function formatDashboardCell(value, rawValue, header) {
+  const text = String(value ?? "");
+  const normalizedHeader = normalizeHeader(header);
+  if (
+    !text.trim() ||
+    !(
+      normalizedHeader.includes("date") ||
+      ["birthday", "birthdate", "dob", "lastday"].includes(normalizedHeader)
+    )
+  ) {
+    return text;
+  }
+
+  const date = parseDashboardDate(value, rawValue);
+  if (!date) return text;
+  const month = DASHBOARD_MONTH_FORMATTER.format(date).toUpperCase();
+  return `${month} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+}
+
+function parseDashboardDate(value, rawValue) {
+  if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
+    return new Date(Date.UTC(1899, 11, 30) + Math.floor(rawValue) * 86_400_000);
+  }
+
+  const text = String(value ?? rawValue ?? "").trim();
+  let match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[T\s].*)/.exec(text);
+  if (match) return createUtcDate(Number(match[1]), Number(match[2]), Number(match[3]));
+
+  match = /^([a-z]+)[\s,./-]+(\d{1,2}),?[\s,./-]+(\d{4})(?:$|\s.*)/i.exec(text);
+  if (!match) {
+    match = /^(\d{1,2})[\s,./-]+([a-z]+),?[\s,./-]+(\d{4})(?:$|\s.*)/i.exec(text);
+  }
+  if (match) {
+    const monthFirst = /^[a-z]/i.test(match[1]);
+    const monthName = (monthFirst ? match[1] : match[2]).toLowerCase();
+    const month = DASHBOARD_MONTH_NAMES.findIndex((name) =>
+      monthName.length >= 3 && name.startsWith(monthName)
+    ) + 1;
+    const day = Number(monthFirst ? match[2] : match[1]);
+    const year = Number(match[3]);
+    if (month) return createUtcDate(year, month, day);
+  }
+
+  match = /^(\d{1,2})[/. -](\d{1,2})[/. -](\d{4})(?:$|\s.*)/.exec(text);
+  if (match) {
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    const month = first > 12 ? second : first;
+    const day = first > 12 ? first : second;
+    return createUtcDate(Number(match[3]), month, day);
+  }
+
+  return null;
+}
+
+function createUtcDate(year, month, day) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
 async function saveRow(event) {
   event.preventDefault();
   if (!isManningSheet()) {
@@ -1038,11 +1125,28 @@ async function signOut() {
   window.location.replace("./login.html");
 }
 
-function getVisibleColumnIndices() {
-  if (!isEmployeeSummarySheet()) return state.headers.map((_, index) => index);
+function getMasterlistColumns() {
+  return MASTERLIST_SUMMARY_COLUMNS.map(({ label, aliases }) => ({
+    label,
+    index: aliases
+      .map((alias) => state.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader(alias)))
+      .find((index) => index >= 0) ?? -1
+  }));
+}
+
+function getVisibleColumns() {
+  if (isMasterlistDashboard()) {
+    return getMasterlistColumns().filter((column) => column.index >= 0);
+  }
+  if (!isEmployeeSummarySheet()) {
+    return state.headers.map((label, index) => ({ index, label }));
+  }
   return EMPLOYEE_SUMMARY_HEADERS
-    .map((header) => state.headers.findIndex((item) => normalizeHeader(item) === normalizeHeader(header)))
-    .filter((index) => index >= 0);
+    .map((label) => ({
+      label: state.headers.find((header) => normalizeHeader(header) === normalizeHeader(label)),
+      index: state.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader(label))
+    }))
+    .filter((column) => column.index >= 0);
 }
 
 function isManningSheet() {
@@ -1078,8 +1182,11 @@ function openDetailsDrawer(rowIndex) {
   const row = state.rows[rowIndex];
   if (!row) return;
 
-  const fullNameIndex = state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
-  const employeeCodeIndex = state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
+  const masterlistColumns = isMasterlistDashboard() ? getMasterlistColumns() : [];
+  const fullNameIndex = masterlistColumns.find((column) => column.label === "FULL NAME")?.index
+    ?? state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
+  const employeeCodeIndex = masterlistColumns.find((column) => column.label === "EMPCODE")?.index
+    ?? state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
   const fullName = fullNameIndex >= 0 && row[fullNameIndex] ? String(row[fullNameIndex]) : "";
   els.detailsTitle.textContent = fullName || "Employee details";
   const initials = fullName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
@@ -1087,9 +1194,15 @@ function openDetailsDrawer(rowIndex) {
   els.detailsSubtitle.textContent = employeeCodeIndex >= 0 && row[employeeCodeIndex]
     ? `Employee code: ${row[employeeCodeIndex]}`
     : "";
+  document.querySelector("#detailsSectionTitle").textContent = isMasterlistDashboard()
+    ? "View details"
+    : "Personal details";
   els.detailsFields.innerHTML = "";
 
-  const hiddenColumns = new Set(["empcode", "fullname", "lastday", "transferstatus"]);
+  const hiddenColumns = isMasterlistDashboard()
+    ? new Set(MASTERLIST_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
+    : new Set(["empcode", "fullname", "lastday", "transferstatus"]);
+  const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
   state.headers.forEach((header, index) => {
     const normalizedHeader = normalizeHeader(header);
     if (hiddenColumns.has(normalizedHeader) || /^no\d*$/.test(normalizedHeader) || String(header).trim() === "%") return;
@@ -1098,7 +1211,7 @@ function openDetailsDrawer(rowIndex) {
     const label = document.createElement("dt");
     label.textContent = formatDetailLabel(header || `Column ${index + 1}`);
     const value = document.createElement("dd");
-    value.textContent = String(row[index] ?? "").trim() || "—";
+    value.textContent = formatDashboardCell(row[index], rawRow[index], header).trim() || "—";
     item.append(label, value);
     els.detailsFields.appendChild(item);
   });
