@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v2" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v3" />
   </head>
   <body class="auth-pending">
     <div id="authLoading" class="auth-loading" role="status">Checking your sign-in...</div>
@@ -25,15 +25,15 @@
       </div>
 
       <nav class="nav">
-        <button class="nav-item active" type="button">
+        <button class="nav-item active" type="button" data-dashboard="manning" aria-current="page">
           <svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9zm0 7h6v-5H4v5zm10 0h6v-9h-6v9zm0-16v5h6V4h-6z" /></svg>
           <span>MANNING</span>
         </button>
-        <button class="nav-item coming-soon-nav-item" type="button" aria-label="Attendance dashboard, coming soon" title="COMING SOON">
+        <button class="nav-item" type="button" data-dashboard="attendance" aria-label="Attendance dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3zm11 7H6v11h12zM8 11h3v3H8zm5 0h3v3h-3zm-5 5h3v2H8zm5 0h3v2h-3z" /></svg>
           <span>ATTENDANCE</span>
         </button>
-        <button class="nav-item coming-soon-nav-item" type="button" aria-label="Others dashboard, coming soon" title="COMING SOON">
+        <button class="nav-item" type="button" data-dashboard="others" aria-label="Others dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>
           <span>OTHERS</span>
         </button>
@@ -64,6 +64,7 @@
         </div>
       </header>
 
+      <div id="manningDashboardView">
       <section class="source-bar">
         <label>
           Assigned dashboard
@@ -139,6 +140,16 @@
       <footer class="app-footer">
         <a href="./privacy.html">Privacy policy</a>
       </footer>
+      </div>
+      <section id="comingSoonView" class="coming-soon-view hidden" aria-labelledby="comingSoonTitle">
+        <div class="coming-soon-panel">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>
+          </div>
+          <h2 id="comingSoonTitle">ATTENDANCE</h2>
+          <p>COMING SOON</p>
+        </div>
+      </section>
     </main>
 
     <dialog id="rowDialog">
@@ -214,6 +225,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v18"></script>
+    <script src="app.js?v=pwa-v19"></script>
   </body>
 </html>

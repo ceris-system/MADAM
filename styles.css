@@ -74,6 +74,28 @@ body {
 }
 
 .nav-item svg { width: 18px; fill: currentColor; }
+.nav-item.active { background: #2b3a56; box-shadow: inset 3px 0 0 #91a6ea; }
+
+.coming-soon-view {
+  min-height: min(68vh, 620px);
+  display: grid;
+  place-items: center;
+}
+
+.coming-soon-panel {
+  width: min(100%, 440px);
+  padding: 44px 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.coming-soon-panel h2 { margin: 18px 0 6px; color: var(--ink); font-size: 22px; }
+.coming-soon-panel p { margin: 0; color: var(--blue-dark); font-size: 13px; font-weight: 700; letter-spacing: .08em; }
 
 .sidebar-add {
   margin: 10px 0 0;

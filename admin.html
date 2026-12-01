@@ -15,7 +15,7 @@
           <a class="admin-back" href="./index.html">← Dashboard</a>
           <p class="eyebrow">Master admin</p>
           <h1>User management</h1>
-          <p>Create logins and assign one or more private Google Sheets dashboards to any account.</p>
+          <p></p>
         </div>
         <button id="adminSignOutButton" class="secondary-button" type="button">Sign out</button>
       </header>
@@ -40,7 +40,7 @@
             <input id="spreadsheetUrlInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="sheetNamesInput">Allowed sheet tabs</label>
             <textarea id="sheetNamesInput" name="sheetNames" rows="3" maxlength="5100" placeholder="MANNING&#10;MIKA" required></textarea>
-            <p class="field-help">Enter only the tabs users should see, one exact tab name per line. The first name is selected by default.</p>
+            <p class="field-help"></p>
             <p id="serviceAccountInfo" class="field-help">Share each spreadsheet with the configured Google service-account email as an Editor before assigning it. Only the tabs entered above will be available; only MANNING supports changes.</p>
             <p id="createUserMessage" class="form-message" role="status" aria-live="polite"></p>
             <div id="credentialResult" class="credential-result hidden" aria-live="polite">
@@ -73,7 +73,7 @@
             <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="assignmentSheetNamesInput">Allowed sheet tabs</label>
             <textarea id="assignmentSheetNamesInput" name="sheetNames" rows="3" maxlength="5100" placeholder="MANNING&#10;MIKA" required></textarea>
-            <p class="field-help">Enter only the tabs users should see, one exact tab name per line. The first name is selected by default. Only MANNING supports adding, editing, and deleting rows.</p>
+            <p class="field-help"></p>
             <p id="assignDashboardMessage" class="form-message" role="status" aria-live="polite"></p>
             <button id="assignDashboardButton" class="primary-button" type="submit">Assign spreadsheet</button>
           </form>

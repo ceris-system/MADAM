@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v18",
-  "./styles.css?v=pwa-v2",
+  "./app.js?v=pwa-v19",
+  "./styles.css?v=pwa-v3",
   "./login.html",
   "./login.js",
   "./admin.html",
@@ -65,6 +65,9 @@ const els = {
   installButton: document.querySelector("#installButton"),
   installDialog: document.querySelector("#installDialog"),
   installInstructions: document.querySelector("#installInstructions"),
+  manningDashboardView: document.querySelector("#manningDashboardView"),
+  comingSoonView: document.querySelector("#comingSoonView"),
+  comingSoonTitle: document.querySelector("#comingSoonTitle"),
   sourceSelect: document.querySelector("#sourceSelect"),
   sheetSelect: document.querySelector("#sheetSelect"),
   refreshButton: document.querySelector("#refreshButton"),
@@ -155,9 +158,10 @@ for (const dialog of [els.rowDialog, els.installDialog]) {
 }
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
-document.querySelectorAll(".coming-soon-nav-item").forEach((item) => {
-  item.addEventListener("click", () => toast("COMING SOON"));
+document.querySelectorAll("[data-dashboard]").forEach((item) => {
+  item.addEventListener("click", () => selectDashboardView(item.dataset.dashboard));
 });
+selectDashboardView("manning");
 els.refreshButton.addEventListener("click", refreshSpreadsheet);
 els.searchInput.addEventListener("input", renderTable);
 els.tableAddButton.addEventListener("click", () => openRowDialog());
@@ -182,6 +186,27 @@ window.MADAM_AUTH_READY.then(async (auth) => {
 
 function getActiveSource() {
   return state.sources.find((source) => source.category === state.activeCategory);
+}
+
+function selectDashboardView(dashboard) {
+  const dashboardTitles = {
+    manning: "MANNING",
+    attendance: "ATTENDANCE",
+    others: "OTHERS"
+  };
+  const title = dashboardTitles[dashboard];
+  if (!title) return;
+
+  const isManning = dashboard === "manning";
+  els.manningDashboardView.classList.toggle("hidden", !isManning);
+  els.comingSoonView.classList.toggle("hidden", isManning);
+  els.comingSoonTitle.textContent = title;
+  document.querySelectorAll("[data-dashboard]").forEach((item) => {
+    const isActive = item.dataset.dashboard === dashboard;
+    item.classList.toggle("active", isActive);
+    if (isActive) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  });
 }
 
 function updateCrudControls() {
