@@ -48,6 +48,11 @@ function normalizeHeader(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function normalizeEditableHeader(value: unknown): string {
+  const header = normalizeHeader(value);
+  return header === "postingnonposting" ? "posting" : header;
+}
+
 function requireEmployeeCode(value: unknown): string {
   if (typeof value !== "string") {
     throw new HttpError(400, "Enter an employee code.");
@@ -225,7 +230,9 @@ async function getEmployeeTable(
 
 function headerColumnIndex(table: EmployeeTable, field: string): number {
   const matches = table.headers
-    .map((header, index) => normalizeHeader(header) === field ? index : -1)
+    .map((header, index) =>
+      normalizeEditableHeader(header) === field ? index : -1
+    )
     .filter((index) => index >= 0);
   if (matches.length !== 1) {
     throw new HttpError(

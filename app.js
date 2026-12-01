@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v9",
+  "./app.js?v=pwa-v10",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -717,7 +717,7 @@ function renderEmployeeFields(row, rawRow, options, isEditing) {
     "position",
   ]);
   state.headers.forEach((header, index) => {
-    const field = normalizeHeader(header);
+    const field = editableFieldName(header);
     if (!isEditing && !addFields.has(field)) return;
     const currentValue = String(row[index] ?? "");
     const label = document.createElement("label");
@@ -915,6 +915,11 @@ function isEmployeeSummarySheet() {
 
 function normalizeHeader(header) {
   return String(header).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function editableFieldName(header) {
+  const field = normalizeHeader(header);
+  return field === "postingnonposting" ? "posting" : field;
 }
 
 function openDetailsDrawer(rowIndex) {
