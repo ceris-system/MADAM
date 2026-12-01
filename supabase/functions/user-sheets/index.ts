@@ -364,17 +364,80 @@ function inactiveTransferColumnIndexes(table: EmployeeTable) {
   };
 }
 
-function isReadyForInactiveTransfer(
+function inactiveTransferRequirements(
   row: unknown[],
   columns: ReturnType<typeof inactiveTransferColumnIndexes>,
-): boolean {
-  if (Object.values(columns).some((index) => index < 0)) return false;
-  const status = String(row[columns.status] ?? "").trim().toLowerCase();
-  return (status === "inactive" || status === "awol") &&
-    hasDateValue(row[columns.lastDay]) &&
-    hasCellData(row[columns.percentage]) &&
-    hasCellData(row[columns.transferStatus]) &&
-    hasCellData(row[columns.coordinatorRemarks]);
+): string[] {
+  const missing: string[] = [];
+  if (columns.status < 0) missing.push("STATUS column");
+  else {
+    const status = String(row[columns.status] ?? "").trim().toLowerCase();
+    if (status !== "inactive" && status !== "awol") {
+      missing.push("STATUS must be INACTIVE or AWOL");
+    }
+  }
+  if (columns.lastDay < 0) missing.push("LAST DAY column");
+  else if (!hasDateValue(row[columns.lastDay])) missing.push("LAST DAY date");
+  if (columns.percentage < 0) missing.push("% column");
+  else if (!hasCellData(row[columns.percentage])) missing.push("% value");
+  if (columns.transferStatus < 0) missing.push("TRANSFER STATUS column");
+  else if (!hasCellData(row[columns.transferStatus])) {
+    missing.push("TRANSFER STATUS value");
+  }
+  if (columns.coordinatorRemarks < 0) missing.push("COOR REMARKS column");
+  else if (!hasCellData(row[columns.coordinatorRemarks])) {
+    missing.push("COOR REMARKS value");
+  }
+  return missing;
+}
+
+function transferHeaderKey(header: string): string {
+  const value = String(header ?? "").trim();
+  return value === "%" ? "percentage" : normalizeHeader(value);
+}
+
+function transferColumnMappings(
+  sourceHeaders: string[],
+  destinationHeaders: string[],
+): Array<{ sourceIndex: number; destinationIndex: number }> {
+  const destinationIndexes = new Map<string, number>();
+  destinationHeaders.forEach((header, index) => {
+    const key = transferHeaderKey(header);
+    if (!key) return;
+    destinationIndexes.set(key, destinationIndexes.has(key) ? -1 : index);
+  });
+
+  const sourceKeys = new Set<string>();
+  return sourceHeaders.map((header, sourceIndex) => {
+    const key = transferHeaderKey(header);
+    if (!key) {
+      if (
+        sourceHeaders.length === destinationHeaders.length &&
+        !transferHeaderKey(destinationHeaders[sourceIndex])
+      ) {
+        return { sourceIndex, destinationIndex: sourceIndex };
+      }
+      throw new HttpError(
+        400,
+        "A MANNING column has no matching header in INACTIVE.",
+      );
+    }
+    if (sourceKeys.has(key)) {
+      throw new HttpError(
+        400,
+        `The MANNING sheet has duplicate "${header}" columns.`,
+      );
+    }
+    sourceKeys.add(key);
+    const destinationIndex = destinationIndexes.get(key);
+    if (destinationIndex === undefined || destinationIndex < 0) {
+      throw new HttpError(
+        400,
+        `Could not uniquely match the "${header}" column in INACTIVE.`,
+      );
+    }
+    return { sourceIndex, destinationIndex };
+  });
 }
 
 async function getDropdownOptions(category: string): Promise<DropdownOptions> {
@@ -628,10 +691,17 @@ Deno.serve(async (request: Request) => {
         updatedRow[change.columnIndex] = change.value;
       });
       const transferColumns = inactiveTransferColumnIndexes(table);
+      const transferRequirements = action === "update"
+        ? inactiveTransferRequirements(updatedRow, transferColumns)
+        : [];
       const shouldTransfer = action === "update" &&
-        isReadyForInactiveTransfer(updatedRow, transferColumns);
+        transferRequirements.length === 0;
       if (action === "update" && changes.length === 0 && !shouldTransfer) {
-        return jsonResponse({ unchanged: true, transferred: false });
+        return jsonResponse({
+          unchanged: true,
+          transferred: false,
+          transferRequirements,
+        });
       }
 
       const requests: Record<string, unknown>[] = columnChanges.map((change) => ({
@@ -669,23 +739,19 @@ Deno.serve(async (request: Request) => {
           spreadsheetId,
           inactiveSheetName,
         );
-        const matchingHeaders = table.headers.length === inactiveTable.headers.length &&
-          table.headers.every((header, index) =>
-            normalizeHeader(header) === normalizeHeader(inactiveTable.headers[index])
-          );
-        if (!matchingHeaders) {
-          throw new HttpError(
-            400,
-            "The MANNING and INACTIVE sheets have different columns. The source row was not changed.",
-          );
-        }
-        if (matchingEmployeeRows(inactiveTable, empCode).length) {
+        const destinationRows = matchingEmployeeRows(inactiveTable, empCode);
+        if (destinationRows.length > 1) {
           throw new HttpError(
             409,
-            `EMPCODE ${empCode} already exists in INACTIVE. The source row was not changed.`,
+            `EMPCODE ${empCode} appears more than once in INACTIVE. The source row was not changed.`,
           );
         }
-        const destinationRowIndex = nextAvailableRowIndex(inactiveTable);
+        const mappings = transferColumnMappings(
+          table.headers,
+          inactiveTable.headers,
+        );
+        const destinationRowIndex = destinationRows[0] ??
+          nextAvailableRowIndex(inactiveTable);
         const inactiveRowCount = inactiveSheet.gridProperties?.rowCount;
         if (typeof inactiveRowCount !== "number") {
           throw new HttpError(
@@ -693,7 +759,7 @@ Deno.serve(async (request: Request) => {
             "Could not determine the INACTIVE sheet row count. The source row was not changed.",
           );
         }
-        if (destinationRowIndex >= inactiveRowCount) {
+        if (!destinationRows.length && destinationRowIndex >= inactiveRowCount) {
           requests.push({
             appendDimension: {
               sheetId: inactiveSheet.sheetId,
@@ -702,25 +768,27 @@ Deno.serve(async (request: Request) => {
             },
           });
         }
-        requests.push({
-          copyPaste: {
-            source: {
-              sheetId: sheet.sheetId,
-              startRowIndex: rowIndex,
-              endRowIndex: rowIndex + 1,
-              startColumnIndex: 0,
-              endColumnIndex: table.headers.length,
+        mappings.forEach(({ sourceIndex, destinationIndex }) => {
+          requests.push({
+            copyPaste: {
+              source: {
+                sheetId: sheet.sheetId,
+                startRowIndex: rowIndex,
+                endRowIndex: rowIndex + 1,
+                startColumnIndex: sourceIndex,
+                endColumnIndex: sourceIndex + 1,
+              },
+              destination: {
+                sheetId: inactiveSheet.sheetId,
+                startRowIndex: destinationRowIndex,
+                endRowIndex: destinationRowIndex + 1,
+                startColumnIndex: destinationIndex,
+                endColumnIndex: destinationIndex + 1,
+              },
+              pasteType: "PASTE_NORMAL",
+              pasteOrientation: "NORMAL",
             },
-            destination: {
-              sheetId: inactiveSheet.sheetId,
-              startRowIndex: destinationRowIndex,
-              endRowIndex: destinationRowIndex + 1,
-              startColumnIndex: 0,
-              endColumnIndex: table.headers.length,
-            },
-            pasteType: "PASTE_NORMAL",
-            pasteOrientation: "NORMAL",
-          },
+          });
         });
         requests.push({
           deleteDimension: {
@@ -737,9 +805,11 @@ Deno.serve(async (request: Request) => {
         `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
         { method: "POST", body: JSON.stringify({ requests }) },
       );
-      return jsonResponse(shouldTransfer
-        ? { ...result, transferred: true }
-        : result);
+      return jsonResponse({
+        ...result,
+        transferred: shouldTransfer,
+        transferRequirements,
+      });
     }
 
     if (action === "delete") {

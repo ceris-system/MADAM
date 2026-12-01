@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v23",
+  "./app.js?v=pwa-v24",
   "./styles.css?v=pwa-v6",
   "./login-background.svg",
   "./login.html",
@@ -859,6 +859,13 @@ async function saveRow(event) {
       changes
     });
     if (isEditing && result?.unchanged) {
+      if (result.transferRequirements?.length) {
+        showNoticeModal(
+          `No changes were made. To transfer this row, complete: ${result.transferRequirements.join(", ")}.`,
+          "Not transferred",
+        );
+        return;
+      }
       els.rowDialog.close();
       toast("No changes to save.");
       return;
@@ -869,6 +876,11 @@ async function saveRow(event) {
       toast(refreshed
         ? "Employee transferred to the INACTIVE sheet."
         : "Employee transferred to the INACTIVE sheet, but the Manning table could not be refreshed.");
+    } else if (isEditing && result?.transferRequirements?.length) {
+      showNoticeModal(
+        `Row updated, but not transferred. Complete: ${result.transferRequirements.join(", ")}.`,
+        "Not transferred",
+      );
     } else {
       toast(refreshed
         ? (isEditing ? "Row updated" : "Row added")
@@ -883,8 +895,10 @@ async function saveRow(event) {
       );
       return;
     }
-    els.rowMessage.textContent = error.message || "Could not save this row.";
+    const message = error.message || "Could not save this row.";
+    els.rowMessage.textContent = message;
     els.rowMessage.classList.add("error");
+    showNoticeModal(message, "Save failed");
   } finally {
     state.savingRow = false;
     els.saveRowButton.disabled = false;
