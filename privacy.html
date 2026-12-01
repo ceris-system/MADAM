@@ -8,6 +8,7 @@
     <title>Privacy Policy | Mama Sita's Apps Dashboard</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
     <link rel="stylesheet" href="styles.css?v=pwa-v5" />
+    <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="policy-page">
     <main class="policy-main">
@@ -50,13 +51,11 @@
             Spreadsheet rows are requested from Google through the backend and displayed in your browser. Only tabs
             explicitly included in your dashboard assignment are available. The dashboard can write changes only to
             the MANNING tab when the Google service account has Editor access; other assigned tabs are read-only.
-            The application does not intentionally save spreadsheet row contents in its database or service-worker
-            cache.
+            The application does not intentionally save spreadsheet row contents in its database.
           </p>
           <p>
-            Supabase Auth keeps a session token in browser storage so a user can remain signed in. Static website
-            files may be cached for installation and offline loading, but sign-in and spreadsheet operations require
-            an internet connection.
+            Supabase Auth keeps a session token in browser storage so a user can remain signed in. The dashboard
+            requires an internet connection to sign in and load spreadsheet data.
           </p>
         </section>
 

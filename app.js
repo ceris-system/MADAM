@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v20",
+  "./app.js?v=pwa-v21",
   "./styles.css?v=pwa-v5",
   "./login-background.svg",
   "./login.html",
@@ -14,8 +14,7 @@ const APP_UPDATE_ASSETS = [
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
-  "./service-worker.js",
-  "./manifest.webmanifest",
+  "./disable-pwa.js",
   "./privacy.html",
   "./icons/mama-sita-192.png",
   "./icons/mama-sita-512.png"
@@ -24,7 +23,6 @@ const APP_UPDATE_ASSETS = [
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
 
 const state = {
-  installPrompt: null,
   checkingAppAssets: false,
   user: null,
   profile: null,
@@ -63,9 +61,6 @@ try {
 }
 
 const els = {
-  installButton: document.querySelector("#installButton"),
-  installDialog: document.querySelector("#installDialog"),
-  installInstructions: document.querySelector("#installInstructions"),
   manningDashboardView: document.querySelector("#manningDashboardView"),
   comingSoonView: document.querySelector("#comingSoonView"),
   comingSoonTitle: document.querySelector("#comingSoonTitle"),
@@ -111,42 +106,6 @@ const els = {
 
 renderSourceOptions();
 els.connectionLabel.textContent = "Checking sign-in...";
-els.installButton.addEventListener("click", handleInstallClick);
-window.addEventListener("beforeinstallprompt", (event) => {
-  event.preventDefault();
-  state.installPrompt = event;
-});
-window.addEventListener("appinstalled", () => {
-  state.installPrompt = null;
-  updateInstallButton();
-  toast("Mama Sita's Apps is installed");
-});
-updateInstallButton();
-if (window.isSecureContext && "serviceWorker" in navigator) {
-  let hasController = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (hasController) reloadForAppUpdate();
-    else hasController = true;
-  });
-  navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).then((registration) => {
-    const checkForUpdate = () => {
-      if (!navigator.onLine) return;
-      registration.update().catch((error) => {
-        console.error("App update check failed:", error);
-      });
-    };
-    checkForUpdate();
-    window.addEventListener("online", checkForUpdate);
-    window.addEventListener("focus", checkForUpdate);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) checkForUpdate();
-    });
-    window.setInterval(checkForUpdate, 30 * 60 * 1000);
-  }).catch((error) => {
-    console.error("Service worker registration failed:", error);
-    toast("Offline support could not be enabled");
-  });
-}
 checkForAppAssetUpdates();
 window.addEventListener("online", checkForAppAssetUpdates);
 window.addEventListener("focus", checkForAppAssetUpdates);
@@ -154,9 +113,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkForAppAssetUpdates();
 });
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
-for (const dialog of [els.rowDialog, els.installDialog]) {
-  dialog.addEventListener("close", applyPendingAppUpdate);
-}
+els.rowDialog.addEventListener("close", applyPendingAppUpdate);
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 document.querySelectorAll("[data-dashboard]").forEach((item) => {
@@ -479,14 +436,6 @@ function updateRefreshButton() {
   els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : "Refresh";
 }
 
-function isAppInstalled() {
-  return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-}
-
-function updateInstallButton() {
-  els.installButton.classList.toggle("hidden", isAppInstalled());
-}
-
 async function checkForAppAssetUpdates() {
   if (!navigator.onLine || state.checkingAppAssets) return;
   state.checkingAppAssets = true;
@@ -514,8 +463,7 @@ async function checkForAppAssetUpdates() {
 }
 
 function reloadForAppUpdate() {
-  const formIsOpen = [els.rowDialog, els.installDialog].some((dialog) => dialog.open);
-  if (formIsOpen || state.isRefreshing || state.savingRow) {
+  if (els.rowDialog.open || state.isRefreshing || state.savingRow) {
     state.appUpdatePending = true;
     toast("An update is ready and will apply after you finish this task.");
     return;
@@ -525,45 +473,9 @@ function reloadForAppUpdate() {
 
 function applyPendingAppUpdate() {
   if (!state.appUpdatePending || state.isRefreshing || state.savingRow) return;
-  if ([els.rowDialog, els.installDialog].some((dialog) => dialog.open)) return;
+  if (els.rowDialog.open) return;
   state.appUpdatePending = false;
   window.location.reload();
-}
-
-async function handleInstallClick() {
-  if (isAppInstalled()) {
-    updateInstallButton();
-    return;
-  }
-  if (!state.installPrompt) {
-    const userAgent = navigator.userAgent;
-    const isAppleMobile = /iPad|iPhone|iPod/.test(userAgent)
-      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (isAppleMobile) {
-      els.installInstructions.textContent = "In Safari, tap Share, then choose Add to Home Screen.";
-    } else if (/Android/i.test(userAgent)) {
-      els.installInstructions.textContent = "Open your browser menu and choose Install app or Add to Home Screen.";
-    } else if (/Safari/i.test(userAgent) && !/Chrome|Chromium|Edg/i.test(userAgent)) {
-      els.installInstructions.textContent = "In Safari, choose File, then Add to Dock.";
-    } else if (/Firefox/i.test(userAgent)) {
-      els.installInstructions.textContent = "Open this dashboard in Chrome or Edge to install it as an app.";
-    } else {
-      els.installInstructions.textContent = "In Chrome or Edge, open the browser menu and choose Install Mama Sita's Apps. If Install is not listed, refresh the page after the latest site update is published.";
-    }
-    els.installDialog.showModal();
-    return;
-  }
-
-  const prompt = state.installPrompt;
-  state.installPrompt = null;
-  try {
-    await prompt.prompt();
-    const choice = await prompt.userChoice;
-    if (choice.outcome === "accepted") toast("Installation started");
-  } catch (error) {
-    console.error("App installation failed:", error);
-    toast("Could not start the app installation");
-  }
 }
 
 function detectHeaderRow(values) {
