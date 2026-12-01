@@ -685,122 +685,139 @@ Deno.serve(async (request: Request) => {
       ) {
         throw new HttpError(409, "That EMPCODE is already in use.");
       }
-      const currentRow = table.values[rowIndex] || [];
-      const updatedRow = [...currentRow];
-      columnChanges.forEach((change) => {
-        updatedRow[change.columnIndex] = change.value;
-      });
-      const transferColumns = inactiveTransferColumnIndexes(table);
-      const transferRequirements = action === "update"
-        ? inactiveTransferRequirements(updatedRow, transferColumns)
-        : [];
-      const shouldTransfer = action === "update" &&
-        transferRequirements.length === 0;
-      if (action === "update" && changes.length === 0 && !shouldTransfer) {
+      let updateResult: Record<string, unknown> = {};
+      if (columnChanges.length) {
+        const updateRequests: Record<string, unknown>[] = columnChanges.map((change) => ({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: change.columnIndex,
+              endColumnIndex: change.columnIndex + 1,
+            },
+            rows: [{ values: [googleCellData(change)] }],
+            fields: googleCellFields(change),
+          },
+        }));
+        updateResult = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          { method: "POST", body: JSON.stringify({ requests: updateRequests }) },
+        );
+      }
+
+      let evaluatedTable = table;
+      if (columnChanges.length) {
+        try {
+          evaluatedTable = await getEmployeeTable(spreadsheetId, sheetName);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new HttpError(
+            502,
+            `Row updated, but formula results could not be checked. It remains in MANNING. ${message}`,
+          );
+        }
+      }
+      const evaluatedRowIndex = uniqueEmployeeRow(evaluatedTable, empCode);
+      const evaluatedRow = evaluatedTable.values[evaluatedRowIndex] || [];
+      const transferColumns = inactiveTransferColumnIndexes(evaluatedTable);
+      const transferRequirements = inactiveTransferRequirements(
+        evaluatedRow,
+        transferColumns,
+      );
+      const shouldTransfer = transferRequirements.length === 0;
+      if (!shouldTransfer) {
         return jsonResponse({
-          unchanged: true,
+          ...updateResult,
+          unchanged: columnChanges.length === 0,
           transferred: false,
           transferRequirements,
         });
       }
 
-      const requests: Record<string, unknown>[] = columnChanges.map((change) => ({
-        updateCells: {
-          range: {
-            sheetId: sheet.sheetId,
-            startRowIndex: rowIndex,
-            endRowIndex: rowIndex + 1,
-            startColumnIndex: change.columnIndex,
-            endColumnIndex: change.columnIndex + 1,
-          },
-          rows: [{ values: [googleCellData(change)] }],
-          fields: googleCellFields(change),
-        },
-      }));
-      if (shouldTransfer) {
-        const inactiveSheets = (metadata.sheets || []).filter((item) =>
-          normalizeHeader(item.properties?.title) === "inactive"
+      const requests: Record<string, unknown>[] = [];
+      const inactiveSheets = (metadata.sheets || []).filter((item) =>
+        normalizeHeader(item.properties?.title) === "inactive"
+      );
+      if (inactiveSheets.length !== 1) {
+        throw new HttpError(
+          400,
+          "Could not uniquely find the INACTIVE sheet. The row was updated and remains in MANNING.",
         );
-        if (inactiveSheets.length !== 1) {
-          throw new HttpError(
-            400,
-            "Could not uniquely find the INACTIVE sheet. The source row was not changed.",
-          );
-        }
-        const inactiveSheetName = inactiveSheets[0].properties?.title;
-        if (!inactiveSheetName) {
-          throw new HttpError(
-            400,
-            "The INACTIVE sheet is missing its tab name. The source row was not changed.",
-          );
-        }
-        const inactiveSheet = findSheet(metadata, inactiveSheetName);
-        const inactiveTable = await getEmployeeTable(
-          spreadsheetId,
-          inactiveSheetName,
+      }
+      const inactiveSheetName = inactiveSheets[0].properties?.title;
+      if (!inactiveSheetName) {
+        throw new HttpError(
+          400,
+          "The INACTIVE sheet is missing its tab name. The row was updated and remains in MANNING.",
         );
-        const destinationRows = matchingEmployeeRows(inactiveTable, empCode);
-        if (destinationRows.length > 1) {
-          throw new HttpError(
-            409,
-            `EMPCODE ${empCode} appears more than once in INACTIVE. The source row was not changed.`,
-          );
-        }
-        const mappings = transferColumnMappings(
-          table.headers,
-          inactiveTable.headers,
+      }
+      const inactiveSheet = findSheet(metadata, inactiveSheetName);
+      const inactiveTable = await getEmployeeTable(
+        spreadsheetId,
+        inactiveSheetName,
+      );
+      const destinationRows = matchingEmployeeRows(inactiveTable, empCode);
+      if (destinationRows.length > 1) {
+        throw new HttpError(
+          409,
+          `EMPCODE ${empCode} appears more than once in INACTIVE. The row was updated and remains in MANNING.`,
         );
-        const destinationRowIndex = destinationRows[0] ??
-          nextAvailableRowIndex(inactiveTable);
-        const inactiveRowCount = inactiveSheet.gridProperties?.rowCount;
-        if (typeof inactiveRowCount !== "number") {
-          throw new HttpError(
-            500,
-            "Could not determine the INACTIVE sheet row count. The source row was not changed.",
-          );
-        }
-        if (!destinationRows.length && destinationRowIndex >= inactiveRowCount) {
-          requests.push({
-            appendDimension: {
-              sheetId: inactiveSheet.sheetId,
-              dimension: "ROWS",
-              length: destinationRowIndex - inactiveRowCount + 1,
-            },
-          });
-        }
-        mappings.forEach(({ sourceIndex, destinationIndex }) => {
-          requests.push({
-            copyPaste: {
-              source: {
-                sheetId: sheet.sheetId,
-                startRowIndex: rowIndex,
-                endRowIndex: rowIndex + 1,
-                startColumnIndex: sourceIndex,
-                endColumnIndex: sourceIndex + 1,
-              },
-              destination: {
-                sheetId: inactiveSheet.sheetId,
-                startRowIndex: destinationRowIndex,
-                endRowIndex: destinationRowIndex + 1,
-                startColumnIndex: destinationIndex,
-                endColumnIndex: destinationIndex + 1,
-              },
-              pasteType: "PASTE_NORMAL",
-              pasteOrientation: "NORMAL",
-            },
-          });
-        });
+      }
+      const mappings = transferColumnMappings(
+        evaluatedTable.headers,
+        inactiveTable.headers,
+      );
+      const destinationRowIndex = destinationRows[0] ??
+        nextAvailableRowIndex(inactiveTable);
+      const inactiveRowCount = inactiveSheet.gridProperties?.rowCount;
+      if (typeof inactiveRowCount !== "number") {
+        throw new HttpError(
+          500,
+          "Could not determine the INACTIVE sheet row count. The row was updated and remains in MANNING.",
+        );
+      }
+      if (!destinationRows.length && destinationRowIndex >= inactiveRowCount) {
         requests.push({
-          deleteDimension: {
-            range: {
-              sheetId: sheet.sheetId,
-              dimension: "ROWS",
-              startIndex: rowIndex,
-              endIndex: rowIndex + 1,
-            },
+          appendDimension: {
+            sheetId: inactiveSheet.sheetId,
+            dimension: "ROWS",
+            length: destinationRowIndex - inactiveRowCount + 1,
           },
         });
       }
+      mappings.forEach(({ sourceIndex, destinationIndex }) => {
+        requests.push({
+          copyPaste: {
+            source: {
+              sheetId: sheet.sheetId,
+              startRowIndex: evaluatedRowIndex,
+              endRowIndex: evaluatedRowIndex + 1,
+              startColumnIndex: sourceIndex,
+              endColumnIndex: sourceIndex + 1,
+            },
+            destination: {
+              sheetId: inactiveSheet.sheetId,
+              startRowIndex: destinationRowIndex,
+              endRowIndex: destinationRowIndex + 1,
+              startColumnIndex: destinationIndex,
+              endColumnIndex: destinationIndex + 1,
+            },
+            pasteType: "PASTE_NORMAL",
+            pasteOrientation: "NORMAL",
+          },
+        });
+      });
+      requests.push({
+        deleteDimension: {
+          range: {
+            sheetId: sheet.sheetId,
+            dimension: "ROWS",
+            startIndex: evaluatedRowIndex,
+            endIndex: evaluatedRowIndex + 1,
+          },
+        },
+      });
       const result = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
         { method: "POST", body: JSON.stringify({ requests }) },
