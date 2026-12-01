@@ -850,6 +850,17 @@ Deno.serve(async (request: Request) => {
         evaluatedTable.headers,
         inactiveTable.headers,
       );
+      if (
+        !mappings.some(({ sourceIndex, destinationIndex }) =>
+          sourceIndex === evaluatedTable.empCodeColumnIndex &&
+          normalizeHeader(inactiveTable.headers[destinationIndex]) === "empcode"
+        )
+      ) {
+        throw new HttpError(
+          400,
+          "Could not safely match EMPCODE between MANNING and INACTIVE. The row was updated and remains in MANNING.",
+        );
+      }
       const destinationRowIndex = destinationRows[0] ??
         nextAvailableRowIndex(inactiveTable);
       const inactiveRowCount = inactiveSheet.gridProperties?.rowCount;
@@ -890,19 +901,8 @@ Deno.serve(async (request: Request) => {
           },
         });
       });
-      requests.push({
-        deleteDimension: {
-          range: {
-            sheetId: sheet.sheetId,
-            dimension: "ROWS",
-            startIndex: evaluatedRowIndex,
-            endIndex: evaluatedRowIndex + 1,
-          },
-        },
-      });
-      let result: Record<string, unknown>;
       try {
-        result = await googleApi(
+        await googleApi(
           `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
           { method: "POST", body: JSON.stringify({ requests }) },
         );
@@ -916,10 +916,86 @@ Deno.serve(async (request: Request) => {
         }
         throw error;
       }
+      let verifiedDestinationRows: number[] = [];
+      try {
+        for (const delay of [0, 250, 500, 750]) {
+          if (delay) {
+            await new Promise<void>((resolve) => setTimeout(resolve, delay));
+          }
+          const verifiedTable = await getEmployeeTable(
+            spreadsheetId,
+            inactiveSheetName,
+          );
+          verifiedDestinationRows = matchingEmployeeRows(
+            verifiedTable,
+            empCode,
+          );
+          if (verifiedDestinationRows.length > 1) {
+            throw new HttpError(
+              409,
+              `EMPCODE ${empCode} appears more than once in INACTIVE after copying. The row remains in MANNING.`,
+            );
+          }
+          if (verifiedDestinationRows.length === 1) break;
+        }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpError(
+          502,
+          `Could not verify the INACTIVE copy. The row remains in MANNING; check INACTIVE before retrying. ${message}`,
+        );
+      }
+      if (verifiedDestinationRows.length !== 1) {
+        throw new HttpError(
+          502,
+          "The row was not confirmed in INACTIVE after copying. It remains in MANNING; no source row was deleted.",
+        );
+      }
+      const destinationRowNumber = verifiedDestinationRows[0] + 1;
+      let sourceRowIndexToDelete: number;
+      try {
+        const sourceTable = await getEmployeeTable(spreadsheetId, sheetName);
+        sourceRowIndexToDelete = uniqueEmployeeRow(sourceTable, empCode);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpError(
+          502,
+          `The row was copied to INACTIVE row ${destinationRowNumber}, but could not be safely located for removal from MANNING. It may now exist in both sheets. ${message}`,
+        );
+      }
+      let deleteResult: Record<string, unknown>;
+      try {
+        deleteResult = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              requests: [{
+                deleteDimension: {
+                  range: {
+                    sheetId: sheet.sheetId,
+                    dimension: "ROWS",
+                    startIndex: sourceRowIndexToDelete,
+                    endIndex: sourceRowIndexToDelete + 1,
+                  },
+                },
+              }],
+            }),
+          },
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpError(
+          502,
+          `The row was copied to INACTIVE row ${destinationRowNumber}, but could not be deleted from MANNING. It remains in both sheets. ${message}`,
+        );
+      }
       return jsonResponse({
-        ...result,
-        transferred: shouldTransfer,
+        ...deleteResult,
+        transferred: true,
         transferRequirements,
+        destinationRow: destinationRowNumber,
       });
     }
 

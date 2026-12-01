@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v28",
+  "./app.js?v=pwa-v29",
   "./styles.css?v=pwa-v8",
   "./login-background.svg",
   "./login.html",
@@ -962,9 +962,12 @@ async function saveRow(event) {
     const refreshed = await loadSheetData();
     els.rowDialog.close();
     if (isEditing && result?.transferred) {
+      const destinationRow = Number.isInteger(result.destinationRow)
+        ? ` (row ${result.destinationRow})`
+        : "";
       toast(refreshed
-        ? "Employee transferred to the INACTIVE sheet."
-        : "Employee transferred to the INACTIVE sheet, but the Manning table could not be refreshed.");
+        ? `Employee transferred to the INACTIVE sheet${destinationRow}.`
+        : `Employee transferred to the INACTIVE sheet${destinationRow}, but the Manning table could not be refreshed.`);
     } else if (isEditing && result?.transferRequirements?.length) {
       showNoticeModal(
         `Row updated, but not transferred. Complete: ${result.transferRequirements.join(", ")}.`,
