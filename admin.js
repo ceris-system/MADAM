@@ -28,7 +28,16 @@ async function invokeAdmin(action, payload = {}) {
   const { data, error } = await window.madamSupabase.functions.invoke("admin-users", {
     body: { action, ...payload }
   });
-  if (error) throw new Error(error.message || "User management request failed.");
+  if (error) {
+    let message = error.message || "User management request failed.";
+    if (error.context instanceof Response) {
+      const responseBody = await error.context.clone().json().catch(() => null);
+      if (typeof responseBody?.error === "string") {
+        message = responseBody.error;
+      }
+    }
+    throw new Error(message);
+  }
   if (data?.error) throw new Error(data.error);
   return data;
 }
