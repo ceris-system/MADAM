@@ -28,6 +28,24 @@ type EmployeeTable = {
 };
 
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
+const areaAssignmentsByDashboard: Record<string, string[]> = {
+  wipcompliance: ["WIP", "COMPLIANCE", "WIP - SEASONAL"],
+  coordinatorsalesmarketing: ["COORDINATOR", "SALES"],
+  crosstraineerelievergenworkerrelieverflo: [
+    "CROSS TRAINEE - PM",
+    "RELIEVER - GEN WORKER",
+    "COMPLIANCE - RELIEVER",
+    "FLO - BUFFER",
+  ],
+  flormpreweighingpmwashing: [
+    "FLO",
+    "RAW MAT",
+    "PRE-WEIGHING",
+    "PM",
+    "WASHING AREA",
+  ],
+  fgfgsandovaltransport: ["FG", "FG-SANDOVAL", "TRANSPORT"],
+};
 const editableFields = new Set([
   "empcode",
   "status",
@@ -278,20 +296,15 @@ function uniqueEmployeeRow(table: EmployeeTable, empCode: string): number {
   return matches[0];
 }
 
-async function getDropdownOptions(): Promise<DropdownOptions> {
+async function getDropdownOptions(category: string): Promise<DropdownOptions> {
+  const areaAssignments =
+    areaAssignmentsByDashboard[normalizeHeader(category)] || [];
   try {
-    const [areaResult, positionResult] = await Promise.all([
-      googleApi(
-        `spreadsheets/${
-          encodeURIComponent(lookupSpreadsheetId)
-        }/values/${sheetRange("SUMMARY", "A2:A")}`,
-      ),
-      googleApi(
-        `spreadsheets/${
-          encodeURIComponent(lookupSpreadsheetId)
-        }/values/${sheetRange("DATA", "A3:A")}`,
-      ),
-    ]);
+    const positionResult = await googleApi(
+      `spreadsheets/${
+        encodeURIComponent(lookupSpreadsheetId)
+      }/values/${sheetRange("DATA", "A3:A")}`,
+    );
     const toUniqueOptions = (values: unknown): string[] => {
       if (!Array.isArray(values)) return [];
       return [...new Set(values.flatMap((row) => {
@@ -301,7 +314,7 @@ async function getDropdownOptions(): Promise<DropdownOptions> {
       }))];
     };
     return {
-      areaAssignments: toUniqueOptions(areaResult.values),
+      areaAssignments,
       positions: toUniqueOptions(positionResult.values),
     };
   } catch (error) {
@@ -390,7 +403,7 @@ Deno.serve(async (request: Request) => {
           "Dropdown options are only available for MANNING assignments.",
         );
       }
-      return jsonResponse(await getDropdownOptions());
+      return jsonResponse(await getDropdownOptions(assignment.category));
     }
 
     if (action === "metadata") {
@@ -462,7 +475,7 @@ Deno.serve(async (request: Request) => {
           change.field === "position") && change.value
       );
       const options = needsOptions
-        ? await getDropdownOptions()
+        ? await getDropdownOptions(assignment.category)
         : { areaAssignments: [], positions: [] };
       changes = validateChanges(changes, options);
       const table = await getEmployeeTable(spreadsheetId, sheetName);
