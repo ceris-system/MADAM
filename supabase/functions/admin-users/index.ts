@@ -78,6 +78,25 @@ function requiredDashboardCategory(value: unknown, label: string): string {
   return canonical;
 }
 
+function requiredDashboardName(value: unknown, label: string): string {
+  const category = requiredText(value, label, 80);
+  if (/[\u0000-\u001f\u007f]/.test(category)) {
+    throw new HttpError(400, `${label} cannot contain control characters.`);
+  }
+  return dashboardCategories.get(normalizeDashboardCategory(category)) ||
+    category;
+}
+
+function dashboardCategoryKey(value: unknown): string {
+  const category = String(value ?? "").trim();
+  const canonical = dashboardCategories.get(
+    normalizeDashboardCategory(category),
+  );
+  return canonical
+    ? normalizeDashboardCategory(canonical)
+    : category.toLowerCase();
+}
+
 function requiredSheetNames(value: unknown, legacyValue: unknown): string[] {
   const entries = Array.isArray(value)
     ? value
@@ -302,7 +321,7 @@ async function assignDashboard(body: Record<string, unknown>) {
   if (profileError) throw new HttpError(500, "Could not load the selected account.");
   if (!profile) throw new HttpError(404, "The selected account does not exist.");
 
-  const category = requiredDashboardCategory(body.category, "Dashboard name");
+  const category = requiredDashboardName(body.category, "Dashboard name");
   const { data: existingDashboards, error: existingDashboardsError } =
     await adminClient
       .from("user_dashboards")
@@ -312,10 +331,9 @@ async function assignDashboard(body: Record<string, unknown>) {
     throw new HttpError(500, "Could not check the account's existing dashboards.");
   }
   const matchingCategories = (existingDashboards || []).filter((item) =>
-    normalizeDashboardCategory(item.category) ===
-      normalizeDashboardCategory(category)
+    dashboardCategoryKey(item.category) === dashboardCategoryKey(category)
   );
-  const isManningDashboard = normalizeDashboardCategory(category) === "manning";
+  const isManningDashboard = dashboardCategoryKey(category) === "manning";
   if (!isManningDashboard && matchingCategories.length > 1) {
     throw new HttpError(
       409,

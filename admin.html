@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17233c" />
     <title>User management | Mama Sita's Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v6" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v7" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="admin-page">
@@ -76,15 +76,8 @@
               <option value="">Select an account</option>
             </select>
             <label for="assignmentCategoryInput">Dashboard name</label>
-            <select id="assignmentCategoryInput" name="category" required>
-              <option value="" selected disabled>Select a dashboard</option>
-              <option value="MANNING">MANNING</option>
-              <option value="MASTERLIST">MASTERLIST</option>
-              <option value="SIL">SIL</option>
-              <option value="ATTENDANCE">ATTENDANCE</option>
-              <option value="OTHERS">OTHERS</option>
-            </select>
-            <p class="field-help">Accounts can have multiple MANNING spreadsheets, each selectable from the MANNING dashboard. Other dashboard categories keep one spreadsheet each. Assigning the same spreadsheet again updates its allowed tabs; use Remove below to revoke access.</p>
+            <input id="assignmentCategoryInput" name="category" type="text" maxlength="80" autocomplete="off" placeholder="e.g. MANNING, MASTERLIST, or SALES" required />
+            <p class="field-help">Type a dashboard name. New names appear in this account’s sidebar. MANNING can have multiple spreadsheets; other dashboard names keep one. Assigning the same spreadsheet again updates its allowed tabs; use Remove below to revoke access.</p>
             <label for="assignmentSpreadsheetInput">Google spreadsheet URL or ID</label>
             <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="assignmentSheetNamesInput">Allowed sheet tabs</label>

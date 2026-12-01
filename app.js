@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v26",
-  "./styles.css?v=pwa-v6",
+  "./app.js?v=pwa-v27",
+  "./styles.css?v=pwa-v7",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -21,6 +21,14 @@ const APP_UPDATE_ASSETS = [
 ];
 
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
+const BUILT_IN_DASHBOARD_TITLES = {
+  manning: "MANNING",
+  sil: "SIL",
+  masterlist: "MASTERLIST",
+  attendance: "ATTENDANCE",
+  others: "OTHERS"
+};
+const PLACEHOLDER_DASHBOARDS = new Set(["sil", "attendance", "others"]);
 
 const state = {
   checkingAppAssets: false,
@@ -67,6 +75,8 @@ const els = {
   comingSoonView: document.querySelector("#comingSoonView"),
   comingSoonTitle: document.querySelector("#comingSoonTitle"),
   sourceSelect: document.querySelector("#sourceSelect"),
+  dashboardNav: document.querySelector(".nav"),
+  dashboardTitle: document.querySelector(".topbar h1"),
   sheetSelect: document.querySelector("#sheetSelect"),
   refreshButton: document.querySelector("#refreshButton"),
   refreshButtonLabel: document.querySelector("#refreshButtonLabel"),
@@ -123,8 +133,10 @@ els.rowDialog.addEventListener("close", applyPendingAppUpdate);
 els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
-document.querySelectorAll("[data-dashboard]").forEach((item) => {
-  item.addEventListener("click", () => selectDashboardView(item.dataset.dashboard));
+els.dashboardNav.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest("button[data-dashboard]");
+  if (button) selectDashboardView(button.dataset.dashboard);
 });
 selectDashboardView("manning");
 els.refreshButton.addEventListener("click", refreshSpreadsheet);
@@ -160,24 +172,33 @@ function sourceOptionValue(source) {
   return JSON.stringify([source.category, source.spreadsheetId]);
 }
 
+function dashboardKey(category) {
+  return String(category ?? "").trim().toLowerCase();
+}
+
+function dashboardTitle(dashboard) {
+  return BUILT_IN_DASHBOARD_TITLES[dashboard] ||
+    state.sources.find((source) => dashboardKey(source.category) === dashboard)
+      ?.category ||
+    dashboard;
+}
+
+function isDataDashboard(dashboard) {
+  return dashboard === "manning" || dashboard === "masterlist" ||
+    (!PLACEHOLDER_DASHBOARDS.has(dashboard) &&
+      state.sources.some((source) => dashboardKey(source.category) === dashboard));
+}
+
 function selectDashboardView(dashboard) {
-  const dashboardTitles = {
-    manning: "MANNING",
-    sil: "SIL",
-    masterlist: "MASTERLIST",
-    attendance: "ATTENDANCE",
-    others: "OTHERS"
-  };
-  const title = dashboardTitles[dashboard];
+  const title = dashboardTitle(dashboard);
   if (!title) return;
 
   state.activeDashboard = dashboard;
   updateDashboardView(dashboard);
-  const isDataDashboard = dashboard === "manning" || dashboard === "masterlist";
-  if (!isDataDashboard) return;
+  if (!isDataDashboard(dashboard)) return;
 
   const dashboardSources = state.sources.filter((item) =>
-    normalizeHeader(item.category) === dashboard
+    dashboardKey(item.category) === dashboard
   );
   if (!dashboardSources.length) {
     state.activeCategory = "";
@@ -194,7 +215,7 @@ function selectDashboardView(dashboard) {
   }
   const activeSource = getActiveSource();
   const source = activeSource &&
-      normalizeHeader(activeSource.category) === dashboard
+      dashboardKey(activeSource.category) === dashboard
     ? activeSource
     : dashboardSources[0];
   if (source !== activeSource) selectSource(sourceOptionValue(source));
@@ -202,10 +223,12 @@ function selectDashboardView(dashboard) {
 }
 
 function updateDashboardView(dashboard) {
-  const isDataDashboard = dashboard === "manning" || dashboard === "masterlist";
-  els.manningDashboardView.classList.toggle("hidden", !isDataDashboard);
-  els.comingSoonView.classList.toggle("hidden", isDataDashboard);
-  els.comingSoonTitle.textContent = dashboard.toUpperCase();
+  const showsData = isDataDashboard(dashboard);
+  const title = dashboardTitle(dashboard);
+  els.dashboardTitle.textContent = title;
+  els.manningDashboardView.classList.toggle("hidden", !showsData);
+  els.comingSoonView.classList.toggle("hidden", showsData);
+  els.comingSoonTitle.textContent = title;
   document.querySelectorAll("[data-dashboard]").forEach((item) => {
     const isActive = item.dataset.dashboard === dashboard;
     item.classList.toggle("active", isActive);
@@ -224,7 +247,7 @@ function updateCrudControls() {
 function renderSourceOptions() {
   els.sourceSelect.innerHTML = "";
   const sources = state.sources.filter((source) =>
-    normalizeHeader(source.category) === state.activeDashboard
+    dashboardKey(source.category) === state.activeDashboard
   );
   if (!sources.length) {
     setSelectPlaceholder(els.sourceSelect, "No spreadsheets assigned");
@@ -280,8 +303,35 @@ async function loadAssignedDashboard() {
       ? source.allowed_sheets
       : [source.sheet_name]
   }));
+  renderCustomDashboardButtons();
   renderSourceOptions();
   selectDashboardView(state.activeDashboard);
+}
+
+function renderCustomDashboardButtons() {
+  els.dashboardNav.querySelectorAll(".custom-dashboard-item").forEach((button) =>
+    button.remove()
+  );
+  const customDashboards = new Map();
+  state.sources.forEach((source) => {
+    const key = dashboardKey(source.category);
+    if (!Object.prototype.hasOwnProperty.call(BUILT_IN_DASHBOARD_TITLES, key)) {
+      customDashboards.set(key, source.category);
+    }
+  });
+  customDashboards.forEach((category, key) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "nav-item custom-dashboard-item";
+    button.dataset.dashboard = key;
+    button.title = `${category} dashboard`;
+    button.setAttribute("aria-label", `${category} dashboard`);
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>';
+    const label = document.createElement("span");
+    label.textContent = category;
+    button.appendChild(label);
+    els.dashboardNav.appendChild(button);
+  });
 }
 
 function selectSource(sourceKey) {
@@ -289,13 +339,9 @@ function selectSource(sourceKey) {
     sourceOptionValue(item) === sourceKey
   );
   if (!source) return;
-  const dashboard = ["manning", "masterlist"].find((item) =>
-    normalizeHeader(source.category) === item
-  );
-  if (dashboard) {
-    state.activeDashboard = dashboard;
-    updateDashboardView(dashboard);
-  }
+  const dashboard = dashboardKey(source.category);
+  state.activeDashboard = dashboard;
+  updateDashboardView(dashboard);
   state.activeCategory = source.category;
   state.spreadsheetId = source.spreadsheetId;
   state.sheetName = source.sheetName || "";

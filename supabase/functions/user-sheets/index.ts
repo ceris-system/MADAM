@@ -391,6 +391,49 @@ function inactiveTransferRequirements(
   return missing;
 }
 
+function evaluateTransferEligibility(table: EmployeeTable, empCode: string) {
+  const rowIndex = uniqueEmployeeRow(table, empCode);
+  const row = table.values[rowIndex] || [];
+  const columns = inactiveTransferColumnIndexes(table);
+  return {
+    rowIndex,
+    requirements: inactiveTransferRequirements(row, columns),
+  };
+}
+
+async function waitForFormulaTransferValues(
+  spreadsheetId: string,
+  sheetName: string,
+  empCode: string,
+  initialTable: EmployeeTable,
+  forceRefresh: boolean,
+): Promise<{
+  table: EmployeeTable;
+  rowIndex: number;
+  requirements: string[];
+}> {
+  const formulaRequirements = new Set([
+    "% value",
+    "TRANSFER STATUS value",
+    "COOR REMARKS value",
+  ]);
+  const retryDelays = [250, 500, 750];
+  let table = initialTable;
+  let eligibility = evaluateTransferEligibility(table, empCode);
+  for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+    const formulaValuesMissing = eligibility.requirements.some((requirement) =>
+      formulaRequirements.has(requirement)
+    );
+    if (attempt > 0 && !formulaValuesMissing) break;
+    if (attempt === 0 && !forceRefresh && !formulaValuesMissing) break;
+    const delay = retryDelays[attempt];
+    await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    table = await getEmployeeTable(spreadsheetId, sheetName);
+    eligibility = evaluateTransferEligibility(table, empCode);
+  }
+  return { table, ...eligibility };
+}
+
 function transferHeaderKey(header: string): string {
   const value = String(header ?? "").trim();
   return value === "%" ? "percentage" : normalizeHeader(value);
@@ -546,7 +589,10 @@ Deno.serve(async (request: Request) => {
         : [assignment.sheet_name];
 
     if (action === "options") {
-      if (!allowedSheetNames.some(isWritableSheetName)) {
+      if (
+        normalizeHeader(assignment.category) !== "manning" ||
+        !allowedSheetNames.some(isWritableSheetName)
+      ) {
         throw new HttpError(
           403,
           "Dropdown options are only available for MANNING assignments.",
@@ -580,11 +626,14 @@ Deno.serve(async (request: Request) => {
     }
     if (
       ["append", "update", "delete"].includes(action) &&
-      !isWritableSheetName(sheetName)
+      (
+        normalizeHeader(assignment.category) !== "manning" ||
+        !isWritableSheetName(sheetName)
+      )
     ) {
       throw new HttpError(
         403,
-        "Editing and deletion are only allowed on the MANNING tab.",
+        "Editing and deletion are only allowed in the MANNING dashboard on the MANNING tab.",
       );
     }
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
@@ -723,13 +772,29 @@ Deno.serve(async (request: Request) => {
           );
         }
       }
-      const evaluatedRowIndex = uniqueEmployeeRow(evaluatedTable, empCode);
-      const evaluatedRow = evaluatedTable.values[evaluatedRowIndex] || [];
-      const transferColumns = inactiveTransferColumnIndexes(evaluatedTable);
-      const transferRequirements = inactiveTransferRequirements(
-        evaluatedRow,
-        transferColumns,
-      );
+      let transferState: {
+        table: EmployeeTable;
+        rowIndex: number;
+        requirements: string[];
+      };
+      try {
+        transferState = await waitForFormulaTransferValues(
+          spreadsheetId,
+          sheetName,
+          empCode,
+          evaluatedTable,
+          columnChanges.length > 0,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpError(
+          502,
+          `Row updated, but formula results could not be checked. It remains in MANNING. ${message}`,
+        );
+      }
+      evaluatedTable = transferState.table;
+      const evaluatedRowIndex = transferState.rowIndex;
+      const transferRequirements = transferState.requirements;
       const shouldTransfer = transferRequirements.length === 0;
       if (!shouldTransfer) {
         return jsonResponse({
@@ -823,10 +888,22 @@ Deno.serve(async (request: Request) => {
           },
         },
       });
-      const result = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-        { method: "POST", body: JSON.stringify({ requests }) },
-      );
+      let result: Record<string, unknown>;
+      try {
+        result = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          { method: "POST", body: JSON.stringify({ requests }) },
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/protected/i.test(message)) {
+          throw new HttpError(
+            403,
+            `Row updated, but transfer was blocked because the INACTIVE destination cells are protected. The row remains in MANNING. Ask the spreadsheet owner to allow the configured service account to edit those cells or unprotect them. ${message}`,
+          );
+        }
+        throw error;
+      }
       return jsonResponse({
         ...result,
         transferred: shouldTransfer,
