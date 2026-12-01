@@ -1,4 +1,4 @@
-const CACHE_NAME = "mama-sita-dashboard-v25";
+const CACHE_NAME = "mama-sita-dashboard-v27";
 const APP_SHELL = [
   new URL("./index.html", self.location).href,
   new URL("./login.html", self.location).href,
@@ -8,7 +8,8 @@ const APP_SHELL = [
   new URL("./supabase-config.js", self.location).href,
   new URL("./supabase-client.js", self.location).href,
   new URL("./auth-guard.js", self.location).href,
-  new URL("./styles.css?v=pwa-v3", self.location).href,
+  new URL("./styles.css?v=pwa-v5", self.location).href,
+  new URL("./login-background.svg", self.location).href,
   new URL("./app.js?v=pwa-v20", self.location).href,
   new URL("./manifest.webmanifest", self.location).href,
   new URL("./privacy.html", self.location).href,
