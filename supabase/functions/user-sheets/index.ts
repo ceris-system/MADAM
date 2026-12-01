@@ -28,7 +28,7 @@ type EmployeeTable = {
 };
 
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
-const areaAssignmentsByDashboard: Record<string, string[]> = {
+const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
   wipcompliance: ["WIP", "COMPLIANCE", "WIP - SEASONAL"],
   coordinatorsalesmarketing: ["COORDINATOR", "SALES"],
   crosstraineerelievergenworkerrelieverflo: [
@@ -379,7 +379,6 @@ function inactiveTransferRequirements(
   if (columns.lastDay < 0) missing.push("LAST DAY column");
   else if (!hasDateValue(row[columns.lastDay])) missing.push("LAST DAY date");
   if (columns.percentage < 0) missing.push("% column");
-  else if (!hasCellData(row[columns.percentage])) missing.push("% value");
   if (columns.transferStatus < 0) missing.push("TRANSFER STATUS column");
   else if (!hasCellData(row[columns.transferStatus])) {
     missing.push("TRANSFER STATUS value");
@@ -413,7 +412,6 @@ async function waitForFormulaTransferValues(
   requirements: string[];
 }> {
   const formulaRequirements = new Set([
-    "% value",
     "TRANSFER STATUS value",
     "COOR REMARKS value",
   ]);
@@ -483,9 +481,17 @@ function transferColumnMappings(
   });
 }
 
-async function getDropdownOptions(category: string): Promise<DropdownOptions> {
+async function getDropdownOptions(
+  spreadsheetName: string,
+): Promise<DropdownOptions> {
   const areaAssignments =
-    areaAssignmentsByDashboard[normalizeHeader(category)] || [];
+    areaAssignmentsBySpreadsheetName[normalizeHeader(spreadsheetName)];
+  if (!areaAssignments) {
+    throw new HttpError(
+      400,
+      `No area-assignment choices are configured for the spreadsheet "${spreadsheetName}".`,
+    );
+  }
   try {
     const positionResult = await googleApi(
       `spreadsheets/${
@@ -598,7 +604,11 @@ Deno.serve(async (request: Request) => {
           "Dropdown options are only available for MANNING assignments.",
         );
       }
-      return jsonResponse(await getDropdownOptions(assignment.category));
+      return jsonResponse(
+        await getDropdownOptions(
+          assignment.spreadsheet_name || assignment.spreadsheet_id,
+        ),
+      );
     }
 
     if (action === "metadata") {
@@ -673,7 +683,9 @@ Deno.serve(async (request: Request) => {
           change.field === "position") && change.value
       );
       const options = needsOptions
-        ? await getDropdownOptions(assignment.category)
+        ? await getDropdownOptions(
+          assignment.spreadsheet_name || assignment.spreadsheet_id,
+        )
         : { areaAssignments: [], positions: [] };
       changes = validateChanges(changes, options);
       const table = await getEmployeeTable(spreadsheetId, sheetName);
