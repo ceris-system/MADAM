@@ -46,15 +46,14 @@ const areaAssignmentsByDashboard: Record<string, string[]> = {
   ],
   fgfgsandovaltransport: ["FG", "FG-SANDOVAL", "TRANSPORT"],
 };
-const editableFields = new Set([
+const appendFields = new Set([
   "empcode",
   "status",
   "posting",
-  "lastday",
-  "coorremarks",
   "areaassignmentsection",
   "position",
 ]);
+const updateFields = new Set(["status", "lastday", "coorremarks"]);
 
 function sheetRange(sheetName: string, suffix: string): string {
   return `${
@@ -82,8 +81,11 @@ function requireEmployeeCode(value: unknown): string {
   return empCode;
 }
 
-function parseChanges(value: unknown): EditableChange[] {
-  if (!Array.isArray(value) || value.length > editableFields.size) {
+function parseChanges(
+  value: unknown,
+  allowedFields: Set<string>,
+): EditableChange[] {
+  if (!Array.isArray(value) || value.length > allowedFields.size) {
     throw new HttpError(400, "Choose valid editable fields.");
   }
   const seenFields = new Set<string>();
@@ -93,7 +95,7 @@ function parseChanges(value: unknown): EditableChange[] {
     }
     const change = entry as { field?: unknown; value?: unknown };
     const field = normalizeHeader(change.field);
-    if (!editableFields.has(field) || seenFields.has(field)) {
+    if (!allowedFields.has(field) || seenFields.has(field)) {
       throw new HttpError(400, "Choose each editable field only once.");
     }
     if (typeof change.value !== "string" || change.value.length > 5000) {
@@ -463,7 +465,10 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "append" || action === "update") {
-      let changes = parseChanges(body.changes);
+      let changes = parseChanges(
+        body.changes,
+        action === "append" ? appendFields : updateFields,
+      );
       if (action === "update" && changes.length === 0) {
         throw new HttpError(400, "Change at least one editable field.");
       }

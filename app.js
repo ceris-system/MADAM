@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v11",
+  "./app.js?v=pwa-v12",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -676,19 +676,21 @@ async function openRowDialog(rowIndex = null) {
   state.editingEmpCode = isEditing ? empCode : null;
   state.openingRow = true;
   updateCrudControls();
-  els.rowDialogTitle.textContent = isEditing ? `Edit ${empCode}` : "Add employee";
+  els.rowDialogTitle.textContent = isEditing ? "Edit employee" : "Add employee";
   els.rowHelp.textContent = isEditing
-    ? "EMPCODE identifies this employee. Editable fields: EMPCODE, STATUS, POSTING, LAST DAY, COOR REMARKS, AREA ASSIGNMENT/SECTION, and POSITION."
+    ? "Only STATUS, LAST DAY, and COOR REMARKS can be edited."
     : "New employee entries include only EMPCODE, STATUS, POSTING, AREA ASSIGNMENT/SECTION, and POSITION.";
   els.saveRowButton.textContent = isEditing ? "Save changes" : "Add employee";
   els.saveRowButton.disabled = true;
-  els.rowMessage.textContent = "Loading dropdown values...";
+  els.rowMessage.textContent = isEditing ? "" : "Loading dropdown values...";
   els.rowMessage.classList.remove("error");
   els.rowFields.replaceChildren();
   els.rowDialog.showModal();
 
   try {
-    const options = await api("options");
+    const options = isEditing
+      ? { areaAssignments: [], positions: [] }
+      : await api("options");
     const physicalRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
     const rawRow = Number.isInteger(physicalRowNumber)
       ? state.rawRows[physicalRowNumber - 1] || []
@@ -716,9 +718,10 @@ function renderEmployeeFields(row, rawRow, options, isEditing) {
     "areaassignmentsection",
     "position",
   ]);
+  const editFields = new Set(["status", "lastday", "coorremarks"]);
   state.headers.forEach((header, index) => {
     const field = editableFieldName(header);
-    if (!isEditing && !addFields.has(field)) return;
+    if (isEditing ? !editFields.has(field) : !addFields.has(field)) return;
     const currentValue = String(row[index] ?? "");
     const label = document.createElement("label");
     label.textContent = header || `Column ${index + 1}`;
@@ -818,7 +821,7 @@ async function saveRow(event) {
   const controls = Array.from(els.rowFields.querySelectorAll("[data-field]"));
   const isEditing = state.editingEmpCode !== null;
   const empCodeControl = controls.find((control) => control.dataset.field === "empcode");
-  if (!empCodeControl?.value.trim()) {
+  if (!isEditing && !empCodeControl?.value.trim()) {
     els.rowMessage.textContent = "Enter an EMPCODE before saving.";
     els.rowMessage.classList.add("error");
     return;
