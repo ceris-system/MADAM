@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v27",
-  "./styles.css?v=pwa-v7",
+  "./app.js?v=pwa-v28",
+  "./styles.css?v=pwa-v8",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -28,7 +28,6 @@ const BUILT_IN_DASHBOARD_TITLES = {
   attendance: "ATTENDANCE",
   others: "OTHERS"
 };
-const PLACEHOLDER_DASHBOARDS = new Set(["sil", "attendance", "others"]);
 
 const state = {
   checkingAppAssets: false,
@@ -178,15 +177,12 @@ function dashboardKey(category) {
 
 function dashboardTitle(dashboard) {
   return BUILT_IN_DASHBOARD_TITLES[dashboard] ||
-    state.sources.find((source) => dashboardKey(source.category) === dashboard)
-      ?.category ||
     dashboard;
 }
 
 function isDataDashboard(dashboard) {
   return dashboard === "manning" || dashboard === "masterlist" ||
-    (!PLACEHOLDER_DASHBOARDS.has(dashboard) &&
-      state.sources.some((source) => dashboardKey(source.category) === dashboard));
+    state.sources.some((source) => dashboardKey(source.category) === dashboard);
 }
 
 function selectDashboardView(dashboard) {
@@ -303,35 +299,8 @@ async function loadAssignedDashboard() {
       ? source.allowed_sheets
       : [source.sheet_name]
   }));
-  renderCustomDashboardButtons();
   renderSourceOptions();
   selectDashboardView(state.activeDashboard);
-}
-
-function renderCustomDashboardButtons() {
-  els.dashboardNav.querySelectorAll(".custom-dashboard-item").forEach((button) =>
-    button.remove()
-  );
-  const customDashboards = new Map();
-  state.sources.forEach((source) => {
-    const key = dashboardKey(source.category);
-    if (!Object.prototype.hasOwnProperty.call(BUILT_IN_DASHBOARD_TITLES, key)) {
-      customDashboards.set(key, source.category);
-    }
-  });
-  customDashboards.forEach((category, key) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "nav-item custom-dashboard-item";
-    button.dataset.dashboard = key;
-    button.title = `${category} dashboard`;
-    button.setAttribute("aria-label", `${category} dashboard`);
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>';
-    const label = document.createElement("span");
-    label.textContent = category;
-    button.appendChild(label);
-    els.dashboardNav.appendChild(button);
-  });
 }
 
 function selectSource(sourceKey) {

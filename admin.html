@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17233c" />
     <title>User management | Mama Sita's Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v7" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v8" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="admin-page">
@@ -37,10 +37,10 @@
             <p class="field-help">Use 12–72 characters. The user must change it when they first sign in. The temporary password will be shown once after creation so you can share it securely.</p>
             <label for="dashboardCategoryInput">Dashboard category</label>
             <select id="dashboardCategoryInput" name="category" required>
-              <option value="" selected disabled>Select a dashboard</option>
+              <option value="" selected disabled>Select a category</option>
               <option value="MANNING">MANNING</option>
-              <option value="MASTERLIST">MASTERLIST</option>
               <option value="SIL">SIL</option>
+              <option value="MASTERLIST">MASTERLIST</option>
               <option value="ATTENDANCE">ATTENDANCE</option>
               <option value="OTHERS">OTHERS</option>
             </select>
@@ -75,9 +75,16 @@
             <select id="assignmentUserSelect" name="userId" required>
               <option value="">Select an account</option>
             </select>
-            <label for="assignmentCategoryInput">Dashboard name</label>
-            <input id="assignmentCategoryInput" name="category" type="text" maxlength="80" autocomplete="off" placeholder="e.g. MANNING, MASTERLIST, or SALES" required />
-            <p class="field-help">Type a dashboard name. New names appear in this account’s sidebar. MANNING can have multiple spreadsheets; other dashboard names keep one. Assigning the same spreadsheet again updates its allowed tabs; use Remove below to revoke access.</p>
+            <label for="assignmentCategoryInput">Dashboard category</label>
+            <select id="assignmentCategoryInput" name="category" required>
+              <option value="" selected disabled>Select a category</option>
+              <option value="MANNING">MANNING</option>
+              <option value="SIL">SIL</option>
+              <option value="MASTERLIST">MASTERLIST</option>
+              <option value="ATTENDANCE">ATTENDANCE</option>
+              <option value="OTHERS">OTHERS</option>
+            </select>
+            <p class="field-help">The spreadsheet’s Google Sheets title is used as its name in the Spreadsheet selector. Choose a category to place it under. MANNING can have multiple spreadsheets; each other category keeps one spreadsheet. Assigning the same spreadsheet again updates its allowed tabs; use Remove below to revoke access.</p>
             <label for="assignmentSpreadsheetInput">Google spreadsheet URL or ID</label>
             <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="assignmentSheetNamesInput">Allowed sheet tabs</label>
