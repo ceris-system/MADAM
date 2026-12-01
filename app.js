@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v3",
+  "./app.js?v=pwa-v5",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -83,6 +83,7 @@ const els = {
   tableHead: document.querySelector("#tableHead"),
   tableBody: document.querySelector("#tableBody"),
   emptyState: document.querySelector("#emptyState"),
+  readOnlyNotice: document.querySelector("#readOnlyNotice"),
   totalCount: document.querySelector("#totalCount"),
   visibleCount: document.querySelector("#visibleCount"),
   lastUpdated: document.querySelector("#lastUpdated"),
@@ -171,6 +172,13 @@ function getActiveSource() {
   return state.sources.find((source) => source.category === state.activeCategory);
 }
 
+function updateCrudControls() {
+  const canEdit = isManningSheet();
+  els.tableAddButton.classList.toggle("hidden", !canEdit);
+  els.tableAddButton.disabled = !canEdit || !state.headers.length;
+  els.readOnlyNotice.classList.toggle("hidden", canEdit);
+}
+
 function renderSourceOptions() {
   els.sourceSelect.innerHTML = "";
   state.sources.forEach((source) => {
@@ -187,7 +195,7 @@ function renderSourceOptions() {
 async function loadAssignedDashboard() {
   const { data, error } = await window.madamSupabase
     .from("user_dashboards")
-    .select("category, spreadsheet_id, sheet_name")
+    .select("category, spreadsheet_id, sheet_name, allowed_sheets")
     .eq("user_id", state.user.id)
     .order("category");
   if (error) throw error;
@@ -203,7 +211,10 @@ async function loadAssignedDashboard() {
   state.sources = data.map((source) => ({
     category: source.category,
     spreadsheetId: source.spreadsheet_id,
-    sheetName: source.sheet_name
+    sheetName: source.sheet_name,
+    allowedSheets: Array.isArray(source.allowed_sheets) && source.allowed_sheets.length
+      ? source.allowed_sheets
+      : [source.sheet_name]
   }));
   state.activeCategory = state.sources[0].category;
   renderSourceOptions();
@@ -216,6 +227,7 @@ function selectSource(category) {
   state.activeCategory = category;
   state.spreadsheetId = source.spreadsheetId;
   state.sheetName = source.sheetName || "";
+  updateCrudControls();
   loadSpreadsheet(state.spreadsheetId);
 }
 
@@ -263,13 +275,17 @@ async function loadSpreadsheet(id) {
   clearTableData();
   try {
     const data = await api("metadata");
-    state.sheets = data.sheets || [];
+    const activeSource = getActiveSource();
+    const allowedSheets = new Set(activeSource?.allowedSheets || []);
+    state.sheets = (data.sheets || []).filter((sheet) =>
+      allowedSheets.has(sheet.properties?.title)
+    );
     els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
     els.sheetSelect.innerHTML = "";
     if (!state.sheets.length) {
-      setSelectPlaceholder(els.sheetSelect, "No sheets found");
-      showEmptyState("No sheets found", "This spreadsheet does not contain any sheets.");
+      setSelectPlaceholder(els.sheetSelect, "No configured tabs found");
+      showEmptyState("No configured tabs found", "None of the tab names configured for this dashboard are available in the spreadsheet. Ask your administrator to update the assignment.");
       return false;
     }
 
@@ -299,6 +315,7 @@ async function loadSpreadsheet(id) {
 async function selectSheet(name) {
   if (!name) return false;
   state.sheetName = name;
+  updateCrudControls();
   els.searchInput.disabled = false;
   return await loadSheetData();
 }
@@ -407,7 +424,7 @@ function clearTableData() {
   els.visibleCount.textContent = "0";
   els.lastUpdated.textContent = "—";
   els.searchInput.disabled = true;
-  els.tableAddButton.disabled = true;
+  updateCrudControls();
   els.refreshButton.disabled = state.isRefreshing || !getActiveSource();
 }
 
@@ -543,23 +560,28 @@ function renderTable() {
     els.emptyState.querySelector("h2").textContent = "No header row found";
     els.emptyState.querySelector("p").textContent = "Could not find at least two distinct column labels in the first 50 rows.";
     els.searchInput.disabled = true;
-    els.tableAddButton.disabled = true;
+    updateCrudControls();
     return;
   }
 
   els.emptyState.classList.add("hidden");
   els.searchInput.disabled = false;
-  els.tableAddButton.disabled = false;
+  updateCrudControls();
+  const canEdit = isManningSheet();
+  const showDetails = isEmployeeSummarySheet();
+  const showActions = canEdit || showDetails;
   const headRow = document.createElement("tr");
   visibleColumnIndices.forEach((columnIndex) => {
     const th = document.createElement("th");
     th.textContent = state.headers[columnIndex];
     headRow.appendChild(th);
   });
-  const actionHead = document.createElement("th");
-  actionHead.textContent = "Actions";
-  actionHead.className = "actions";
-  headRow.appendChild(actionHead);
+  if (showActions) {
+    const actionHead = document.createElement("th");
+    actionHead.textContent = "Actions";
+    actionHead.className = "actions";
+    headRow.appendChild(actionHead);
+  }
   els.tableHead.appendChild(headRow);
 
   rows.forEach((row) => {
@@ -571,45 +593,53 @@ function renderTable() {
       td.title = td.textContent;
       tr.appendChild(td);
     });
-    const actions = document.createElement("td");
-    actions.className = "actions";
-    if (isEmployeeSummarySheet()) {
-      const detailsButton = document.createElement("button");
-      detailsButton.className = "row-action";
-      detailsButton.type = "button";
-      detailsButton.title = "View details";
-      detailsButton.setAttribute("aria-label", "View row details");
-      detailsButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>`;
-      detailsButton.addEventListener("click", () => openDetailsDrawer(realIndex));
-      actions.appendChild(detailsButton);
-      tr.classList.add("has-details");
-      tr.addEventListener("click", (event) => {
-        if (!event.target.closest("button")) openDetailsDrawer(realIndex);
-      });
-    }
-    const editButton = document.createElement("button");
-    editButton.className = "row-action";
-    editButton.type = "button";
-    editButton.title = "Edit row";
-    editButton.setAttribute("aria-label", "Edit row");
-    editButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`;
-    editButton.addEventListener("click", () => openRowDialog(realIndex));
-    actions.appendChild(editButton);
+    if (showActions) {
+      const actions = document.createElement("td");
+      actions.className = "actions";
+      if (showDetails) {
+        const detailsButton = document.createElement("button");
+        detailsButton.className = "row-action";
+        detailsButton.type = "button";
+        detailsButton.title = "View details";
+        detailsButton.setAttribute("aria-label", "View row details");
+        detailsButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>`;
+        detailsButton.addEventListener("click", () => openDetailsDrawer(realIndex));
+        actions.appendChild(detailsButton);
+        tr.classList.add("has-details");
+        tr.addEventListener("click", (event) => {
+          if (!event.target.closest("button")) openDetailsDrawer(realIndex);
+        });
+      }
+      if (canEdit) {
+        const editButton = document.createElement("button");
+        editButton.className = "row-action";
+        editButton.type = "button";
+        editButton.title = "Edit row";
+        editButton.setAttribute("aria-label", "Edit row");
+        editButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`;
+        editButton.addEventListener("click", () => openRowDialog(realIndex));
+        actions.appendChild(editButton);
 
-    const deleteButton = document.createElement("button");
-    deleteButton.className = "row-action delete";
-    deleteButton.type = "button";
-    deleteButton.title = "Delete row";
-    deleteButton.setAttribute("aria-label", "Delete row");
-    deleteButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="m6 7 1 14h10l1-14M9 7V4h6v3"/></svg>`;
-    deleteButton.addEventListener("click", () => deleteRow(realIndex));
-    actions.appendChild(deleteButton);
-    tr.appendChild(actions);
+        const deleteButton = document.createElement("button");
+        deleteButton.className = "row-action delete";
+        deleteButton.type = "button";
+        deleteButton.title = "Delete row";
+        deleteButton.setAttribute("aria-label", "Delete row");
+        deleteButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="m6 7 1 14h10l1-14M9 7V4h6v3"/></svg>`;
+        deleteButton.addEventListener("click", () => deleteRow(realIndex));
+        actions.appendChild(deleteButton);
+      }
+      tr.appendChild(actions);
+    }
     els.tableBody.appendChild(tr);
   });
 }
 
 function openRowDialog(rowIndex = null) {
+  if (!isManningSheet()) {
+    toast("Editing is only available on the MANNING tab.");
+    return;
+  }
   if (!state.headers.length) {
     toast("Load a sheet with a header row before adding data.");
     return;
@@ -642,6 +672,10 @@ function openRowDialog(rowIndex = null) {
 
 async function saveRow(event) {
   event.preventDefault();
+  if (!isManningSheet()) {
+    toast("Editing is only available on the MANNING tab.");
+    return;
+  }
   if (state.savingRow) return;
 
   const values = Array.from(els.rowFields.querySelectorAll("input"), (input) => input.value);
@@ -680,6 +714,10 @@ async function saveRow(event) {
 }
 
 async function deleteRow(rowIndex) {
+  if (!isManningSheet()) {
+    toast("Deleting is only available on the MANNING tab.");
+    return;
+  }
   const rowNumber = state.rowNumbers[rowIndex];
   if (!Number.isInteger(rowNumber)) {
     toast("This row cannot be identified. Refresh the table and try again.");

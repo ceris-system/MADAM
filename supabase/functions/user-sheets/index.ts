@@ -56,6 +56,11 @@ function requireValues(value: unknown): string[] {
   });
 }
 
+function isWritableSheetName(sheetName: string): boolean {
+  const normalized = sheetName.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return normalized === "manning" || normalized === "manningsheet";
+}
+
 async function getDashboardSpreadsheet(
   spreadsheetId: string,
 ): Promise<SheetMetadata> {
@@ -97,7 +102,7 @@ Deno.serve(async (request: Request) => {
     const body = await readJson(request);
     const { data: assignments, error: assignmentError } = await adminClient
       .from("user_dashboards")
-      .select("category, spreadsheet_id, sheet_name")
+      .select("category, spreadsheet_id, sheet_name, allowed_sheets")
       .eq("user_id", user.id);
     if (assignmentError) {
       throw new HttpError(500, "Could not load your dashboard assignments.");
@@ -138,12 +143,22 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(400, "Unsupported spreadsheet action.");
     }
     const spreadsheetId = assignment.spreadsheet_id;
+    const allowedSheetNames: string[] =
+      Array.isArray(assignment.allowed_sheets) &&
+        assignment.allowed_sheets.length
+        ? assignment.allowed_sheets
+        : [assignment.sheet_name];
 
     if (action === "metadata") {
+      const metadata = await getDashboardSpreadsheet(spreadsheetId);
+      const allowedNames = new Set(allowedSheetNames);
       return jsonResponse({
+        ...metadata,
         category: assignment.category,
         defaultSheetName: assignment.sheet_name,
-        ...(await getDashboardSpreadsheet(spreadsheetId)),
+        sheets: (metadata.sheets || []).filter((sheet) =>
+          allowedNames.has(sheet.properties?.title || "")
+        ),
       });
     }
 
@@ -151,6 +166,21 @@ Deno.serve(async (request: Request) => {
       ? body.sheetName.trim()
       : "";
     if (!sheetName) throw new HttpError(400, "Choose a sheet tab.");
+    if (!allowedSheetNames.includes(sheetName)) {
+      throw new HttpError(
+        403,
+        "That tab is not included in your dashboard assignment.",
+      );
+    }
+    if (
+      ["append", "update", "delete"].includes(action) &&
+      !isWritableSheetName(sheetName)
+    ) {
+      throw new HttpError(
+        403,
+        "Editing and deletion are only allowed on the MANNING tab.",
+      );
+    }
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
 

@@ -24,6 +24,13 @@ function addCell(row, value) {
   row.appendChild(cell);
 }
 
+function readSheetNames(value) {
+  return String(value || "")
+    .split(/\r?\n/)
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
 async function invokeAdmin(action, payload = {}) {
   const { data, error } = await window.madamSupabase.functions.invoke("admin-users", {
     body: { action, ...payload }
@@ -58,7 +65,7 @@ async function loadUsers() {
     const result = await invokeAdmin("list");
     const serviceAccountInfo = document.querySelector("#serviceAccountInfo");
     serviceAccountInfo.textContent = result.googleServiceAccountEmail
-      ? `Before assigning a spreadsheet, share it with ${result.googleServiceAccountEmail} as an Editor. Each account can have multiple dashboards.`
+      ? `Before assigning a spreadsheet, share it with ${result.googleServiceAccountEmail} as an Editor. Enter only the tabs users should see; only MANNING allows changes.`
       : "Set GOOGLE_SERVICE_ACCOUNT_EMAIL in Supabase secrets and share the spreadsheet with that account as an Editor.";
     const users = result.users || [];
     renderAssignmentTargets(users);
@@ -67,7 +74,7 @@ async function loadUsers() {
       addCell(row, user.username);
       addCell(row, user.role === "master_admin" ? "Master admin" : "User");
       addCell(row, (user.dashboards || []).map((dashboard) =>
-        `${dashboard.category} / ${dashboard.sheet_name}`
+        `${dashboard.category} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`
       ).join(", "));
       addCell(row, user.must_change_password ? "Password change required" : "Active");
       usersTableBody.appendChild(row);
@@ -126,7 +133,7 @@ createUserForm.addEventListener("submit", async (event) => {
       temporaryPassword: form.get("temporaryPassword"),
       category: form.get("category"),
       spreadsheetUrl: form.get("spreadsheetUrl"),
-      sheetName: form.get("sheetName")
+      sheetNames: readSheetNames(form.get("sheetNames"))
     });
     setFormMessage(createUserMessage, `${result.user.username} was created. Share the temporary password securely; it must be changed at first sign-in.`, "success");
     createdUsername.textContent = result.user.username;
@@ -153,7 +160,7 @@ assignDashboardForm.addEventListener("submit", async (event) => {
       userId: form.get("userId"),
       category: form.get("category"),
       spreadsheetUrl: form.get("spreadsheetUrl"),
-      sheetName: form.get("sheetName")
+      sheetNames: readSheetNames(form.get("sheetNames"))
     });
     const assignment = result.assignment;
     setFormMessage(

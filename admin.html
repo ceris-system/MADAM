@@ -38,9 +38,10 @@
             <input id="dashboardCategoryInput" name="category" type="text" maxlength="80" placeholder="e.g. Manning" required />
             <label for="spreadsheetUrlInput">Google spreadsheet URL or ID</label>
             <input id="spreadsheetUrlInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
-            <label for="sheetNameInput">Default sheet tab</label>
-            <input id="sheetNameInput" name="sheetName" type="text" maxlength="100" placeholder="e.g. Manning" required />
-            <p id="serviceAccountInfo" class="field-help">Share each spreadsheet with the configured Google service-account email as an Editor before assigning it. Users can switch between assigned dashboards and their tabs.</p>
+            <label for="sheetNamesInput">Allowed sheet tabs</label>
+            <textarea id="sheetNamesInput" name="sheetNames" rows="3" maxlength="5100" placeholder="MANNING&#10;MIKA" required></textarea>
+            <p class="field-help">Enter only the tabs users should see, one exact tab name per line. The first name is selected by default.</p>
+            <p id="serviceAccountInfo" class="field-help">Share each spreadsheet with the configured Google service-account email as an Editor before assigning it. Only the tabs entered above will be available; only MANNING supports changes.</p>
             <p id="createUserMessage" class="form-message" role="status" aria-live="polite"></p>
             <div id="credentialResult" class="credential-result hidden" aria-live="polite">
               <div><span>Username</span><code id="createdUsername"></code></div>
@@ -70,9 +71,9 @@
             <input id="assignmentCategoryInput" name="category" type="text" maxlength="80" placeholder="e.g. Manning" required />
             <label for="assignmentSpreadsheetInput">Google spreadsheet URL or ID</label>
             <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
-            <label for="assignmentSheetNameInput">Default sheet tab</label>
-            <input id="assignmentSheetNameInput" name="sheetName" type="text" maxlength="100" placeholder="e.g. Manning" required />
-            <p class="field-help">Use a different dashboard name for each spreadsheet. Reusing an existing name replaces that account’s assignment. Every tab in the spreadsheet will be available in the dashboard.</p>
+            <label for="assignmentSheetNamesInput">Allowed sheet tabs</label>
+            <textarea id="assignmentSheetNamesInput" name="sheetNames" rows="3" maxlength="5100" placeholder="MANNING&#10;MIKA" required></textarea>
+            <p class="field-help">Enter only the tabs users should see, one exact tab name per line. The first name is selected by default. Only MANNING supports adding, editing, and deleting rows.</p>
             <p id="assignDashboardMessage" class="form-message" role="status" aria-live="polite"></p>
             <button id="assignDashboardButton" class="primary-button" type="submit">Assign spreadsheet</button>
           </form>

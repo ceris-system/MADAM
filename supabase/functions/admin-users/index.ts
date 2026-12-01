@@ -43,9 +43,36 @@ function spreadsheetIdFromInput(value: unknown): string {
   return id;
 }
 
+function requiredSheetNames(value: unknown, legacyValue: unknown): string[] {
+  const entries = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+    ? value.split(/\r?\n/)
+    : typeof legacyValue === "string"
+    ? [legacyValue]
+    : [];
+  const names = entries.map((entry) => {
+    if (typeof entry !== "string") {
+      throw new HttpError(400, "Sheet tab names must be text.");
+    }
+    return entry.trim();
+  }).filter(Boolean);
+  const uniqueNames = [...new Set(names)];
+  if (!uniqueNames.length) {
+    throw new HttpError(400, "Enter at least one allowed sheet tab name.");
+  }
+  if (uniqueNames.length > 50 || uniqueNames.some((name) => name.length > 100)) {
+    throw new HttpError(
+      400,
+      "Enter up to 50 sheet tab names, with each name at most 100 characters.",
+    );
+  }
+  return uniqueNames;
+}
+
 async function verifySpreadsheetAccess(
   spreadsheetId: string,
-  sheetName: string,
+  sheetNames: string[],
 ): Promise<void> {
   let spreadsheet: Record<string, unknown>;
   try {
@@ -60,15 +87,18 @@ async function verifySpreadsheetAccess(
     );
   }
   const sheets = Array.isArray(spreadsheet.sheets) ? spreadsheet.sheets : [];
-  const hasSheet = sheets.some((sheet) => {
+  const availableNames = new Set(sheets.flatMap((sheet) => {
     const properties =
       (sheet as { properties?: { title?: string } }).properties;
-    return properties?.title === sheetName;
-  });
-  if (!hasSheet) {
+    return typeof properties?.title === "string" ? [properties.title] : [];
+  }));
+  const missingNames = sheetNames.filter((sheetName) =>
+    !availableNames.has(sheetName)
+  );
+  if (missingNames.length) {
     throw new HttpError(
       400,
-      `The spreadsheet does not contain a tab named "${sheetName}".`,
+      `The spreadsheet does not contain these tab name(s): ${missingNames.join(", ")}.`,
     );
   }
 }
@@ -97,7 +127,7 @@ async function listUsers() {
       .order("username"),
     adminClient
       .from("user_dashboards")
-      .select("user_id, category, spreadsheet_id, sheet_name"),
+      .select("user_id, category, spreadsheet_id, sheet_name, allowed_sheets"),
   ]);
   if (profileError || dashboardError) {
     throw new HttpError(500, "Could not load user accounts.");
@@ -127,12 +157,13 @@ async function createUser(body: Record<string, unknown>) {
   }
   const temporaryPassword = body.temporaryPassword;
   const category = requiredText(body.category, "Dashboard category", 80);
-  const sheetName = requiredText(body.sheetName, "Sheet tab name", 100);
+  const allowedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
+  const sheetName = allowedSheets[0];
   const spreadsheetId = spreadsheetIdFromInput(
     body.spreadsheetUrl ?? body.spreadsheetId,
   );
 
-  await verifySpreadsheetAccess(spreadsheetId, sheetName);
+  await verifySpreadsheetAccess(spreadsheetId, allowedSheets);
 
   const { data: created, error: createError } = await adminClient.auth.admin
     .createUser({
@@ -189,6 +220,7 @@ async function createUser(body: Record<string, unknown>) {
       category,
       spreadsheet_id: spreadsheetId,
       sheet_name: sheetName,
+      allowed_sheets: allowedSheets,
     });
   if (assignmentError) {
     const { error: cleanupError } = await adminClient.auth.admin.deleteUser(
@@ -210,6 +242,7 @@ async function createUser(body: Record<string, unknown>) {
       category,
       spreadsheet_id: spreadsheetId,
       sheet_name: sheetName,
+      allowed_sheets: allowedSheets,
     },
   };
 }
@@ -232,11 +265,12 @@ async function assignDashboard(body: Record<string, unknown>) {
   if (!profile) throw new HttpError(404, "The selected account does not exist.");
 
   const category = requiredText(body.category, "Dashboard name", 80);
-  const sheetName = requiredText(body.sheetName, "Sheet tab name", 100);
+  const allowedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
+  const sheetName = allowedSheets[0];
   const spreadsheetId = spreadsheetIdFromInput(
     body.spreadsheetUrl ?? body.spreadsheetId,
   );
-  await verifySpreadsheetAccess(spreadsheetId, sheetName);
+  await verifySpreadsheetAccess(spreadsheetId, allowedSheets);
 
   const { data: dashboard, error: assignmentError } = await adminClient
     .from("user_dashboards")
@@ -246,10 +280,11 @@ async function assignDashboard(body: Record<string, unknown>) {
         category,
         spreadsheet_id: spreadsheetId,
         sheet_name: sheetName,
+        allowed_sheets: allowedSheets,
       },
       { onConflict: "user_id,category" },
     )
-    .select("category, spreadsheet_id, sheet_name")
+    .select("category, spreadsheet_id, sheet_name, allowed_sheets")
     .single();
   if (assignmentError || !dashboard) {
     throw new HttpError(500, "Could not assign this spreadsheet to the account.");
