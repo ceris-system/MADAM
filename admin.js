@@ -87,26 +87,24 @@ async function loadUsers(successMessage = "") {
         const label = document.createElement("span");
         label.textContent = `${dashboard.category} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`;
         assignment.appendChild(label);
-        if (user.role !== "master_admin") {
-          const removeButton = document.createElement("button");
-          removeButton.type = "button";
-          removeButton.className = "secondary-button danger-button compact";
-          removeButton.textContent = "Remove";
-          removeButton.setAttribute(
-            "aria-label",
-            `Remove ${dashboard.category} from ${user.username}`,
-          );
-          removeButton.addEventListener("click", () =>
-            removeDashboardAssignment(
-              user.id,
-              user.username,
-              dashboard.category,
-              dashboards.length === 1,
-              removeButton,
-            )
-          );
-          assignment.appendChild(removeButton);
-        }
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "secondary-button danger-button compact";
+        removeButton.textContent = "Remove";
+        removeButton.setAttribute(
+          "aria-label",
+          `Remove ${dashboard.category} from ${user.username}`,
+        );
+        removeButton.addEventListener("click", () =>
+          removeDashboardAssignment(
+            user.id,
+            user.username,
+            dashboard.category,
+            dashboards.length === 1,
+            removeButton,
+          )
+        );
+        assignment.appendChild(removeButton);
         dashboardsCell.appendChild(assignment);
       }
       row.appendChild(dashboardsCell);

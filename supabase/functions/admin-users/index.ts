@@ -355,10 +355,6 @@ async function unassignDashboard(body: Record<string, unknown>) {
     .maybeSingle();
   if (profileError) throw new HttpError(500, "Could not load the selected account.");
   if (!profile) throw new HttpError(404, "The selected account does not exist.");
-  if (profile.role === "master_admin") {
-    throw new HttpError(403, "Master-admin dashboard assignments cannot be removed here.");
-  }
-
   const { data: dashboard, error: deleteError } = await adminClient
     .from("user_dashboards")
     .delete()
