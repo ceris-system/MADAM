@@ -9,7 +9,13 @@ import {
 import { googleApi, spreadsheetMetadataPath } from "../_shared/google.ts";
 
 type SheetMetadata = {
-  sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
+  sheets?: Array<{
+    properties?: {
+      sheetId?: number;
+      title?: string;
+      gridProperties?: { rowCount?: number };
+    };
+  }>;
 };
 
 type EditableChange = { field: string; value: string };
@@ -136,6 +142,24 @@ function userEnteredValue(change: EditableChange) {
   return { stringValue: change.value };
 }
 
+function googleCellData(change: EditableChange): Record<string, unknown> {
+  const cell: Record<string, unknown> = {
+    userEnteredValue: userEnteredValue(change),
+  };
+  if (change.field === "lastday" && change.value) {
+    cell.userEnteredFormat = {
+      numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+    };
+  }
+  return cell;
+}
+
+function googleCellFields(change: EditableChange): string {
+  return change.field === "lastday" && change.value
+    ? "userEnteredValue,userEnteredFormat.numberFormat"
+    : "userEnteredValue";
+}
+
 function isWritableSheetName(sheetName: string): boolean {
   const normalized = sheetName.toLowerCase().replace(/[^a-z0-9]/g, "");
   return normalized === "manning" || normalized === "manningsheet";
@@ -166,7 +190,7 @@ async function getEmployeeTable(
   spreadsheetId: string,
   sheetName: string,
 ): Promise<EmployeeTable> {
-  const range = sheetRange(sheetName, "A1:Z10000");
+  const range = sheetRange(sheetName, "A1:Z");
   const result = await googleApi(
     `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
   );
@@ -447,33 +471,41 @@ Deno.serve(async (request: Request) => {
         if (matchingEmployeeRows(table, empCode).length) {
           throw new HttpError(409, "That EMPCODE is already in use.");
         }
-        const rowValues: Array<Record<string, unknown>> = table.headers.map(() => ({
-          userEnteredValue: { stringValue: "" },
-        }));
+        const rowCount = sheet.gridProperties?.rowCount;
+        if (typeof rowCount !== "number") {
+          throw new HttpError(500, "Could not determine the MANNING tab row count.");
+        }
+        const rowIndex = table.values.length;
+        const requests: Record<string, unknown>[] = [];
+        if (rowIndex >= rowCount) {
+          requests.push({
+            appendDimension: {
+              sheetId: sheet.sheetId,
+              dimension: "ROWS",
+              length: rowIndex - rowCount + 1,
+            },
+          });
+        }
         for (const change of columnChanges) {
-          const value: Record<string, unknown> = {
-            userEnteredValue: userEnteredValue(change),
-          };
-          if (change.field === "lastday" && change.value) {
-            value.userEnteredFormat = {
-              numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
-            };
-          }
-          rowValues[change.columnIndex] = value;
+          requests.push({
+            updateCells: {
+              range: {
+                sheetId: sheet.sheetId,
+                startRowIndex: rowIndex,
+                endRowIndex: rowIndex + 1,
+                startColumnIndex: change.columnIndex,
+                endColumnIndex: change.columnIndex + 1,
+              },
+              rows: [{ values: [googleCellData(change)] }],
+              fields: googleCellFields(change),
+            },
+          });
         }
         const result = await googleApi(
           `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
           {
             method: "POST",
-            body: JSON.stringify({
-              requests: [{
-                appendCells: {
-                  sheetId: sheet.sheetId,
-                  rows: [{ values: rowValues }],
-                  fields: "userEnteredValue,userEnteredFormat.numberFormat",
-                },
-              }],
-            }),
+            body: JSON.stringify({ requests }),
           },
         );
         return jsonResponse(result);
@@ -490,17 +522,6 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(409, "That EMPCODE is already in use.");
       }
       const requests = columnChanges.map((change) => {
-        const cell: Record<string, unknown> = {
-          userEnteredValue: userEnteredValue(change),
-        };
-        const fields = change.field === "lastday" && change.value
-          ? "userEnteredValue,userEnteredFormat.numberFormat"
-          : "userEnteredValue";
-        if (change.field === "lastday" && change.value) {
-          cell.userEnteredFormat = {
-            numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
-          };
-        }
         return {
           updateCells: {
             range: {
@@ -510,8 +531,8 @@ Deno.serve(async (request: Request) => {
               startColumnIndex: change.columnIndex,
               endColumnIndex: change.columnIndex + 1,
             },
-            rows: [{ values: [cell] }],
-            fields,
+            rows: [{ values: [googleCellData(change)] }],
+            fields: googleCellFields(change),
           },
         };
       });

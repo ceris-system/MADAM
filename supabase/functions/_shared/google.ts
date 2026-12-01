@@ -138,7 +138,7 @@ export async function googleApi(path: string, init: RequestInit = {}) {
 
 export function spreadsheetMetadataPath(spreadsheetId: string): string {
   const query = new URLSearchParams({
-    fields: "properties(title),sheets.properties(sheetId,title)",
+    fields: "properties(title),sheets.properties(sheetId,title,gridProperties(rowCount))",
   });
   return `spreadsheets/${encodeURIComponent(spreadsheetId)}?${query}`;
 }

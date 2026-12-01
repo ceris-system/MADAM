@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v6",
+  "./app.js?v=pwa-v9",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -77,6 +77,7 @@ const els = {
   rowDialog: document.querySelector("#rowDialog"),
   rowForm: document.querySelector("#rowForm"),
   rowDialogTitle: document.querySelector("#rowDialogTitle"),
+  rowHelp: document.querySelector("#rowHelp"),
   rowFields: document.querySelector("#rowFields"),
   rowMessage: document.querySelector("#rowMessage"),
   saveRowButton: document.querySelector("#saveRowButton"),
@@ -265,7 +266,13 @@ async function api(action, payload = {}) {
       ...payload
     }
   });
-  if (error) throw new Error(error.message || "The spreadsheet request failed.");
+  if (error) {
+    if (error.context instanceof Response) {
+      const responseBody = await error.context.clone().json().catch(() => null);
+      if (typeof responseBody?.error === "string") throw new Error(responseBody.error);
+    }
+    throw new Error(error.message || "The spreadsheet request failed.");
+  }
   if (data?.error) throw new Error(data.error);
   return data;
 }
@@ -670,6 +677,9 @@ async function openRowDialog(rowIndex = null) {
   state.openingRow = true;
   updateCrudControls();
   els.rowDialogTitle.textContent = isEditing ? `Edit ${empCode}` : "Add employee";
+  els.rowHelp.textContent = isEditing
+    ? "EMPCODE identifies this employee. Editable fields: EMPCODE, STATUS, POSTING, LAST DAY, COOR REMARKS, AREA ASSIGNMENT/SECTION, and POSITION."
+    : "New employee entries include only EMPCODE, STATUS, POSTING, AREA ASSIGNMENT/SECTION, and POSITION.";
   els.saveRowButton.textContent = isEditing ? "Save changes" : "Add employee";
   els.saveRowButton.disabled = true;
   els.rowMessage.textContent = "Loading dropdown values...";
@@ -683,7 +693,7 @@ async function openRowDialog(rowIndex = null) {
     const rawRow = Number.isInteger(physicalRowNumber)
       ? state.rawRows[physicalRowNumber - 1] || []
       : [];
-    renderEmployeeFields(row, rawRow, options);
+    renderEmployeeFields(row, rawRow, options, isEditing);
     els.rowMessage.textContent = "";
     els.saveRowButton.disabled = false;
     els.rowFields.querySelector("[data-field]")?.focus();
@@ -696,11 +706,19 @@ async function openRowDialog(rowIndex = null) {
   }
 }
 
-function renderEmployeeFields(row, rawRow, options) {
+function renderEmployeeFields(row, rawRow, options, isEditing) {
   const statusOptions = ["ACTIVE", "INACTIVE", "AWOL"];
   const postingOptions = ["POSTING", "NON-POSTING"];
+  const addFields = new Set([
+    "empcode",
+    "status",
+    "posting",
+    "areaassignmentsection",
+    "position",
+  ]);
   state.headers.forEach((header, index) => {
     const field = normalizeHeader(header);
+    if (!isEditing && !addFields.has(field)) return;
     const currentValue = String(row[index] ?? "");
     const label = document.createElement("label");
     label.textContent = header || `Column ${index + 1}`;
