@@ -70,6 +70,7 @@ body {
   gap: 12px;
   padding: 0 14px;
   font: 600 14px "Roboto Mono", monospace;
+  cursor: pointer;
 }
 
 .nav-item svg { width: 18px; fill: currentColor; }

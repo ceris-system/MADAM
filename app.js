@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v17",
+  "./app.js?v=pwa-v18",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -155,6 +155,9 @@ for (const dialog of [els.rowDialog, els.installDialog]) {
 }
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
+document.querySelectorAll(".coming-soon-nav-item").forEach((item) => {
+  item.addEventListener("click", () => toast("COMING SOON"));
+});
 els.refreshButton.addEventListener("click", refreshSpreadsheet);
 els.searchInput.addEventListener("input", renderTable);
 els.tableAddButton.addEventListener("click", () => openRowDialog());
