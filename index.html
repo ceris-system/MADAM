@@ -138,10 +138,11 @@
         <div class="dialog-header">
           <div>
             <p class="eyebrow">Spreadsheet row</p>
-            <h2 id="rowDialogTitle">Add row</h2>
+            <h2 id="rowDialogTitle">Add employee</h2>
           </div>
           <button id="closeRowDialogButton" class="close-button" aria-label="Close" type="button">×</button>
         </div>
+        <p class="field-help">EMPCODE identifies the employee. Only EMPCODE, STATUS, POSTING, LAST DAY, COOR REMARKS, AREA ASSIGNMENT/SECTION, and POSITION can be changed.</p>
         <div id="rowFields"></div>
         <p id="rowMessage" class="form-message" role="status" aria-live="polite"></p>
         <div class="dialog-actions">
@@ -194,6 +195,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v5"></script>
+    <script src="app.js?v=pwa-v6"></script>
   </body>
 </html>

@@ -12,48 +12,128 @@ type SheetMetadata = {
   sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
 };
 
+type EditableChange = { field: string; value: string };
+type DropdownOptions = { areaAssignments: string[]; positions: string[] };
+type EmployeeTable = {
+  values: unknown[][];
+  headerRowIndex: number;
+  headers: string[];
+  empCodeColumnIndex: number;
+};
+
+const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
+const editableFields = new Set([
+  "empcode",
+  "status",
+  "posting",
+  "lastday",
+  "coorremarks",
+  "areaassignmentsection",
+  "position",
+]);
+
 function sheetRange(sheetName: string, suffix: string): string {
   return `${
     encodeURIComponent(`'${sheetName.replace(/'/g, "''")}'!${suffix}`)
   }`;
 }
 
-function columnName(columnNumber: number): string {
-  let number = columnNumber;
-  let result = "";
-  while (number > 0) {
-    const remainder = (number - 1) % 26;
-    result = String.fromCharCode(65 + remainder) + result;
-    number = Math.floor((number - 1) / 26);
-  }
-  return result;
+function normalizeHeader(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-function requireRowNumber(value: unknown): number {
-  const rowNumber = Number(value);
-  if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > 10000) {
-    throw new HttpError(400, "Choose a valid data row (rows 2–10000).");
+function requireEmployeeCode(value: unknown): string {
+  if (typeof value !== "string") {
+    throw new HttpError(400, "Enter an employee code.");
   }
-  return rowNumber;
+  const empCode = value.trim();
+  if (!empCode || empCode.length > 100) {
+    throw new HttpError(400, "Employee code is required and must be at most 100 characters.");
+  }
+  return empCode;
 }
 
-function requireValues(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 26) {
-    throw new HttpError(400, "Row data must contain between 1 and 26 columns.");
+function parseChanges(value: unknown): EditableChange[] {
+  if (!Array.isArray(value) || value.length > editableFields.size) {
+    throw new HttpError(400, "Choose valid editable fields.");
   }
-  return value.map((cell) => {
-    if (cell === null || cell === undefined) return "";
-    if (
-      typeof cell !== "string" && typeof cell !== "number" &&
-      typeof cell !== "boolean"
-    ) {
-      throw new HttpError(
-        400,
-        "Cell values must be text, numbers, or booleans.",
-      );
+  const seenFields = new Set<string>();
+  return value.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new HttpError(400, "Each change must contain a field and text value.");
     }
-    return String(cell);
+    const change = entry as { field?: unknown; value?: unknown };
+    const field = normalizeHeader(change.field);
+    if (!editableFields.has(field) || seenFields.has(field)) {
+      throw new HttpError(400, "Choose each editable field only once.");
+    }
+    if (typeof change.value !== "string" || change.value.length > 5000) {
+      throw new HttpError(400, "Field values must be text up to 5000 characters.");
+    }
+    seenFields.add(field);
+    return { field, value: change.value };
   });
+}
+
+function googleDateSerial(value: string): number {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) throw new HttpError(400, "Enter a valid last-day date.");
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const timestamp = Date.UTC(year, month - 1, day);
+  const date = new Date(timestamp);
+  if (
+    date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new HttpError(400, "Enter a valid last-day date.");
+  }
+  return (timestamp - Date.UTC(1899, 11, 30)) / 86_400_000;
+}
+
+function validateChanges(
+  changes: EditableChange[],
+  options: DropdownOptions,
+): EditableChange[] {
+  return changes.map(({ field, value }) => {
+    if (field === "empcode") {
+      return { field, value: requireEmployeeCode(value) };
+    }
+    if (field === "status") {
+      const normalized = value.trim().toUpperCase();
+      if (normalized && !["ACTIVE", "INACTIVE", "AWOL"].includes(normalized)) {
+        throw new HttpError(400, "Choose Active, Inactive, or AWOL for status.");
+      }
+      return { field, value: normalized };
+    }
+    if (field === "posting") {
+      const normalized = value.trim().toUpperCase();
+      if (normalized && !["POSTING", "NON-POSTING"].includes(normalized)) {
+        throw new HttpError(400, "Choose Posting or Non-Posting.");
+      }
+      return { field, value: normalized };
+    }
+    if (field === "lastday" && value) googleDateSerial(value);
+    if (
+      field === "areaassignmentsection" && value &&
+      !options.areaAssignments.includes(value)
+    ) {
+      throw new HttpError(400, "Choose an area assignment from the available list.");
+    }
+    if (field === "position" && value && !options.positions.includes(value)) {
+      throw new HttpError(400, "Choose a position from the available list.");
+    }
+    return { field, value };
+  });
+}
+
+function userEnteredValue(change: EditableChange) {
+  if (change.field === "lastday" && change.value) {
+    return { numberValue: googleDateSerial(change.value) };
+  }
+  return { stringValue: change.value };
 }
 
 function isWritableSheetName(sheetName: string): boolean {
@@ -80,6 +160,128 @@ function findSheet(metadata: SheetMetadata, sheetName: string) {
     );
   }
   return sheet.properties;
+}
+
+async function getEmployeeTable(
+  spreadsheetId: string,
+  sheetName: string,
+): Promise<EmployeeTable> {
+  const range = sheetRange(sheetName, "A1:Z10000");
+  const result = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+  );
+  const values: unknown[][] = Array.isArray(result.values)
+    ? result.values
+    : [];
+  const candidates: Array<{ rowIndex: number; columnIndex: number }> = [];
+  for (let rowIndex = 0; rowIndex < Math.min(values.length, 50); rowIndex++) {
+    const row = values[rowIndex] || [];
+    const empCodeColumns = row
+      .map((cell, index) => normalizeHeader(cell) === "empcode" ? index : -1)
+      .filter((index) => index >= 0);
+    const distinctHeaders = new Set(row.map(normalizeHeader).filter(Boolean));
+    if (empCodeColumns.length === 1 && distinctHeaders.size >= 2) {
+      candidates.push({ rowIndex, columnIndex: empCodeColumns[0] });
+    }
+  }
+  if (candidates.length !== 1) {
+    throw new HttpError(
+      400,
+      "Could not uniquely locate the EMPCODE header in the first 50 rows.",
+    );
+  }
+  const { rowIndex: headerRowIndex, columnIndex: empCodeColumnIndex } =
+    candidates[0];
+  const headers = (values[headerRowIndex] || []).map((cell) =>
+    String(cell ?? "").trim()
+  );
+  while (headers.length && !headers[headers.length - 1]) headers.pop();
+  return { values, headerRowIndex, headers, empCodeColumnIndex };
+}
+
+function headerColumnIndex(table: EmployeeTable, field: string): number {
+  const matches = table.headers
+    .map((header, index) => normalizeHeader(header) === field ? index : -1)
+    .filter((index) => index >= 0);
+  if (matches.length !== 1) {
+    throw new HttpError(
+      400,
+      `The MANNING tab must contain exactly one ${field.toUpperCase()} column.`,
+    );
+  }
+  return matches[0];
+}
+
+function matchingEmployeeRows(
+  table: EmployeeTable,
+  empCode: string,
+): number[] {
+  const normalizedCode = empCode.trim().toUpperCase();
+  const matches: number[] = [];
+  for (
+    let rowIndex = table.headerRowIndex + 1;
+    rowIndex < table.values.length;
+    rowIndex++
+  ) {
+    const value = String(
+      (table.values[rowIndex] || [])[table.empCodeColumnIndex] ?? "",
+    ).trim();
+    if (value && value.toUpperCase() === normalizedCode) {
+      matches.push(rowIndex);
+    }
+  }
+  return matches;
+}
+
+function uniqueEmployeeRow(table: EmployeeTable, empCode: string): number {
+  const matches = matchingEmployeeRows(table, empCode);
+  if (!matches.length) {
+    throw new HttpError(404, "No row was found for that EMPCODE.");
+  }
+  if (matches.length !== 1) {
+    throw new HttpError(
+      409,
+      "That EMPCODE appears more than once. Correct the duplicate codes before editing this employee.",
+    );
+  }
+  return matches[0];
+}
+
+async function getDropdownOptions(): Promise<DropdownOptions> {
+  try {
+    const [areaResult, positionResult] = await Promise.all([
+      googleApi(
+        `spreadsheets/${
+          encodeURIComponent(lookupSpreadsheetId)
+        }/values/${sheetRange("SUMMARY", "A2:A")}`,
+      ),
+      googleApi(
+        `spreadsheets/${
+          encodeURIComponent(lookupSpreadsheetId)
+        }/values/${sheetRange("DATA", "A3:A")}`,
+      ),
+    ]);
+    const toUniqueOptions = (values: unknown): string[] => {
+      if (!Array.isArray(values)) return [];
+      return [...new Set(values.flatMap((row) => {
+        if (!Array.isArray(row) || row[0] === null || row[0] === undefined) return [];
+        const value = String(row[0]).trim();
+        return value ? [value] : [];
+      }))];
+    };
+    return {
+      areaAssignments: toUniqueOptions(areaResult.values),
+      positions: toUniqueOptions(positionResult.values),
+    };
+  } catch (error) {
+    const message = error instanceof Error
+      ? error.message
+      : "Could not read the reference spreadsheet.";
+    throw new HttpError(
+      502,
+      `Could not load dropdown values from the reference spreadsheet. Make sure the Google service account can access it. ${message}`,
+    );
+  }
 }
 
 Deno.serve(async (request: Request) => {
@@ -138,7 +340,8 @@ Deno.serve(async (request: Request) => {
     }
     const action = typeof body.action === "string" ? body.action : "";
     if (
-      !["metadata", "values", "append", "update", "delete"].includes(action)
+      !["metadata", "values", "options", "append", "update", "delete"]
+        .includes(action)
     ) {
       throw new HttpError(400, "Unsupported spreadsheet action.");
     }
@@ -148,6 +351,16 @@ Deno.serve(async (request: Request) => {
         assignment.allowed_sheets.length
         ? assignment.allowed_sheets
         : [assignment.sheet_name];
+
+    if (action === "options") {
+      if (!allowedSheetNames.some(isWritableSheetName)) {
+        throw new HttpError(
+          403,
+          "Dropdown options are only available for MANNING assignments.",
+        );
+      }
+      return jsonResponse(await getDropdownOptions());
+    }
 
     if (action === "metadata") {
       const metadata = await getDashboardSpreadsheet(spreadsheetId);
@@ -186,69 +399,133 @@ Deno.serve(async (request: Request) => {
 
     if (action === "values") {
       const range = sheetRange(sheetName, "A1:Z10000");
+      const rawQuery = new URLSearchParams({
+        valueRenderOption: "UNFORMATTED_VALUE",
+      });
+      const [result, rawResult] = await Promise.all([
+        googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+        ),
+        googleApi(
+          `spreadsheets/${
+            encodeURIComponent(spreadsheetId)
+          }/values/${range}?${rawQuery}`,
+        ),
+      ]);
+      return jsonResponse({
+        ...result,
+        rawValues: Array.isArray(rawResult.values) ? rawResult.values : [],
+      });
+    }
+
+    if (action === "append" || action === "update") {
+      let changes = parseChanges(body.changes);
+      if (action === "update" && changes.length === 0) {
+        throw new HttpError(400, "Change at least one editable field.");
+      }
+      if (action === "append" && !changes.some((change) => change.field === "empcode")) {
+        throw new HttpError(400, "EMPCODE is required when adding an employee.");
+      }
+      const needsOptions = changes.some((change) =>
+        (change.field === "areaassignmentsection" ||
+          change.field === "position") && change.value
+      );
+      const options = needsOptions
+        ? await getDropdownOptions()
+        : { areaAssignments: [], positions: [] };
+      changes = validateChanges(changes, options);
+      const table = await getEmployeeTable(spreadsheetId, sheetName);
+      const columnChanges = changes.map((change) => ({
+        ...change,
+        columnIndex: headerColumnIndex(table, change.field),
+      }));
+
+      if (action === "append") {
+        const empCode = requireEmployeeCode(
+          changes.find((change) => change.field === "empcode")?.value,
+        );
+        if (matchingEmployeeRows(table, empCode).length) {
+          throw new HttpError(409, "That EMPCODE is already in use.");
+        }
+        const rowValues: Array<Record<string, unknown>> = table.headers.map(() => ({
+          userEnteredValue: { stringValue: "" },
+        }));
+        for (const change of columnChanges) {
+          const value: Record<string, unknown> = {
+            userEnteredValue: userEnteredValue(change),
+          };
+          if (change.field === "lastday" && change.value) {
+            value.userEnteredFormat = {
+              numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+            };
+          }
+          rowValues[change.columnIndex] = value;
+        }
+        const result = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              requests: [{
+                appendCells: {
+                  sheetId: sheet.sheetId,
+                  rows: [{ values: rowValues }],
+                  fields: "userEnteredValue,userEnteredFormat.numberFormat",
+                },
+              }],
+            }),
+          },
+        );
+        return jsonResponse(result);
+      }
+
+      const empCode = requireEmployeeCode(body.empCode);
+      const rowIndex = uniqueEmployeeRow(table, empCode);
+      const newEmpCode = changes.find((change) => change.field === "empcode")
+        ?.value;
+      if (
+        newEmpCode &&
+        matchingEmployeeRows(table, newEmpCode).some((match) => match !== rowIndex)
+      ) {
+        throw new HttpError(409, "That EMPCODE is already in use.");
+      }
+      const requests = columnChanges.map((change) => {
+        const cell: Record<string, unknown> = {
+          userEnteredValue: userEnteredValue(change),
+        };
+        const fields = change.field === "lastday" && change.value
+          ? "userEnteredValue,userEnteredFormat.numberFormat"
+          : "userEnteredValue";
+        if (change.field === "lastday" && change.value) {
+          cell.userEnteredFormat = {
+            numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+          };
+        }
+        return {
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: change.columnIndex,
+              endColumnIndex: change.columnIndex + 1,
+            },
+            rows: [{ values: [cell] }],
+            fields,
+          },
+        };
+      });
       const result = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        { method: "POST", body: JSON.stringify({ requests }) },
       );
       return jsonResponse(result);
     }
 
-    if (action === "append" || action === "update") {
-      let values = requireValues(body.values);
-      const rowNumber = action === "update"
-        ? requireRowNumber(body.rowNumber)
-        : null;
-      if (action === "update") {
-        const rowRange = sheetRange(sheetName, `A${rowNumber}:Z${rowNumber}`);
-        const formulaQuery = new URLSearchParams({
-          valueRenderOption: "FORMULA",
-        });
-        const [formattedRow, formulaRow] = await Promise.all([
-          googleApi(
-            `spreadsheets/${
-              encodeURIComponent(spreadsheetId)
-            }/values/${rowRange}`,
-          ),
-          googleApi(
-            `spreadsheets/${
-              encodeURIComponent(spreadsheetId)
-            }/values/${rowRange}?${formulaQuery}`,
-          ),
-        ]);
-        const currentValues =
-          (formattedRow.values as string[][] | undefined)?.[0] || [];
-        const currentFormulas =
-          (formulaRow.values as string[][] | undefined)?.[0] || [];
-        values = values.map((value, index) => {
-          const formula = currentFormulas[index];
-          return typeof formula === "string" &&
-              formula.startsWith("=") &&
-              String(currentValues[index] ?? "") === value
-            ? formula
-            : value;
-        });
-      }
-      const range = action === "append"
-        ? sheetRange(sheetName, `A:${columnName(values.length)}`)
-        : sheetRange(
-          sheetName,
-          `A${rowNumber}:${columnName(values.length)}${rowNumber}`,
-        );
-      const path = action === "append"
-        ? `spreadsheets/${
-          encodeURIComponent(spreadsheetId)
-        }/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`
-        : `spreadsheets/${
-          encodeURIComponent(spreadsheetId)
-        }/values/${range}?valueInputOption=USER_ENTERED`;
-      const result = await googleApi(path, {
-        method: action === "append" ? "POST" : "PUT",
-        body: JSON.stringify({ majorDimension: "ROWS", values: [values] }),
-      });
-      return jsonResponse(result);
-    }
-
     if (action === "delete") {
-      const rowNumber = requireRowNumber(body.rowNumber);
+      const empCode = requireEmployeeCode(body.empCode);
+      const table = await getEmployeeTable(spreadsheetId, sheetName);
+      const rowIndex = uniqueEmployeeRow(table, empCode);
       const result = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
         {
@@ -259,8 +536,8 @@ Deno.serve(async (request: Request) => {
                 range: {
                   sheetId: sheet.sheetId,
                   dimension: "ROWS",
-                  startIndex: rowNumber - 1,
-                  endIndex: rowNumber,
+                  startIndex: rowIndex,
+                  endIndex: rowIndex + 1,
                 },
               },
             }],

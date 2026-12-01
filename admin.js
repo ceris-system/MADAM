@@ -11,6 +11,9 @@ const assignDashboardForm = document.querySelector("#assignDashboardForm");
 const assignDashboardButton = document.querySelector("#assignDashboardButton");
 const assignDashboardMessage = document.querySelector("#assignDashboardMessage");
 const assignmentUserSelect = document.querySelector("#assignmentUserSelect");
+const adminAccountForm = document.querySelector("#adminAccountForm");
+const adminAccountMessage = document.querySelector("#adminAccountMessage");
+const updateAdminAccountButton = document.querySelector("#updateAdminAccountButton");
 
 function setFormMessage(element, message, type = "error") {
   element.textContent = message;
@@ -128,6 +131,8 @@ async function initializeAdminPage() {
   if (window.MADAM_SUPABASE_ERROR || !window.madamSupabase) {
     setFormMessage(createUserMessage, window.MADAM_SUPABASE_ERROR || "Supabase is not configured.");
     createUserButton.disabled = true;
+    updateAdminAccountButton.disabled = true;
+    assignDashboardButton.disabled = true;
     document.querySelector("#adminSignOutButton").disabled = true;
     document.querySelector("#reloadUsersButton").disabled = true;
     return;
@@ -142,7 +147,7 @@ async function initializeAdminPage() {
 
   const { data: profile, error: profileError } = await window.madamSupabase
     .from("profiles")
-    .select("role, must_change_password")
+    .select("username, role, must_change_password")
     .eq("id", sessionData.session.user.id)
     .single();
   if (profileError) throw profileError;
@@ -154,8 +159,46 @@ async function initializeAdminPage() {
     window.location.replace("./index.html");
     return;
   }
+  document.querySelector("#currentAdminUsername").textContent = profile.username;
+  document.querySelector("#newAdminUsernameInput").value = profile.username;
   await loadUsers();
 }
+
+adminAccountForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setFormMessage(adminAccountMessage, "");
+  const form = new FormData(adminAccountForm);
+  const username = String(form.get("username") || "").trim();
+  const password = String(form.get("password") || "");
+  const confirmation = String(form.get("confirmPassword") || "");
+  if (password !== confirmation) {
+    setFormMessage(adminAccountMessage, "The new passwords do not match.");
+    return;
+  }
+
+  updateAdminAccountButton.disabled = true;
+  updateAdminAccountButton.textContent = "Updating...";
+  try {
+    await invokeAdmin("update-self", { username, password });
+    document.querySelector("#newAdminPasswordInput").value = "";
+    document.querySelector("#confirmAdminPasswordInput").value = "";
+    const { error: signOutError } = await window.madamSupabase.auth.signOut();
+    if (signOutError) {
+      setFormMessage(
+        adminAccountMessage,
+        `Credentials changed, but sign-out failed: ${signOutError.message}. Sign out manually before signing in again.`,
+        "error"
+      );
+      return;
+    }
+    window.location.replace("./login.html?accountUpdated=1");
+  } catch (error) {
+    setFormMessage(adminAccountMessage, error.message || "Could not update the admin login.");
+  } finally {
+    updateAdminAccountButton.disabled = false;
+    updateAdminAccountButton.textContent = "Update admin login";
+  }
+});
 
 createUserForm.addEventListener("submit", async (event) => {
   event.preventDefault();

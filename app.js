@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v5",
+  "./app.js?v=pwa-v6",
   "./styles.css?v=pwa-v2",
   "./login.html",
   "./login.js",
@@ -35,8 +35,10 @@ const state = {
   sheets: [],
   headers: [],
   rows: [],
+  rawRows: [],
   rowNumbers: [],
-  editingRowNumber: null,
+  editingEmpCode: null,
+  openingRow: false,
   savingRow: false,
   isRefreshing: false,
   appUpdatePending: false,
@@ -175,7 +177,7 @@ function getActiveSource() {
 function updateCrudControls() {
   const canEdit = isManningSheet();
   els.tableAddButton.classList.toggle("hidden", !canEdit);
-  els.tableAddButton.disabled = !canEdit || !state.headers.length;
+  els.tableAddButton.disabled = !canEdit || !state.headers.length || state.openingRow;
   els.readOnlyNotice.classList.toggle("hidden", canEdit);
 }
 
@@ -325,6 +327,7 @@ async function loadSheetData() {
   try {
     const data = await api("values", { sheetName: state.sheetName });
     const values = data.values || [];
+    state.rawRows = Array.isArray(data.rawValues) ? data.rawValues : values;
     state.headerRowNumber = detectHeaderRow(values);
     state.headers = state.headerRowNumber
       ? (values[state.headerRowNumber - 1] || []).map((header) => String(header ?? "").trim())
@@ -417,6 +420,7 @@ function clearTableData() {
   state.headerRowNumber = 0;
   state.headers = [];
   state.rows = [];
+  state.rawRows = [];
   state.rowNumbers = [];
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
@@ -635,39 +639,154 @@ function renderTable() {
   });
 }
 
-function openRowDialog(rowIndex = null) {
+async function openRowDialog(rowIndex = null) {
   if (!isManningSheet()) {
     toast("Editing is only available on the MANNING tab.");
     return;
   }
-  if (!state.headers.length) {
-    toast("Load a sheet with a header row before adding data.");
+  if (!state.headers.length || state.openingRow || state.savingRow) {
+    if (!state.headers.length) toast("Load a sheet with a header row before adding data.");
     return;
   }
   const isEditing = Number.isInteger(rowIndex);
   const row = isEditing ? state.rows[rowIndex] : [];
   if (isEditing && !row) return;
 
-  state.editingRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
-  els.rowDialogTitle.textContent = isEditing ? "Edit row" : "Add row";
-  els.saveRowButton.textContent = isEditing ? "Save changes" : "Add row";
-  els.rowMessage.textContent = "";
+  const empCodeColumns = state.headers
+    .map((header, index) => normalizeHeader(header) === "empcode" ? index : -1)
+    .filter((index) => index >= 0);
+  if (empCodeColumns.length !== 1) {
+    toast("The MANNING tab must contain exactly one EMPCODE column.");
+    return;
+  }
+  const empCodeIndex = empCodeColumns[0];
+  const empCode = isEditing ? String(row[empCodeIndex] ?? "").trim() : "";
+  if (isEditing && !empCode) {
+    toast("This row has no EMPCODE. Refresh the table and try again.");
+    return;
+  }
+
+  state.editingEmpCode = isEditing ? empCode : null;
+  state.openingRow = true;
+  updateCrudControls();
+  els.rowDialogTitle.textContent = isEditing ? `Edit ${empCode}` : "Add employee";
+  els.saveRowButton.textContent = isEditing ? "Save changes" : "Add employee";
+  els.saveRowButton.disabled = true;
+  els.rowMessage.textContent = "Loading dropdown values...";
   els.rowMessage.classList.remove("error");
   els.rowFields.replaceChildren();
+  els.rowDialog.showModal();
 
+  try {
+    const options = await api("options");
+    const physicalRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
+    const rawRow = Number.isInteger(physicalRowNumber)
+      ? state.rawRows[physicalRowNumber - 1] || []
+      : [];
+    renderEmployeeFields(row, rawRow, options);
+    els.rowMessage.textContent = "";
+    els.saveRowButton.disabled = false;
+    els.rowFields.querySelector("[data-field]")?.focus();
+  } catch (error) {
+    els.rowMessage.textContent = error.message || "Could not load dropdown values.";
+    els.rowMessage.classList.add("error");
+  } finally {
+    state.openingRow = false;
+    updateCrudControls();
+  }
+}
+
+function renderEmployeeFields(row, rawRow, options) {
+  const statusOptions = ["ACTIVE", "INACTIVE", "AWOL"];
+  const postingOptions = ["POSTING", "NON-POSTING"];
   state.headers.forEach((header, index) => {
+    const field = normalizeHeader(header);
+    const currentValue = String(row[index] ?? "");
     const label = document.createElement("label");
     label.textContent = header || `Column ${index + 1}`;
-    const input = document.createElement("input");
-    input.type = "text";
-    input.name = `column-${index}`;
-    input.autocomplete = "off";
-    input.value = String(row[index] ?? "");
-    label.appendChild(input);
+    let control;
+
+    if (field === "empcode") {
+      control = document.createElement("input");
+      control.type = "text";
+      control.maxLength = 100;
+      control.required = true;
+      control.value = currentValue;
+    } else if (field === "status") {
+      control = createSelectControl(statusOptions, currentValue, "Select status", true);
+    } else if (field === "posting") {
+      control = createSelectControl(postingOptions, currentValue, "Select posting", true);
+    } else if (field === "lastday") {
+      control = document.createElement("input");
+      control.type = "date";
+      control.value = dateInputValue(rawRow[index], currentValue);
+    } else if (field === "coorremarks") {
+      control = document.createElement("textarea");
+      control.rows = 3;
+      control.maxLength = 5000;
+      control.value = currentValue;
+    } else if (field === "areaassignmentsection") {
+      control = createSelectControl(
+        options.areaAssignments || [],
+        currentValue,
+        "Select area assignment"
+      );
+    } else if (field === "position") {
+      control = createSelectControl(
+        options.positions || [],
+        currentValue,
+        "Select position"
+      );
+    } else {
+      control = document.createElement("input");
+      control.type = "text";
+      control.value = currentValue;
+      control.readOnly = true;
+    }
+
+    control.autocomplete = "off";
+    control.name = `column-${index}`;
+    if (["empcode", "status", "posting", "lastday", "coorremarks", "areaassignmentsection", "position"].includes(field)) {
+      control.dataset.field = field;
+      control.dataset.originalValue = control.value;
+    }
+    label.appendChild(control);
     els.rowFields.appendChild(label);
   });
-  els.rowDialog.showModal();
-  els.rowFields.querySelector("input")?.focus();
+}
+
+function createSelectControl(values, currentValue, placeholder, normalizeChoice = false) {
+  const select = document.createElement("select");
+  const placeholderOption = document.createElement("option");
+  placeholderOption.value = "";
+  placeholderOption.textContent = placeholder;
+  select.appendChild(placeholderOption);
+  const normalizedCurrentValue = normalizeChoice ? currentValue.trim().toUpperCase() : currentValue;
+  const options = values.map((value) => normalizeChoice ? value.toUpperCase() : value);
+  if (normalizedCurrentValue && !options.includes(normalizedCurrentValue)) {
+    options.push(normalizedCurrentValue);
+  }
+  [...new Set(options)].forEach((value) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value;
+    select.appendChild(option);
+  });
+  select.value = normalizedCurrentValue;
+  return select;
+}
+
+function dateInputValue(rawValue, formattedValue) {
+  if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
+    const timestamp = Date.UTC(1899, 11, 30) + Math.floor(rawValue) * 86_400_000;
+    return new Date(timestamp).toISOString().slice(0, 10);
+  }
+  const value = String(rawValue ?? formattedValue ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const pad = (part) => String(part).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
 }
 
 async function saveRow(event) {
@@ -678,10 +797,23 @@ async function saveRow(event) {
   }
   if (state.savingRow) return;
 
-  const values = Array.from(els.rowFields.querySelectorAll("input"), (input) => input.value);
-  if (!values.some((value) => value.trim())) {
-    els.rowMessage.textContent = "Enter at least one value before saving.";
+  const controls = Array.from(els.rowFields.querySelectorAll("[data-field]"));
+  const isEditing = state.editingEmpCode !== null;
+  const empCodeControl = controls.find((control) => control.dataset.field === "empcode");
+  if (!empCodeControl?.value.trim()) {
+    els.rowMessage.textContent = "Enter an EMPCODE before saving.";
     els.rowMessage.classList.add("error");
+    return;
+  }
+  const changes = controls
+    .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
+    .map((control) => ({
+      field: control.dataset.field,
+      value: control.value,
+    }));
+  if (isEditing && !changes.length) {
+    els.rowDialog.close();
+    toast("No changes to save.");
     return;
   }
 
@@ -691,11 +823,10 @@ async function saveRow(event) {
   els.rowMessage.textContent = "";
   els.rowMessage.classList.remove("error");
   try {
-    const isEditing = Number.isInteger(state.editingRowNumber);
     await api(isEditing ? "update" : "append", {
       sheetName: state.sheetName,
-      rowNumber: state.editingRowNumber,
-      values
+      empCode: state.editingEmpCode,
+      changes
     });
     const refreshed = await loadSheetData();
     els.rowDialog.close();
@@ -708,7 +839,7 @@ async function saveRow(event) {
   } finally {
     state.savingRow = false;
     els.saveRowButton.disabled = false;
-    els.saveRowButton.textContent = Number.isInteger(state.editingRowNumber) ? "Save changes" : "Add row";
+    els.saveRowButton.textContent = state.editingEmpCode !== null ? "Save changes" : "Add employee";
     applyPendingAppUpdate();
   }
 }
@@ -718,14 +849,15 @@ async function deleteRow(rowIndex) {
     toast("Deleting is only available on the MANNING tab.");
     return;
   }
-  const rowNumber = state.rowNumbers[rowIndex];
-  if (!Number.isInteger(rowNumber)) {
-    toast("This row cannot be identified. Refresh the table and try again.");
+  const empCodeIndex = state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
+  const empCode = String(state.rows[rowIndex]?.[empCodeIndex] ?? "").trim();
+  if (empCodeIndex < 0 || !empCode) {
+    toast("This employee has no EMPCODE. Refresh the table and try again.");
     return;
   }
-  if (!window.confirm(`Permanently delete row ${rowNumber} from this spreadsheet?`)) return;
+  if (!window.confirm(`Permanently delete the employee with EMPCODE ${empCode}?`)) return;
   try {
-    await api("delete", { sheetName: state.sheetName, rowNumber });
+    await api("delete", { sheetName: state.sheetName, empCode });
     const refreshed = await loadSheetData();
     toast(refreshed ? "Row deleted" : "Row deleted, but the table could not be refreshed.");
   } catch (error) {

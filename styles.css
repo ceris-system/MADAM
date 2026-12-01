@@ -217,6 +217,21 @@ select, input {
   outline: none;
 }
 select:focus, input:focus { border-color: #91a6ea; box-shadow: 0 0 0 3px rgba(85,118,223,.08); }
+textarea {
+  width: 100%;
+  min-height: 84px;
+  margin-top: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  padding: 10px 12px;
+  font: 500 13px "Roboto Mono", monospace;
+  resize: vertical;
+  outline: none;
+}
+textarea:focus { border-color: #91a6ea; box-shadow: 0 0 0 3px rgba(85,118,223,.08); }
+input[readonly] { background: #f7f8fb; color: var(--muted); }
 
 .stats-grid {
   display: grid;

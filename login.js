@@ -16,6 +16,10 @@ function usernameAuthEmail(username) {
   return `${username.trim().toLowerCase()}@users.madam.invalid`;
 }
 
+if (new URLSearchParams(window.location.search).get("accountUpdated") === "1") {
+  showMessage(loginMessage, "Admin login updated. Sign in with your new username and password.", false);
+}
+
 async function showRequiredPasswordChange(user) {
   const { data: profile, error } = await window.madamSupabase
     .from("profiles")

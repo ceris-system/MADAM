@@ -79,6 +79,27 @@
           </form>
         </article>
 
+        <article class="admin-card">
+          <div class="admin-card-heading">
+            <div>
+              <p class="eyebrow">Master admin</p>
+              <h2>Change admin login</h2>
+            </div>
+          </div>
+          <p class="field-help">Signed in as <strong id="currentAdminUsername"></strong>.</p>
+          <form id="adminAccountForm" class="admin-form">
+            <label for="newAdminUsernameInput">New username</label>
+            <input id="newAdminUsernameInput" name="username" type="text" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" autocomplete="username" required />
+            <label for="newAdminPasswordInput">New password</label>
+            <input id="newAdminPasswordInput" name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required />
+            <label for="confirmAdminPasswordInput">Confirm new password</label>
+            <input id="confirmAdminPasswordInput" name="confirmPassword" type="password" minlength="12" maxlength="72" autocomplete="new-password" required />
+            <p class="field-help">You will be signed out after the change. Sign in again with the new username and password.</p>
+            <p id="adminAccountMessage" class="form-message" role="status" aria-live="polite"></p>
+            <button id="updateAdminAccountButton" class="primary-button" type="submit">Update admin login</button>
+          </form>
+        </article>
+
         <article class="admin-card users-card">
           <div class="admin-card-heading">
             <div>

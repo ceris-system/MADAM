@@ -332,6 +332,98 @@ async function deleteUserAccount(
   return { id: profile.id, username: profile.username };
 }
 
+async function updateMasterAdminAccount(
+  userId: string,
+  body: Record<string, unknown>,
+): Promise<{ username: string }> {
+  const username = requiredText(body.username, "Username", 30).toLowerCase();
+  if (!usernamePattern.test(username)) {
+    throw new HttpError(
+      400,
+      "Username must be 3–30 characters using letters, numbers, dots, underscores, or hyphens.",
+    );
+  }
+  if (
+    typeof body.password !== "string" ||
+    body.password.length < 12 || body.password.length > 72
+  ) {
+    throw new HttpError(400, "New passwords must be 12–72 characters.");
+  }
+
+  const { data: profile, error: profileError } = await adminClient
+    .from("profiles")
+    .select("id, username, role")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError || !profile) {
+    throw new HttpError(500, "Could not load the master-admin account.");
+  }
+  if (profile.role !== "master_admin") {
+    throw new HttpError(403, "Master-admin access is required.");
+  }
+
+  const { data: existingProfile, error: existingProfileError } = await adminClient
+    .from("profiles")
+    .select("id")
+    .eq("username", username)
+    .neq("id", userId)
+    .maybeSingle();
+  if (existingProfileError) {
+    throw new HttpError(500, "Could not verify that username.");
+  }
+  if (existingProfile) {
+    throw new HttpError(409, "That username is already in use.");
+  }
+
+  const usernameChanged = username !== profile.username;
+  if (usernameChanged) {
+    const { error: profileUpdateError } = await adminClient
+      .from("profiles")
+      .update({ username })
+      .eq("id", userId);
+    if (profileUpdateError) {
+      throw new HttpError(
+        profileUpdateError.code === "23505" ? 409 : 500,
+        profileUpdateError.code === "23505"
+          ? "That username is already in use."
+          : "Could not update the master-admin username.",
+      );
+    }
+  }
+
+  const { error: authUpdateError } = await adminClient.auth.admin
+    .updateUserById(userId, {
+      email: authEmail(username),
+      email_confirm: true,
+      password: body.password,
+      user_metadata: { username },
+    });
+  if (authUpdateError) {
+    if (usernameChanged) {
+      const { error: rollbackError } = await adminClient
+        .from("profiles")
+        .update({ username: profile.username })
+        .eq("id", userId);
+      if (rollbackError) {
+        console.error(
+          "Could not restore the master-admin username after an auth update failed:",
+          rollbackError,
+        );
+        throw new HttpError(
+          500,
+          "Credential update failed and the username could not be restored. Contact support.",
+        );
+      }
+    }
+    throw new HttpError(
+      400,
+      authUpdateError.message || "Could not update admin credentials.",
+    );
+  }
+
+  return { username };
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -359,6 +451,11 @@ Deno.serve(async (request: Request) => {
     if (body.action === "delete") {
       return jsonResponse({
         deleted: await deleteUserAccount(body.userId, user.id),
+      });
+    }
+    if (body.action === "update-self") {
+      return jsonResponse({
+        account: await updateMasterAdminAccount(user.id, body),
       });
     }
     throw new HttpError(400, "Unsupported user-management action.");
