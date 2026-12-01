@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v19",
+  "./app.js?v=pwa-v20",
   "./styles.css?v=pwa-v3",
   "./login.html",
   "./login.js",
@@ -547,7 +547,7 @@ async function handleInstallClick() {
     } else if (/Firefox/i.test(userAgent)) {
       els.installInstructions.textContent = "Open this dashboard in Chrome or Edge to install it as an app.";
     } else {
-      els.installInstructions.textContent = "Use the install icon in your browser's address bar, or choose Install app from its menu.";
+      els.installInstructions.textContent = "In Chrome or Edge, open the browser menu and choose Install Mama Sita's Apps. If Install is not listed, refresh the page after the latest site update is published.";
     }
     els.installDialog.showModal();
     return;
