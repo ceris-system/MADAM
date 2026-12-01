@@ -527,6 +527,9 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 .user-list th { position: static; color: var(--muted); }
 .user-list td { max-width: 240px; white-space: normal; overflow-wrap: anywhere; }
 .user-list tbody tr:hover { background: #fafcff; }
+.dashboard-assignment { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.dashboard-assignment:last-child { border-bottom: 0; }
+.dashboard-assignment > span { min-width: 0; }
 
 @media (max-width: 900px) {
   body { grid-template-columns: 74px minmax(0, 1fr); }

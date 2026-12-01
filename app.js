@@ -10,7 +10,7 @@ const APP_UPDATE_ASSETS = [
   "./login.html",
   "./login.js",
   "./admin.html",
-  "./admin.js",
+  "./admin.js?v=admin-v2",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",

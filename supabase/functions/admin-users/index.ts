@@ -9,6 +9,17 @@ import {
 import { googleApi, spreadsheetMetadataPath } from "../_shared/google.ts";
 
 const usernamePattern = /^[a-z0-9._-]{3,30}$/;
+const dashboardCategories = new Map([
+  ["manning", "MANNING"],
+  ["masterlist", "MASTERLIST"],
+  ["sil", "SIL"],
+  ["attendance", "ATTENDANCE"],
+  ["others", "OTHERS"],
+]);
+
+function normalizeDashboardCategory(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
 
 function requiredText(
   value: unknown,
@@ -52,6 +63,19 @@ function requiredUserId(value: unknown): string {
     throw new HttpError(400, "Choose a valid account.");
   }
   return userId;
+}
+
+function requiredDashboardCategory(value: unknown, label: string): string {
+  const category = requiredText(value, label, 80);
+  const normalized = normalizeDashboardCategory(category);
+  const canonical = dashboardCategories.get(normalized);
+  if (!canonical) {
+    throw new HttpError(
+      400,
+      `${label} must be MANNING, MASTERLIST, SIL, ATTENDANCE, or OTHERS.`,
+    );
+  }
+  return canonical;
 }
 
 function requiredSheetNames(value: unknown, legacyValue: unknown): string[] {
@@ -167,7 +191,7 @@ async function createUser(body: Record<string, unknown>) {
     throw new HttpError(400, "Temporary passwords must be 12–72 characters.");
   }
   const temporaryPassword = body.temporaryPassword;
-  const category = requiredText(body.category, "Dashboard category", 80);
+  const category = requiredDashboardCategory(body.category, "Dashboard category");
   const allowedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
   const sheetName = allowedSheets[0];
   const spreadsheetId = spreadsheetIdFromInput(
@@ -269,7 +293,25 @@ async function assignDashboard(body: Record<string, unknown>) {
   if (profileError) throw new HttpError(500, "Could not load the selected account.");
   if (!profile) throw new HttpError(404, "The selected account does not exist.");
 
-  const category = requiredText(body.category, "Dashboard name", 80);
+  const category = requiredDashboardCategory(body.category, "Dashboard name");
+  const { data: existingDashboards, error: existingDashboardsError } =
+    await adminClient
+      .from("user_dashboards")
+      .select("category")
+      .eq("user_id", userId);
+  if (existingDashboardsError) {
+    throw new HttpError(500, "Could not check the account's existing dashboards.");
+  }
+  const matchingCategories = (existingDashboards || []).filter((item) =>
+    normalizeDashboardCategory(item.category) ===
+      normalizeDashboardCategory(category)
+  );
+  if (matchingCategories.length) {
+    throw new HttpError(
+      409,
+      `${category} is already assigned to this account. Remove its current assignment before adding a different spreadsheet.`,
+    );
+  }
   const allowedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
   const sheetName = allowedSheets[0];
   const spreadsheetId = spreadsheetIdFromInput(
@@ -279,20 +321,56 @@ async function assignDashboard(body: Record<string, unknown>) {
 
   const { data: dashboard, error: assignmentError } = await adminClient
     .from("user_dashboards")
-    .upsert(
-      {
-        user_id: userId,
-        category,
-        spreadsheet_id: spreadsheetId,
-        sheet_name: sheetName,
-        allowed_sheets: allowedSheets,
-      },
-      { onConflict: "user_id,category" },
-    )
+    .insert({
+      user_id: userId,
+      category,
+      spreadsheet_id: spreadsheetId,
+      sheet_name: sheetName,
+      allowed_sheets: allowedSheets,
+    })
     .select("category, spreadsheet_id, sheet_name, allowed_sheets")
     .single();
   if (assignmentError || !dashboard) {
-    throw new HttpError(500, "Could not assign this spreadsheet to the account.");
+    throw new HttpError(
+      assignmentError?.code === "23505" ? 409 : 500,
+      assignmentError?.code === "23505"
+        ? `${category} is already assigned to this account. Remove its current assignment first.`
+        : "Could not assign this spreadsheet to the account.",
+    );
+  }
+
+  return {
+    user: { id: profile.id, username: profile.username },
+    dashboard,
+  };
+}
+
+async function unassignDashboard(body: Record<string, unknown>) {
+  const userId = requiredUserId(body.userId);
+  const category = requiredText(body.category, "Dashboard name", 80);
+  const { data: profile, error: profileError } = await adminClient
+    .from("profiles")
+    .select("id, username, role")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError) throw new HttpError(500, "Could not load the selected account.");
+  if (!profile) throw new HttpError(404, "The selected account does not exist.");
+  if (profile.role === "master_admin") {
+    throw new HttpError(403, "Master-admin dashboard assignments cannot be removed here.");
+  }
+
+  const { data: dashboard, error: deleteError } = await adminClient
+    .from("user_dashboards")
+    .delete()
+    .eq("user_id", userId)
+    .eq("category", category)
+    .select("category")
+    .maybeSingle();
+  if (deleteError) {
+    throw new HttpError(500, "Could not remove the dashboard assignment.");
+  }
+  if (!dashboard) {
+    throw new HttpError(404, "That dashboard assignment was not found.");
   }
 
   return {
@@ -447,6 +525,9 @@ Deno.serve(async (request: Request) => {
     }
     if (body.action === "assign") {
       return jsonResponse({ assignment: await assignDashboard(body) }, 200);
+    }
+    if (body.action === "unassign") {
+      return jsonResponse({ removed: await unassignDashboard(body) }, 200);
     }
     if (body.action === "delete") {
       return jsonResponse({

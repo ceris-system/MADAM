@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17233c" />
     <title>User management | Mama Sita's Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v5" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v6" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="admin-page">
@@ -36,7 +36,14 @@
             <input id="temporaryPasswordInput" name="temporaryPassword" type="password" minlength="12" maxlength="72" autocomplete="new-password" required />
             <p class="field-help">Use 12–72 characters. The user must change it when they first sign in. The temporary password will be shown once after creation so you can share it securely.</p>
             <label for="dashboardCategoryInput">Dashboard category</label>
-            <input id="dashboardCategoryInput" name="category" type="text" maxlength="80" placeholder="e.g. Manning" required />
+            <select id="dashboardCategoryInput" name="category" required>
+              <option value="" selected disabled>Select a dashboard</option>
+              <option value="MANNING">MANNING</option>
+              <option value="MASTERLIST">MASTERLIST</option>
+              <option value="SIL">SIL</option>
+              <option value="ATTENDANCE">ATTENDANCE</option>
+              <option value="OTHERS">OTHERS</option>
+            </select>
             <label for="spreadsheetUrlInput">Google spreadsheet URL or ID</label>
             <input id="spreadsheetUrlInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="sheetNamesInput">Allowed sheet tabs</label>
@@ -69,7 +76,15 @@
               <option value="">Select an account</option>
             </select>
             <label for="assignmentCategoryInput">Dashboard name</label>
-            <input id="assignmentCategoryInput" name="category" type="text" maxlength="80" placeholder="e.g. Manning" required />
+            <select id="assignmentCategoryInput" name="category" required>
+              <option value="" selected disabled>Select a dashboard</option>
+              <option value="MANNING">MANNING</option>
+              <option value="MASTERLIST">MASTERLIST</option>
+              <option value="SIL">SIL</option>
+              <option value="ATTENDANCE">ATTENDANCE</option>
+              <option value="OTHERS">OTHERS</option>
+            </select>
+            <p class="field-help">Each account can have one spreadsheet per dashboard. Remove the current assignment below before replacing its spreadsheet.</p>
             <label for="assignmentSpreadsheetInput">Google spreadsheet URL or ID</label>
             <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="assignmentSheetNamesInput">Allowed sheet tabs</label>
@@ -125,6 +140,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./admin.js"></script>
+    <script src="./admin.js?v=admin-v2"></script>
   </body>
 </html>

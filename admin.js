@@ -76,9 +76,40 @@ async function loadUsers(successMessage = "") {
       const row = document.createElement("tr");
       addCell(row, user.username);
       addCell(row, user.role === "master_admin" ? "Master admin" : "User");
-      addCell(row, (user.dashboards || []).map((dashboard) =>
-        `${dashboard.category} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`
-      ).join(", "));
+      const dashboardsCell = document.createElement("td");
+      const dashboards = user.dashboards || [];
+      if (!dashboards.length) {
+        dashboardsCell.textContent = "No dashboards assigned";
+      }
+      for (const dashboard of dashboards) {
+        const assignment = document.createElement("div");
+        assignment.className = "dashboard-assignment";
+        const label = document.createElement("span");
+        label.textContent = `${dashboard.category} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`;
+        assignment.appendChild(label);
+        if (user.role !== "master_admin") {
+          const removeButton = document.createElement("button");
+          removeButton.type = "button";
+          removeButton.className = "secondary-button danger-button compact";
+          removeButton.textContent = "Remove";
+          removeButton.setAttribute(
+            "aria-label",
+            `Remove ${dashboard.category} from ${user.username}`,
+          );
+          removeButton.addEventListener("click", () =>
+            removeDashboardAssignment(
+              user.id,
+              user.username,
+              dashboard.category,
+              dashboards.length === 1,
+              removeButton,
+            )
+          );
+          assignment.appendChild(removeButton);
+        }
+        dashboardsCell.appendChild(assignment);
+      }
+      row.appendChild(dashboardsCell);
       addCell(row, user.must_change_password ? "Password change required" : "Active");
       const actionsCell = document.createElement("td");
       if (user.role === "master_admin") {
@@ -124,6 +155,33 @@ async function deleteUserAccount(userId, username, button) {
     setFormMessage(usersMessage, error.message || "Could not delete this account.");
     button.disabled = false;
     button.textContent = "Delete";
+  }
+}
+
+async function removeDashboardAssignment(
+  userId,
+  username,
+  category,
+  isLastDashboard,
+  button,
+) {
+  const accessImpact = isLastDashboard
+    ? " This will leave the account with no dashboard access."
+    : "";
+  const confirmed = window.confirm(
+    `Remove the ${category} spreadsheet assignment from ${username}? This will not delete the Google spreadsheet.${accessImpact}`,
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  button.textContent = "Removing...";
+  try {
+    await invokeAdmin("unassign", { userId, category });
+    await loadUsers(`${category} was removed from ${username}.`);
+  } catch (error) {
+    setFormMessage(usersMessage, error.message || "Could not remove this dashboard.");
+    button.disabled = false;
+    button.textContent = "Remove";
   }
 }
 
