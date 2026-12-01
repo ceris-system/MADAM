@@ -694,8 +694,8 @@ async function openRowDialog(rowIndex = null) {
     els.rowEmployeeCode.textContent = `Employee code: ${empCode}`;
   }
   els.rowHelp.textContent = isEditing
-    ? "Only STATUS, LAST DAY, and COOR REMARKS can be edited."
-    : "New employee entries include only EMPCODE, STATUS, POSTING, AREA ASSIGNMENT/SECTION, and POSITION.";
+    ? ""
+    : "";
   els.saveRowButton.textContent = isEditing ? "Save changes" : "Add employee";
   els.saveRowButton.disabled = true;
   els.rowMessage.textContent = isEditing ? "" : "Loading dropdown values...";
