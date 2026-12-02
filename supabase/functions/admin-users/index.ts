@@ -315,7 +315,11 @@ async function assignDashboard(body: Record<string, unknown>) {
     normalizeDashboardCategory(item.category) ===
       normalizeDashboardCategory(category)
   );
-  const supportsMultipleSpreadsheets = ["manning", "others"].includes(
+  const supportsMultipleSpreadsheets = [
+    "manning",
+    "others",
+    "attendance",
+  ].includes(
     normalizeDashboardCategory(category),
   );
   if (!supportsMultipleSpreadsheets && matchingCategories.length > 1) {
