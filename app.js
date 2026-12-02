@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v71",
-  "./styles.css?v=pwa-v26",
+  "./app.js?v=pwa-v72",
+  "./styles.css?v=pwa-v27",
   "./login-background.svg",
   "./login.html",
-  "./login.js",
+  "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v7",
+  "./admin.js?v=admin-v8",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -79,7 +79,11 @@ const BUILT_IN_DASHBOARD_TITLES = {
   sil: "SIL",
   masterlist: "MASTERLIST",
   attendance: "ATTENDANCE",
-  others: "REPORTS"
+  others: "REPORTS",
+  "dashboard 1": "DASHBOARD 1",
+  "dashboard 2": "DASHBOARD 2",
+  "dashboard 3": "DASHBOARD 3",
+  "dashboard 4": "DASHBOARD 4"
 };
 
 const state = {

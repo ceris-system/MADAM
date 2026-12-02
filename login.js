@@ -82,8 +82,8 @@ passwordChangeForm.addEventListener("submit", async (event) => {
   showMessage(passwordMessage, "");
   const newPassword = document.querySelector("#newPasswordInput").value;
   const confirmation = document.querySelector("#confirmPasswordInput").value;
-  if (newPassword.length < 12) {
-    showMessage(passwordMessage, "Use a password with at least 12 characters.");
+  if (newPassword.length < 6) {
+    showMessage(passwordMessage, "Use a password with at least 6 characters.");
     return;
   }
   if (newPassword.length > 72) {

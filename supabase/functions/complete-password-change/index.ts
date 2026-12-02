@@ -21,10 +21,10 @@ Deno.serve(async (request: Request) => {
     const body = await readJson(request);
     const newPassword = body.newPassword;
     if (
-      typeof newPassword !== "string" || newPassword.length < 12 ||
+      typeof newPassword !== "string" || newPassword.length < 6 ||
       newPassword.length > 72
     ) {
-      throw new HttpError(400, "The new password must be 12–72 characters.");
+      throw new HttpError(400, "The new password must be 6–72 characters.");
     }
 
     const { data: challenge, error: challengeError } = await adminClient

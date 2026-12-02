@@ -843,8 +843,8 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   body { display: block; }
   .sidebar { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; min-height: calc(62px + env(safe-area-inset-bottom, 0px)); height: calc(62px + env(safe-area-inset-bottom, 0px)); padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); flex-direction: row; align-items: center; }
   .brand, .sidebar-footer { display: none; }
-  .nav { margin: 0; flex: 1; }
-  .nav-item { width: 56px; }
+  .nav { margin: 0; flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; }
+  .nav-item { width: 56px; flex: 0 0 56px; }
   .sidebar-add { margin: 0; width: 56px; }
   .main { padding: calc(20px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(78px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)); }
   .topbar { height: auto; align-items: flex-start; gap: 10px; }

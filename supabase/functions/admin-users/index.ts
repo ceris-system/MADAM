@@ -15,6 +15,10 @@ const dashboardCategories = new Map([
   ["sil", "SIL"],
   ["attendance", "ATTENDANCE"],
   ["others", "OTHERS"],
+  ["dashboard1", "DASHBOARD 1"],
+  ["dashboard2", "DASHBOARD 2"],
+  ["dashboard3", "DASHBOARD 3"],
+  ["dashboard4", "DASHBOARD 4"],
 ]);
 
 function normalizeDashboardCategory(value: unknown): string {
@@ -72,7 +76,7 @@ function requiredDashboardCategory(value: unknown, label: string): string {
   if (!canonical) {
     throw new HttpError(
       400,
-      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, or OTHERS.`,
+      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, OTHERS, or DASHBOARD 1, DASHBOARD 2, DASHBOARD 3, or DASHBOARD 4.`,
     );
   }
   return canonical;
@@ -190,9 +194,9 @@ async function createUser(body: Record<string, unknown>) {
   }
   if (
     typeof body.temporaryPassword !== "string" ||
-    body.temporaryPassword.length < 12 || body.temporaryPassword.length > 72
+    body.temporaryPassword.length < 6 || body.temporaryPassword.length > 72
   ) {
-    throw new HttpError(400, "Temporary passwords must be 12–72 characters.");
+    throw new HttpError(400, "Temporary passwords must be 6–72 characters.");
   }
   const temporaryPassword = body.temporaryPassword;
   const category = requiredDashboardCategory(body.category, "Dashboard category");
@@ -549,9 +553,9 @@ async function updateMasterAdminAccount(
   }
   if (
     typeof body.password !== "string" ||
-    body.password.length < 12 || body.password.length > 72
+    body.password.length < 6 || body.password.length > 72
   ) {
-    throw new HttpError(400, "New passwords must be 12–72 characters.");
+    throw new HttpError(400, "New passwords must be 6–72 characters.");
   }
 
   const { data: profile, error: profileError } = await adminClient
