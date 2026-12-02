@@ -262,10 +262,11 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   margin-top: 16px;
 }
 .sil-report-panel {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(170px, 1fr) minmax(150px, 1fr) minmax(160px, .8fr) auto;
   align-items: center;
-  gap: 8px;
-  width: fit-content;
+  gap: 12px;
+  width: 100%;
   max-width: 100%;
   min-height: 68px;
   margin-top: 12px;
@@ -275,7 +276,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   background: #fff;
 }
 .sil-report-heading { color: var(--ink); font-size: 12px; font-weight: 800; white-space: nowrap; }
-.sil-report-filter { width: 140px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.sil-report-filter { width: auto; color: var(--muted); font-size: 10px; font-weight: 700; }
 .sil-report-filter select { height: 34px; margin-top: 4px; padding: 0 9px; font-size: 11px; }
 .sil-report-total { display: flex; flex-direction: column; gap: 3px; white-space: nowrap; }
 .sil-report-total span { color: var(--muted); font-size: 10px; font-weight: 700; }
@@ -579,11 +580,10 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .topbar h1 { font-size: 24px; }
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .stat-card:last-child { grid-column: 1 / -1; }
-  .sil-report-panel { width: 100%; align-items: stretch; flex-wrap: wrap; gap: 9px; }
-  .sil-report-heading { flex-basis: 100%; }
-  .sil-report-filter { flex: 1 1 110px; width: auto; }
-  .sil-report-total { flex: 1 1 100%; margin-left: 0; }
-  .sil-report-actions { flex: 1 1 100%; }
+  .sil-report-panel { grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: 9px; }
+  .sil-report-filter { min-width: 0; }
+  .sil-report-total { margin-left: 0; }
+  .sil-report-actions { justify-content: flex-end; }
   .sil-report-actions .secondary-button { flex: 1; padding-inline: 5px; font-size: 9px; }
   .source-bar label { flex-basis: 100%; }
   dialog.side-drawer { width: 100vw; border-radius: 0; }
@@ -604,7 +604,12 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 
 @media (max-width: 900px) {
   .admin-grid { grid-template-columns: 1fr; }
-  .sil-report-panel { flex-wrap: wrap; }
+  .sil-report-panel { grid-template-columns: auto repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 620px) {
+  .sil-report-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sil-report-heading, .sil-report-total, .sil-report-actions { grid-column: 1 / -1; }
 }
 
 @media print {

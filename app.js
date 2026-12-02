@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v41",
-  "./styles.css?v=pwa-v10",
+  "./app.js?v=pwa-v42",
+  "./styles.css?v=pwa-v11",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -728,10 +728,7 @@ function updateSilYearOptions() {
   const years = new Set();
   if (hireYears.size) {
     const firstAnniversaryYear = Math.min(...hireYears) + 1;
-    const lastAnniversaryYear = Math.max(
-      new Date().getFullYear() + 1,
-      ...[...hireYears].map((year) => year + 1),
-    );
+    const lastAnniversaryYear = new Date().getFullYear();
     for (let year = firstAnniversaryYear; year <= lastAnniversaryYear; year++) {
       years.add(year);
     }
@@ -771,6 +768,15 @@ function filteredRows() {
   const isSilReport = isSilMasterlistSheet();
   const selectedMonth = isSilReport ? Number(els.silMonthSelect.value) || 0 : 0;
   const selectedYear = isSilReport ? Number(els.silYearSelect.value) || 0 : 0;
+  const anniversaryYear = selectedYear || (
+    isSilReport && selectedMonth ? new Date().getFullYear() : 0
+  );
+  const now = new Date();
+  const today = createUtcDate(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    now.getDate(),
+  );
   const hireDateIndex = isSilReport
     ? getSilColumns().find((column) => column.label === "DATE HIRED")?.index ?? -1
     : -1;
@@ -778,13 +784,18 @@ function filteredRows() {
     if (term && !row.some((cell) => String(cell ?? "").toLowerCase().includes(term))) {
       return false;
     }
-    if (selectedMonth || selectedYear) {
+    if (selectedMonth || anniversaryYear) {
       if (hireDateIndex < 0) return false;
       const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
-      const date = parseDashboardDate(row[hireDateIndex], rawRow[hireDateIndex]);
-      if (!date) return false;
-      if (selectedMonth && date.getUTCMonth() + 1 !== selectedMonth) return false;
-      if (selectedYear && date.getUTCFullYear() >= selectedYear) return false;
+      const hireDate = parseDashboardDate(row[hireDateIndex], rawRow[hireDateIndex]);
+      if (!hireDate) return false;
+      const hireMonth = hireDate.getUTCMonth() + 1;
+      if (selectedMonth && hireMonth !== selectedMonth) return false;
+      if (anniversaryYear) {
+        if (hireDate.getUTCFullYear() >= anniversaryYear) return false;
+        const anniversaryDate = getSilAnniversaryDate(hireDate, anniversaryYear);
+        if (!anniversaryDate || anniversaryDate > today) return false;
+      }
     }
     return true;
   });
@@ -1144,6 +1155,12 @@ function parseDashboardDate(value, rawValue) {
   }
 
   return null;
+}
+
+function getSilAnniversaryDate(hireDate, year) {
+  const month = hireDate.getUTCMonth() + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return createUtcDate(year, month, Math.min(hireDate.getUTCDate(), lastDay));
 }
 
 function createUtcDate(year, month, day) {
