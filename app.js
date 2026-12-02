@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v44",
-  "./styles.css?v=pwa-v12",
+  "./app.js?v=pwa-v45",
+  "./styles.css?v=pwa-v13",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -115,11 +115,13 @@ const els = {
   sectionFilterSelect: document.querySelector("#sectionFilterSelect"),
   memberReportView: document.querySelector("#memberReportView"),
   memberReportNotice: document.querySelector("#memberReportNotice"),
+  activeMemberTotalHC: document.querySelector("#activeMemberTotalHC"),
   activeMemberMonth: document.querySelector("#activeMemberMonth"),
   activeMemberYear: document.querySelector("#activeMemberYear"),
   activeMemberReportBody: document.querySelector("#activeMemberReportBody"),
   inactiveMemberMonth: document.querySelector("#inactiveMemberMonth"),
   inactiveMemberYear: document.querySelector("#inactiveMemberYear"),
+  inactiveMemberTotalHC: document.querySelector("#inactiveMemberTotalHC"),
   inactiveMemberReportBody: document.querySelector("#inactiveMemberReportBody"),
   tableCard: document.querySelector("#tableCard"),
   refreshButton: document.querySelector("#refreshButton"),
@@ -675,6 +677,8 @@ function clearTableData() {
   state.memberReportNotice = "";
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
+  els.activeMemberTotalHC.textContent = "0";
+  els.inactiveMemberTotalHC.textContent = "0";
   els.activeMemberReportBody.replaceChildren();
   els.inactiveMemberReportBody.replaceChildren();
   updateMemberReportVisibility();
@@ -1075,6 +1079,8 @@ function renderMemberReport() {
 
   if (areaIndex < 0) {
     warnings.push('The "MASTERLIST TEMPLATE" tab needs an AREA column.');
+    els.activeMemberTotalHC.textContent = "0";
+    els.inactiveMemberTotalHC.textContent = "0";
     renderMemberReportRows(
       els.activeMemberReportBody,
       [],
@@ -1112,6 +1118,7 @@ function renderMemberReport() {
     els.activeMemberMonth,
     els.activeMemberYear,
   );
+  els.activeMemberTotalHC.textContent = String(activeRows.length);
   const activeGroups = new Map();
   activeRows.forEach(({ row }) => {
     const area = String(row[areaIndex] ?? "").trim() || "No area recorded";
@@ -1159,6 +1166,7 @@ function renderMemberReport() {
     els.inactiveMemberMonth,
     els.inactiveMemberYear,
   );
+  els.inactiveMemberTotalHC.textContent = String(inactiveRows.length);
   let missingReasonCount = 0;
   const inactiveGroups = new Map();
   inactiveRows.forEach(({ row }) => {

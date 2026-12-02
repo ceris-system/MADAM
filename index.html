@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v12" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v13" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -147,7 +147,13 @@
         <p id="memberReportNotice" class="member-report-notice hidden" role="status"></p>
         <article class="member-report-section">
           <div class="member-report-heading">
-            <h2>ACTIVE MEMBER</h2>
+            <div class="member-report-heading-title">
+              <h2>ACTIVE MEMBER</h2>
+              <div class="member-report-total-hc">
+                <span>TOTAL HC</span>
+                <strong id="activeMemberTotalHC">0</strong>
+              </div>
+            </div>
             <div class="member-report-filters">
               <label>
                 Month
@@ -182,7 +188,13 @@
         </article>
         <article class="member-report-section">
           <div class="member-report-heading">
-            <h2>INACTIVE MEMBER</h2>
+            <div class="member-report-heading-title">
+              <h2>INACTIVE MEMBER</h2>
+              <div class="member-report-total-hc">
+                <span>TOTAL HC</span>
+                <strong id="inactiveMemberTotalHC">0</strong>
+              </div>
+            </div>
             <div class="member-report-filters">
               <label>
                 Month
@@ -353,6 +365,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v44"></script>
+    <script src="app.js?v=pwa-v45"></script>
   </body>
 </html>

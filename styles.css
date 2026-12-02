@@ -318,6 +318,27 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   color: var(--ink);
   font-size: 14px;
 }
+.member-report-heading-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.member-report-total-hc {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  white-space: nowrap;
+}
+.member-report-total-hc span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+.member-report-total-hc strong {
+  color: var(--ink);
+  font-size: 19px;
+}
 .member-report-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
