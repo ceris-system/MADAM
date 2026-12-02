@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v45",
-  "./styles.css?v=pwa-v13",
+  "./app.js?v=pwa-v50",
+  "./styles.css?v=pwa-v18",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -159,6 +159,11 @@ const els = {
   silMonthSelect: document.querySelector("#silMonthSelect"),
   silYearSelect: document.querySelector("#silYearSelect"),
   silTotalAmount: document.querySelector("#silTotalAmount"),
+  reportsSilChartPanel: document.querySelector("#reportsSilChartPanel"),
+  reportsSilMonthSelect: document.querySelector("#reportsSilMonthSelect"),
+  reportsSilYearSelect: document.querySelector("#reportsSilYearSelect"),
+  reportsSilChartNotice: document.querySelector("#reportsSilChartNotice"),
+  reportsSilChart: document.querySelector("#reportsSilChart"),
   silPrintButton: document.querySelector("#silPrintButton"),
   silExcelButton: document.querySelector("#silExcelButton"),
   silPdfButton: document.querySelector("#silPdfButton"),
@@ -204,6 +209,8 @@ els.refreshButton.addEventListener("click", refreshSpreadsheet);
 els.searchInput.addEventListener("input", renderTable);
 els.silMonthSelect.addEventListener("change", renderTable);
 els.silYearSelect.addEventListener("change", renderTable);
+els.reportsSilMonthSelect.addEventListener("change", renderTable);
+els.reportsSilYearSelect.addEventListener("change", renderTable);
 els.silPrintButton.addEventListener("click", () => printSilReport());
 els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
@@ -448,6 +455,13 @@ async function loadSpreadsheet(id) {
     state.sheets = (data.sheets || []).filter((sheet) =>
       allowedSheets.has(sheet.properties?.title)
     );
+    const visibleSheets = state.sheets.filter((sheet) =>
+      !(
+        isReportsMasterlistSource() &&
+        normalizeHeader(sheet.properties?.title) ===
+          normalizeHeader(MEMBER_REPORT_SEPARATED_SHEET_NAME)
+      )
+    );
     els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
     els.sheetSelect.innerHTML = "";
@@ -464,13 +478,13 @@ async function loadSpreadsheet(id) {
       );
       return false;
     }
-    if (!state.sheets.length) {
+    if (!visibleSheets.length) {
       setSelectPlaceholder(els.sheetSelect, "No configured tabs found");
       showEmptyState("No configured tabs found", "None of the tab names configured for this dashboard are available in the spreadsheet. Ask your administrator to update the assignment.");
       return false;
     }
 
-    state.sheets.forEach((sheet) => {
+    visibleSheets.forEach((sheet) => {
       const option = document.createElement("option");
       option.value = sheet.properties.title;
       option.textContent = sheet.properties.title;
@@ -479,12 +493,12 @@ async function loadSpreadsheet(id) {
     els.sheetSelect.disabled = false;
     const savedName = state.sheetName;
     const preferredName = isSilMasterlistSource() ? SIL_SHEET_NAME : savedName;
-    const matchingName = state.sheets.find((sheet) =>
+    const matchingName = visibleSheets.find((sheet) =>
       normalizeHeader(sheet.properties.title) === normalizeHeader(preferredName)
-    ) || state.sheets.find((sheet) =>
+    ) || visibleSheets.find((sheet) =>
       sheet.properties.title.toLowerCase() === savedName.toLowerCase()
     );
-    els.sheetSelect.value = matchingName?.properties.title || state.sheets[0]?.properties.title || "";
+    els.sheetSelect.value = matchingName?.properties.title || visibleSheets[0]?.properties.title || "";
     return await selectSheet(els.sheetSelect.value);
   } catch (error) {
     setSelectPlaceholder(els.sheetSelect, "Could not load sheets");
@@ -765,11 +779,14 @@ function detectHeaderRow(values) {
 
 function updateDashboardStats(visibleRows = filteredRows()) {
   const isSilReport = isSilMasterlistSheet();
+  const isReportsSil = isReportsSilSheet();
   const isReportsDashboard = state.activeDashboard === "others" ||
     dashboardKey(state.activeDashboard) === "reports";
   els.statsGrid.classList.toggle("hidden", isSilReport || isReportsDashboard);
   els.silReportPanel.classList.toggle("hidden", !isSilReport);
+  els.reportsSilChartPanel.classList.toggle("hidden", !isReportsSil);
   if (isSilReport) updateSilReportTotal(visibleRows);
+  if (isReportsSil) renderReportsSilChart();
 
   if (isMasterlistDashboard()) {
     els.totalCountLabel.textContent = "TOTAL ACTIVE";
@@ -787,11 +804,13 @@ function updateDashboardStats(visibleRows = filteredRows()) {
 }
 
 function updateSilYearOptions() {
-  if (!isSilMasterlistSheet()) return;
+  const isReportsSil = isReportsSilSheet();
+  if (!isSilMasterlistSheet() && !isReportsSil) return;
+  const yearSelect = isReportsSil ? els.reportsSilYearSelect : els.silYearSelect;
   const dateColumn = getSilColumns().find((column) =>
     column.label === "DATE HIRED"
   );
-  const previousYear = els.silYearSelect.value;
+  const previousYear = yearSelect.value;
   const hireYears = new Set();
   if (dateColumn && dateColumn.index >= 0) {
     state.rows.forEach((row, index) => {
@@ -811,11 +830,161 @@ function updateSilYearOptions() {
       years.add(year);
     }
   }
-  els.silYearSelect.replaceChildren(new Option("All years", ""));
+  yearSelect.replaceChildren(new Option("All years", ""));
   [...years].sort((a, b) => b - a).forEach((year) => {
-    els.silYearSelect.add(new Option(String(year), String(year)));
+    yearSelect.add(new Option(String(year), String(year)));
   });
-  els.silYearSelect.value = years.has(Number(previousYear)) ? previousYear : "";
+  yearSelect.value = years.has(Number(previousYear)) ? previousYear : "";
+}
+
+function renderReportsSilChart() {
+  const rateColumn = getSilColumns().find((column) => column.label === "RATE");
+  const dateColumn = getSilColumns().find((column) => column.label === "DATE HIRED");
+  const selectedMonth = Number(els.reportsSilMonthSelect.value) || 0;
+  const months = selectedMonth
+    ? [selectedMonth]
+    : Array.from({ length: 12 }, (_, index) => index + 1);
+  const monthlyCents = new Map(months.map((month) => [month, 0]));
+  const monthlyHC = new Map(months.map((month) => [month, 0]));
+  const rows = filteredRows();
+
+  if (rateColumn?.index >= 0 && dateColumn?.index >= 0) {
+    rows.forEach((row) => {
+      const rowIndex = state.rows.indexOf(row);
+      if (rowIndex < 0) return;
+      const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+      const hireDate = parseDashboardDate(
+        row[dateColumn.index],
+        rawRow[dateColumn.index],
+      );
+      if (!hireDate) return;
+      const month = hireDate.getUTCMonth() + 1;
+      if (!monthlyCents.has(month)) return;
+      const amount = getSilAmountValue(
+        row[rateColumn.index],
+        rawRow[rateColumn.index],
+      );
+      if (amount === null) return;
+      monthlyHC.set(month, monthlyHC.get(month) + 1);
+      monthlyCents.set(month, monthlyCents.get(month) + Math.round(amount * 100));
+    });
+  }
+
+  if (!dateColumn || dateColumn.index < 0) {
+    els.reportsSilChartNotice.textContent = "The DATE HIRED column was not found.";
+  } else if (!rateColumn || rateColumn.index < 0) {
+    els.reportsSilChartNotice.textContent = "The RATE column was not found.";
+  } else if (!rows.length) {
+    els.reportsSilChartNotice.textContent = "No employees match the selected filters.";
+  }
+  els.reportsSilChartNotice.classList.toggle(
+    "hidden",
+    Boolean(dateColumn?.index >= 0 && rateColumn?.index >= 0 && rows.length),
+  );
+
+  const chart = els.reportsSilChart;
+  chart.replaceChildren();
+  const width = 960;
+  const left = 112;
+  const right = 170;
+  const top = 25;
+  const rowHeight = 33;
+  const plotBottom = top + months.length * rowHeight;
+  const height = Math.max(130, plotBottom + 32);
+  const plotWidth = width - left - right;
+  const values = [...monthlyCents.values()];
+  const minAmount = Math.min(0, ...values);
+  const maxAmount = Math.max(0, ...values);
+  const amountRange = maxAmount - minAmount || 100;
+  const zeroX = left + ((0 - minAmount) / amountRange) * plotWidth;
+  const namespace = "http://www.w3.org/2000/svg";
+  const makeElement = (name, attributes, text) => {
+    const element = document.createElementNS(namespace, name);
+    Object.entries(attributes).forEach(([key, value]) => {
+      element.setAttribute(key, String(value));
+    });
+    if (text !== undefined) element.textContent = text;
+    return element;
+  };
+  const axisFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+  const amountFormat = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  chart.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  chart.setAttribute("aria-label", `Monthly SIL amount chart for ${els.reportsSilYearSelect.value || "all years"}`);
+  chart.setAttribute("preserveAspectRatio", "xMinYMin meet");
+  chart.append(
+    makeElement("text", {
+      x: width - right + 8,
+      y: 15,
+      class: "reports-sil-chart-column-heading",
+    }, "AMOUNT"),
+    makeElement("text", {
+      x: width - 18,
+      y: 15,
+      "text-anchor": "end",
+      class: "reports-sil-chart-column-heading",
+    }, "TOTAL HC"),
+  );
+
+  for (let tick = 0; tick <= 4; tick += 1) {
+    const x = left + (plotWidth * tick) / 4;
+    const amount = minAmount + (amountRange * tick) / 4;
+    chart.append(
+      makeElement("line", {
+        x1: x,
+        y1: top,
+        x2: x,
+        y2: plotBottom,
+        class: x === zeroX ? "reports-sil-chart-zero" : "reports-sil-chart-grid",
+      }),
+      makeElement("text", {
+        x,
+        y: plotBottom + 20,
+        "text-anchor": "middle",
+        class: "reports-sil-chart-axis-label",
+      }, axisFormat.format(amount / 100)),
+    );
+  }
+
+  months.forEach((month, index) => {
+    const amount = monthlyCents.get(month);
+    const y = top + index * rowHeight + 6;
+    const amountX = left + ((amount - minAmount) / amountRange) * plotWidth;
+    const barX = Math.min(zeroX, amountX);
+    const barWidth = Math.abs(amountX - zeroX);
+    const monthName = DASHBOARD_MONTH_NAMES[month - 1];
+    chart.append(
+      makeElement("text", {
+        x: 14,
+        y: y + 15,
+        class: "reports-sil-chart-month",
+      }, `${monthName[0].toUpperCase()}${monthName.slice(1)}`),
+    );
+    if (barWidth > 0) {
+      chart.append(makeElement("rect", {
+        x: barX,
+        y,
+        width: barWidth,
+        height: 20,
+        rx: 4,
+        class: "reports-sil-chart-bar",
+      }));
+    }
+    chart.append(makeElement("text", {
+      x: width - right + 12,
+      y: y + 15,
+      class: "reports-sil-chart-amount",
+    }, amountFormat.format(amount / 100)));
+    chart.append(makeElement("text", {
+      x: width - 18,
+      y: y + 15,
+      "text-anchor": "end",
+      class: "reports-sil-chart-hc",
+    }, String(monthlyHC.get(month))));
+  });
 }
 
 function updateSilReportTotal(rows) {
@@ -842,16 +1011,19 @@ function calculateSilReportTotal(rows) {
 }
 
 function filteredRows() {
-  const term = els.searchInput.value.trim().toLowerCase();
+  const isReportsSil = isReportsSilSheet();
+  const term = isReportsSil ? "" : els.searchInput.value.trim().toLowerCase();
   const sectionFilterIndex = isMainFileSource()
     ? state.headers.findIndex((header) => normalizeHeader(header) === "section")
     : -1;
   const selectedSection = sectionFilterIndex >= 0
     ? els.sectionFilterSelect.value.trim().toLowerCase()
     : "";
-  const isSilReport = isSilMasterlistSheet();
-  const selectedMonth = isSilReport ? Number(els.silMonthSelect.value) || 0 : 0;
-  const selectedYear = isSilReport ? Number(els.silYearSelect.value) || 0 : 0;
+  const isSilReport = isSilMasterlistSheet() || isReportsSil;
+  const monthSelect = isReportsSil ? els.reportsSilMonthSelect : els.silMonthSelect;
+  const yearSelect = isReportsSil ? els.reportsSilYearSelect : els.silYearSelect;
+  const selectedMonth = isSilReport ? Number(monthSelect.value) || 0 : 0;
+  const selectedYear = isSilReport ? Number(yearSelect.value) || 0 : 0;
   const anniversaryYear = selectedYear || (
     isSilReport && selectedMonth ? new Date().getFullYear() : 0
   );
@@ -893,10 +1065,15 @@ function filteredRows() {
 
 function renderTable() {
   const isMemberReport = isReportsMasterlistTemplate();
+  const isReportsSil = isReportsSilSheet();
   updateMemberReportVisibility();
   if (isMemberReport) {
     updateDashboardStats([]);
     renderMemberReport();
+    return;
+  }
+  if (isReportsSil) {
+    updateDashboardStats(filteredRows());
     return;
   }
 
@@ -1744,7 +1921,7 @@ function getMappedColumns(columns) {
 }
 
 function getVisibleColumns() {
-  if (isSilMasterlistSheet()) {
+  if (isSilMasterlistSheet() || isReportsSilSheet()) {
     return getSilColumns().filter((column) => column.index >= 0);
   }
   if (isMasterlistDashboard()) {
@@ -1782,18 +1959,24 @@ function isMainFileSource() {
   return normalizeHeader(source?.spreadsheetName) === "mainfile";
 }
 
-function isReportsMasterlistTemplate() {
+function isReportsMasterlistSource() {
   const source = getActiveSource();
   return state.activeDashboard === "others" &&
     normalizeHeader(source?.spreadsheetName) ===
-      normalizeHeader(MEMBER_REPORT_SPREADSHEET_NAME) &&
+      normalizeHeader(MEMBER_REPORT_SPREADSHEET_NAME);
+}
+
+function isReportsMasterlistTemplate() {
+  return isReportsMasterlistSource() &&
     normalizeHeader(state.sheetName) === "masterlisttemplate";
 }
 
 function updateMemberReportVisibility() {
   const isMemberReport = isReportsMasterlistTemplate();
+  const isReportsSil = isReportsSilSheet();
   els.memberReportView.classList.toggle("hidden", !isMemberReport);
-  els.tableCard.classList.toggle("hidden", isMemberReport);
+  els.reportsSilChartPanel.classList.toggle("hidden", !isReportsSil);
+  els.tableCard.classList.toggle("hidden", isMemberReport || isReportsSil);
 }
 
 function updateSectionFilterOptions() {
@@ -1836,6 +2019,11 @@ function updateSectionFilterOptions() {
 
 function isSilMasterlistSheet() {
   return isSilMasterlistSource() &&
+    normalizeHeader(state.sheetName) === normalizeHeader(SIL_SHEET_NAME);
+}
+
+function isReportsSilSheet() {
+  return isReportsMasterlistSource() &&
     normalizeHeader(state.sheetName) === normalizeHeader(SIL_SHEET_NAME);
 }
 

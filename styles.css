@@ -283,6 +283,63 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .sil-report-total strong { color: var(--ink); font-size: 17px; }
 .sil-report-actions { display: flex; gap: 6px; }
 .sil-report-actions .secondary-button { height: 34px; padding: 0 9px; font-size: 10px; }
+.reports-sil-chart-panel {
+  margin-top: 12px;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.reports-sil-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.reports-sil-chart-header h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.reports-sil-chart-filters { display: flex; gap: 10px; }
+.reports-sil-chart-filters label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.reports-sil-chart-filters select {
+  min-width: 130px;
+  height: 34px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.reports-sil-chart-notice {
+  margin: 0 0 10px;
+  color: #80621f;
+  font-size: 11px;
+}
+.reports-sil-chart-scroll { overflow-x: auto; }
+.reports-sil-chart-scroll svg {
+  display: block;
+  width: 100%;
+  max-width: 1200px;
+  min-width: 680px;
+  height: auto;
+  margin-inline: auto;
+  font-family: inherit;
+}
+.reports-sil-chart-grid { stroke: #e7eaf0; stroke-width: 1; }
+.reports-sil-chart-zero { stroke: #aab2c0; stroke-width: 1.5; }
+.reports-sil-chart-axis-label { fill: var(--muted); font-size: 12px; }
+.reports-sil-chart-column-heading { fill: var(--muted); font-size: 11px; font-weight: 700; }
+.reports-sil-chart-month { fill: var(--ink); font-size: 13px; }
+.reports-sil-chart-bar { fill: var(--blue); }
+.reports-sil-chart-amount { fill: var(--ink); font-size: 12px; }
+.reports-sil-chart-hc { fill: var(--ink); font-size: 12px; font-weight: 700; }
 .member-report-view {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -664,6 +721,11 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .sil-report-total { margin-left: 0; }
   .sil-report-actions { justify-content: flex-end; }
   .sil-report-actions .secondary-button { flex: 1; padding-inline: 5px; font-size: 9px; }
+  .reports-sil-chart-header { align-items: stretch; flex-direction: column; }
+  .reports-sil-chart-filters { width: 100%; }
+  .reports-sil-chart-filters label { flex: 1; min-width: 0; }
+  .reports-sil-chart-filters select { min-width: 0; width: 100%; }
+  .reports-sil-chart-panel { padding: 12px; }
   .member-report-view { grid-template-columns: 1fr; }
   .member-report-filters { gap: 8px; }
   .source-bar label { flex-basis: 100%; }

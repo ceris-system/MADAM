@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v13" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v18" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -140,6 +140,40 @@
           <button id="silPrintButton" class="secondary-button compact" type="button">Print</button>
           <button id="silExcelButton" class="secondary-button compact" type="button">Excel</button>
           <button id="silPdfButton" class="secondary-button compact" type="button">Download PDF</button>
+        </div>
+      </section>
+
+      <section id="reportsSilChartPanel" class="reports-sil-chart-panel hidden" aria-labelledby="reportsSilChartTitle">
+        <div class="reports-sil-chart-header">
+          <h2 id="reportsSilChartTitle">SERVICE INCENTIVE LEAVE REPORT</h2>
+          <div class="reports-sil-chart-filters">
+            <label>
+              Month
+              <select id="reportsSilMonthSelect">
+                <option value="">All months</option>
+                <option value="1">January</option>
+                <option value="2">February</option>
+                <option value="3">March</option>
+                <option value="4">April</option>
+                <option value="5">May</option>
+                <option value="6">June</option>
+                <option value="7">July</option>
+                <option value="8">August</option>
+                <option value="9">September</option>
+                <option value="10">October</option>
+                <option value="11">November</option>
+                <option value="12">December</option>
+              </select>
+            </label>
+            <label>
+              Year
+              <select id="reportsSilYearSelect"><option value="">All years</option></select>
+            </label>
+          </div>
+        </div>
+        <p id="reportsSilChartNotice" class="reports-sil-chart-notice hidden" role="status"></p>
+        <div class="reports-sil-chart-scroll">
+          <svg id="reportsSilChart" role="img" aria-label="Monthly SIL amount chart"></svg>
         </div>
       </section>
 
@@ -365,6 +399,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v45"></script>
+    <script src="app.js?v=pwa-v50"></script>
   </body>
 </html>
