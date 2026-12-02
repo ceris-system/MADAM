@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v39",
-  "./styles.css?v=pwa-v8",
+  "./app.js?v=pwa-v40",
+  "./styles.css?v=pwa-v9",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -136,6 +136,14 @@ const els = {
   totalCountLabel: document.querySelector("#totalCountLabel"),
   visibleCountLabel: document.querySelector("#visibleCountLabel"),
   lastUpdated: document.querySelector("#lastUpdated"),
+  statsGrid: document.querySelector(".stats-grid"),
+  silReportPanel: document.querySelector("#silReportPanel"),
+  silMonthSelect: document.querySelector("#silMonthSelect"),
+  silYearSelect: document.querySelector("#silYearSelect"),
+  silTotalAmount: document.querySelector("#silTotalAmount"),
+  silPrintButton: document.querySelector("#silPrintButton"),
+  silExcelButton: document.querySelector("#silExcelButton"),
+  silPdfButton: document.querySelector("#silPdfButton"),
   connectionLabel: document.querySelector("#connectionLabel"),
   detailsDrawer: document.querySelector("#detailsDrawer"),
   detailsAvatar: document.querySelector("#detailsAvatar"),
@@ -171,6 +179,11 @@ els.dashboardNav.addEventListener("click", (event) => {
 selectDashboardView("manning");
 els.refreshButton.addEventListener("click", refreshSpreadsheet);
 els.searchInput.addEventListener("input", renderTable);
+els.silMonthSelect.addEventListener("change", renderTable);
+els.silYearSelect.addEventListener("change", renderTable);
+els.silPrintButton.addEventListener("click", () => printSilReport());
+els.silExcelButton.addEventListener("click", downloadSilExcel);
+els.silPdfButton.addEventListener("click", () => printSilReport());
 els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.rowForm.addEventListener("submit", saveRow);
 document.querySelector("#cancelRowButton").addEventListener("click", () => els.rowDialog.close());
@@ -496,6 +509,7 @@ async function loadSheetData() {
         }
       });
     }
+    updateSilYearOptions();
     const dataWarnings = [];
     if (isEmployeeSummarySheet() || isSilMasterlistSheet()) {
       const missingHeaders = isSilMasterlistSheet()
@@ -674,6 +688,11 @@ function detectHeaderRow(values) {
 }
 
 function updateDashboardStats(visibleRows = filteredRows()) {
+  const isSilReport = isSilMasterlistSheet();
+  els.statsGrid.classList.toggle("hidden", isSilReport);
+  els.silReportPanel.classList.toggle("hidden", !isSilReport);
+  if (isSilReport) updateSilReportTotal(visibleRows);
+
   if (isMasterlistDashboard()) {
     els.totalCountLabel.textContent = "TOTAL ACTIVE";
     els.visibleCountLabel.textContent = "TOTAL INACTIVE";
@@ -689,10 +708,75 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   els.visibleCount.textContent = String(visibleRows.length);
 }
 
+function updateSilYearOptions() {
+  if (!isSilMasterlistSheet()) return;
+  const dateColumn = getSilColumns().find((column) =>
+    column.label === "DATE HIRED"
+  );
+  const previousYear = els.silYearSelect.value;
+  const years = new Set();
+  if (dateColumn && dateColumn.index >= 0) {
+    state.rows.forEach((row, index) => {
+      const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const date = parseDashboardDate(
+        row[dateColumn.index],
+        rawRow[dateColumn.index],
+      );
+      if (date) years.add(date.getUTCFullYear());
+    });
+  }
+  els.silYearSelect.replaceChildren(new Option("All years", ""));
+  [...years].sort((a, b) => b - a).forEach((year) => {
+    els.silYearSelect.add(new Option(String(year), String(year)));
+  });
+  els.silYearSelect.value = years.has(Number(previousYear)) ? previousYear : "";
+}
+
+function updateSilReportTotal(rows) {
+  const total = calculateSilReportTotal(rows);
+  els.silTotalAmount.textContent = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(total);
+}
+
+function calculateSilReportTotal(rows) {
+  const rateColumn = getSilColumns().find((column) => column.label === "RATE");
+  let totalCents = 0;
+  if (rateColumn && rateColumn.index >= 0) {
+    rows.forEach((row) => {
+      const rowIndex = state.rows.indexOf(row);
+      if (rowIndex < 0) return;
+      const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+      const amount = getSilAmountValue(row[rateColumn.index], rawRow[rateColumn.index]);
+      if (amount !== null) totalCents += Math.round(amount * 100);
+    });
+  }
+  return totalCents / 100;
+}
+
 function filteredRows() {
   const term = els.searchInput.value.trim().toLowerCase();
-  if (!term) return state.rows;
-  return state.rows.filter((row) => row.some((cell) => String(cell ?? "").toLowerCase().includes(term)));
+  const isSilReport = isSilMasterlistSheet();
+  const selectedMonth = isSilReport ? Number(els.silMonthSelect.value) || 0 : 0;
+  const selectedYear = isSilReport ? Number(els.silYearSelect.value) || 0 : 0;
+  const hireDateIndex = isSilReport
+    ? getSilColumns().find((column) => column.label === "DATE HIRED")?.index ?? -1
+    : -1;
+  return state.rows.filter((row, index) => {
+    if (term && !row.some((cell) => String(cell ?? "").toLowerCase().includes(term))) {
+      return false;
+    }
+    if (selectedMonth || selectedYear) {
+      if (hireDateIndex < 0) return false;
+      const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const date = parseDashboardDate(row[hireDateIndex], rawRow[hireDateIndex]);
+      if (!date) return false;
+      if (selectedMonth && date.getUTCMonth() + 1 !== selectedMonth) return false;
+      if (selectedYear && date.getUTCFullYear() !== selectedYear) return false;
+    }
+    return true;
+  });
 }
 
 function renderTable() {
@@ -1210,16 +1294,106 @@ function getSilColumns() {
 }
 
 function calculateSilAmount(value, rawValue) {
-  const rateValue = typeof rawValue === "number"
-    ? rawValue
-    : String(value ?? "").replace(/,/g, "").trim();
-  if (rateValue === "") return "";
-  const rate = typeof rateValue === "number" ? rateValue : Number(rateValue);
-  if (!Number.isFinite(rate)) return "";
+  const amount = getSilAmountValue(value, rawValue);
+  if (amount === null) return "";
   return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
-  }).format(rate * 5);
+  }).format(amount);
+}
+
+function getSilAmountValue(value, rawValue) {
+  const rate = getSilRateValue(value, rawValue);
+  return rate === null ? null : rate * 5;
+}
+
+function getSilRateValue(value, rawValue) {
+  const rateValue = typeof rawValue === "number"
+    ? rawValue
+    : String(value ?? "").replace(/,/g, "").trim();
+  if (rateValue === "") return null;
+  const rate = typeof rateValue === "number" ? rateValue : Number(rateValue);
+  return Number.isFinite(rate) ? rate : null;
+}
+
+function getSilReportFileName() {
+  const month = els.silMonthSelect.value
+    ? `-${els.silMonthSelect.selectedOptions[0].textContent}`
+    : "";
+  const year = els.silYearSelect.value ? `-${els.silYearSelect.value}` : "";
+  return `SIL-Report${month}${year}`;
+}
+
+function printSilReport() {
+  if (!isSilMasterlistSheet()) return;
+  const originalTitle = document.title;
+  document.title = getSilReportFileName();
+  try {
+    window.print();
+  } finally {
+    document.title = originalTitle;
+  }
+}
+
+function downloadSilExcel() {
+  if (!isSilMasterlistSheet()) return;
+  const columns = getVisibleColumns().filter((column) => column.index >= 0);
+  const rows = filteredRows();
+  const xmlEscape = (value) => String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+  const cell = (value, type = "String") =>
+    `<Cell><Data ss:Type="${type}">${xmlEscape(value)}</Data></Cell>`;
+  const reportPeriod = [
+    "SIL REPORT",
+    `Month: ${els.silMonthSelect.selectedOptions[0].textContent}`,
+    `Year: ${els.silYearSelect.value || "All years"}`,
+    `Total Amount: ${els.silTotalAmount.textContent}`
+  ].join(" | ");
+  const xmlRows = [
+    `<Row><Cell ss:MergeAcross="${Math.max(columns.length - 1, 0)}"><Data ss:Type="String">${xmlEscape(reportPeriod)}</Data></Cell></Row>`,
+    `<Row>${columns.map((column) => cell(column.label)).join("")}</Row>`,
+    ...rows.map((row) => {
+      const rowIndex = state.rows.indexOf(row);
+      const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+      return `<Row>${columns.map((column) => {
+        if (column.calculation === "sil-amount") {
+          const amount = getSilAmountValue(row[column.index], rawRow[column.index]);
+          return amount === null ? cell("") : cell(amount, "Number");
+        }
+        if (column.label === "RATE") {
+          const rate = getSilRateValue(row[column.index], rawRow[column.index]);
+          return rate === null
+            ? cell(formatDashboardCell(row[column.index], rawRow[column.index], state.headers[column.index]))
+            : cell(rate, "Number");
+        }
+        return cell(formatDashboardCell(
+          row[column.index],
+          rawRow[column.index],
+          state.headers[column.index],
+        ));
+      }).join("")}</Row>`;
+    }),
+    `<Row>${columns.map((column, index) => {
+      if (column.calculation === "sil-amount") {
+        return cell(calculateSilReportTotal(rows), "Number");
+      }
+      return cell(index === 0 ? "TOTAL AMOUNT" : "");
+    }).join("")}</Row>`
+  ].join("");
+  const workbook = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="SIL Report"><Table>${xmlRows}</Table></Worksheet></Workbook>`;
+  const blob = new Blob([workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${getSilReportFileName()}.xls`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function getMappedColumns(columns) {

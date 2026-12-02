@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v8" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v9" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -100,6 +100,43 @@
           <span>Last updated</span>
           <strong id="lastUpdated">—</strong>
         </article>
+      </section>
+
+      <section id="silReportPanel" class="sil-report-panel hidden" aria-label="SIL report controls">
+        <div class="sil-report-heading">SIL REPORT</div>
+        <label class="sil-report-filter">
+          Month
+          <select id="silMonthSelect">
+            <option value="">All months</option>
+            <option value="1">January</option>
+            <option value="2">February</option>
+            <option value="3">March</option>
+            <option value="4">April</option>
+            <option value="5">May</option>
+            <option value="6">June</option>
+            <option value="7">July</option>
+            <option value="8">August</option>
+            <option value="9">September</option>
+            <option value="10">October</option>
+            <option value="11">November</option>
+            <option value="12">December</option>
+          </select>
+        </label>
+        <label class="sil-report-filter">
+          Year
+          <select id="silYearSelect">
+            <option value="">All years</option>
+          </select>
+        </label>
+        <div class="sil-report-total">
+          <span>Total Amount</span>
+          <strong id="silTotalAmount">0.00</strong>
+        </div>
+        <div class="sil-report-actions">
+          <button id="silPrintButton" class="secondary-button compact" type="button">Print</button>
+          <button id="silExcelButton" class="secondary-button compact" type="button">Excel</button>
+          <button id="silPdfButton" class="secondary-button compact" type="button">Download PDF</button>
+        </div>
       </section>
 
       <section class="table-card">
@@ -238,6 +275,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v39"></script>
+    <script src="app.js?v=pwa-v40"></script>
   </body>
 </html>

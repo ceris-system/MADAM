@@ -603,11 +603,20 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(400, "Unsupported spreadsheet action.");
     }
     const spreadsheetId = assignment.spreadsheet_id;
-    const allowedSheetNames: string[] =
+    const assignedSheetNames: string[] =
       Array.isArray(assignment.allowed_sheets) &&
         assignment.allowed_sheets.length
         ? assignment.allowed_sheets
         : [assignment.sheet_name];
+    const isSilMasterlistAssignment =
+      normalizeHeader(assignment.category) === "sil" &&
+      normalizeHeader(assignment.spreadsheet_name) ===
+        "greatsolomonmasterlist2026";
+    const allowedSheetNames = isSilMasterlistAssignment
+      ? assignedSheetNames.filter((sheetName) =>
+        normalizeHeader(sheetName) !== "separated"
+      )
+      : assignedSheetNames;
 
     if (action === "options") {
       if (
