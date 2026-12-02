@@ -264,7 +264,9 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .sil-report-panel {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
   min-height: 68px;
   margin-top: 12px;
   padding: 10px 12px;
@@ -275,7 +277,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .sil-report-heading { color: var(--ink); font-size: 12px; font-weight: 800; white-space: nowrap; }
 .sil-report-filter { width: 140px; color: var(--muted); font-size: 10px; font-weight: 700; }
 .sil-report-filter select { height: 34px; margin-top: 4px; padding: 0 9px; font-size: 11px; }
-.sil-report-total { display: flex; flex-direction: column; gap: 3px; margin-left: auto; white-space: nowrap; }
+.sil-report-total { display: flex; flex-direction: column; gap: 3px; white-space: nowrap; }
 .sil-report-total span { color: var(--muted); font-size: 10px; font-weight: 700; }
 .sil-report-total strong { color: var(--ink); font-size: 17px; }
 .sil-report-actions { display: flex; gap: 6px; }
@@ -577,7 +579,7 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .topbar h1 { font-size: 24px; }
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .stat-card:last-child { grid-column: 1 / -1; }
-  .sil-report-panel { align-items: stretch; flex-wrap: wrap; gap: 9px; }
+  .sil-report-panel { width: 100%; align-items: stretch; flex-wrap: wrap; gap: 9px; }
   .sil-report-heading { flex-basis: 100%; }
   .sil-report-filter { flex: 1 1 110px; width: auto; }
   .sil-report-total { flex: 1 1 100%; margin-left: 0; }

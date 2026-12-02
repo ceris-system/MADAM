@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v40",
-  "./styles.css?v=pwa-v9",
+  "./app.js?v=pwa-v41",
+  "./styles.css?v=pwa-v10",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -714,7 +714,7 @@ function updateSilYearOptions() {
     column.label === "DATE HIRED"
   );
   const previousYear = els.silYearSelect.value;
-  const years = new Set();
+  const hireYears = new Set();
   if (dateColumn && dateColumn.index >= 0) {
     state.rows.forEach((row, index) => {
       const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
@@ -722,8 +722,19 @@ function updateSilYearOptions() {
         row[dateColumn.index],
         rawRow[dateColumn.index],
       );
-      if (date) years.add(date.getUTCFullYear());
+      if (date) hireYears.add(date.getUTCFullYear());
     });
+  }
+  const years = new Set();
+  if (hireYears.size) {
+    const firstAnniversaryYear = Math.min(...hireYears) + 1;
+    const lastAnniversaryYear = Math.max(
+      new Date().getFullYear() + 1,
+      ...[...hireYears].map((year) => year + 1),
+    );
+    for (let year = firstAnniversaryYear; year <= lastAnniversaryYear; year++) {
+      years.add(year);
+    }
   }
   els.silYearSelect.replaceChildren(new Option("All years", ""));
   [...years].sort((a, b) => b - a).forEach((year) => {
@@ -773,7 +784,7 @@ function filteredRows() {
       const date = parseDashboardDate(row[hireDateIndex], rawRow[hireDateIndex]);
       if (!date) return false;
       if (selectedMonth && date.getUTCMonth() + 1 !== selectedMonth) return false;
-      if (selectedYear && date.getUTCFullYear() !== selectedYear) return false;
+      if (selectedYear && date.getUTCFullYear() >= selectedYear) return false;
     }
     return true;
   });
