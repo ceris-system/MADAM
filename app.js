@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v31",
+  "./app.js?v=pwa-v35",
   "./styles.css?v=pwa-v8",
   "./login-background.svg",
   "./login.html",
   "./login.js",
   "./admin.html",
-  "./admin.js?v=admin-v5",
+  "./admin.js?v=admin-v6",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -43,7 +43,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   sil: "SIL",
   masterlist: "MASTERLIST",
   attendance: "ATTENDANCE",
-  others: "OTHERS"
+  others: "REPORTS"
 };
 
 const state = {
@@ -60,6 +60,7 @@ const state = {
   headers: [],
   rows: [],
   rawRows: [],
+  masterlistStatusCounts: null,
   rowNumbers: [],
   editingEmpCode: null,
   openingRow: false,
@@ -121,6 +122,8 @@ const els = {
   readOnlyNotice: document.querySelector("#readOnlyNotice"),
   totalCount: document.querySelector("#totalCount"),
   visibleCount: document.querySelector("#visibleCount"),
+  totalCountLabel: document.querySelector("#totalCountLabel"),
+  visibleCountLabel: document.querySelector("#visibleCountLabel"),
   lastUpdated: document.querySelector("#lastUpdated"),
   connectionLabel: document.querySelector("#connectionLabel"),
   detailsDrawer: document.querySelector("#detailsDrawer"),
@@ -239,6 +242,7 @@ function updateDashboardView(dashboard) {
   const showsData = isDataDashboard(dashboard);
   const title = dashboardTitle(dashboard);
   els.dashboardTitle.textContent = title;
+  updateDashboardStats();
   els.manningDashboardView.classList.toggle("hidden", !showsData);
   els.comingSoonView.classList.toggle("hidden", showsData);
   els.comingSoonTitle.textContent = title;
@@ -437,6 +441,13 @@ async function loadSheetData() {
     const data = await api("values", { sheetName: state.sheetName });
     const values = data.values || [];
     state.rawRows = Array.isArray(data.rawValues) ? data.rawValues : values;
+    const statusCounts = data.masterlistStatusCounts;
+    state.masterlistStatusCounts =
+      statusCounts &&
+        Number.isInteger(statusCounts.active) &&
+        Number.isInteger(statusCounts.inactive)
+        ? { active: statusCounts.active, inactive: statusCounts.inactive }
+        : null;
     state.headerRowNumber = detectHeaderRow(values);
     state.headers = state.headerRowNumber
       ? (values[state.headerRowNumber - 1] || []).map((header) => String(header ?? "").trim())
@@ -452,6 +463,7 @@ async function loadSheetData() {
         }
       });
     }
+    const dataWarnings = [];
     if (isEmployeeSummarySheet()) {
       const missingHeaders = isMasterlistDashboard()
         ? getMasterlistColumns().filter((column) => column.index < 0).map((column) => column.label)
@@ -462,9 +474,13 @@ async function loadSheetData() {
           : isConsolidatedSheet()
           ? "Consolidated sheet"
           : "Manning sheet";
-        toast(`${sheetLabel} is missing columns: ${missingHeaders.join(", ")}`);
+        dataWarnings.push(`${sheetLabel} is missing columns: ${missingHeaders.join(", ")}`);
       }
     }
+    if (isMasterlistDashboard() && !state.masterlistStatusCounts) {
+      dataWarnings.push('Could not calculate active/inactive totals from "MASTERLIST TEMPLATE"!AQ6:AQ.');
+    }
+    if (dataWarnings.length) toast(dataWarnings.join(" "));
     renderTable();
     els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
@@ -536,11 +552,11 @@ function clearTableData() {
   state.headers = [];
   state.rows = [];
   state.rawRows = [];
+  state.masterlistStatusCounts = null;
   state.rowNumbers = [];
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
-  els.totalCount.textContent = "0";
-  els.visibleCount.textContent = "0";
+  updateDashboardStats([]);
   els.lastUpdated.textContent = "—";
   els.searchInput.disabled = true;
   updateCrudControls();
@@ -620,6 +636,22 @@ function detectHeaderRow(values) {
   return bestRowNumber;
 }
 
+function updateDashboardStats(visibleRows = filteredRows()) {
+  if (isMasterlistDashboard()) {
+    els.totalCountLabel.textContent = "TOTAL ACTIVE";
+    els.visibleCountLabel.textContent = "TOTAL INACTIVE";
+    const counts = state.masterlistStatusCounts;
+    els.totalCount.textContent = counts ? String(counts.active) : state.headers.length ? "—" : "0";
+    els.visibleCount.textContent = counts ? String(counts.inactive) : state.headers.length ? "—" : "0";
+    return;
+  }
+
+  els.totalCountLabel.textContent = "Total apps";
+  els.visibleCountLabel.textContent = "Visible rows";
+  els.totalCount.textContent = String(state.rows.length);
+  els.visibleCount.textContent = String(visibleRows.length);
+}
+
 function filteredRows() {
   const term = els.searchInput.value.trim().toLowerCase();
   if (!term) return state.rows;
@@ -629,8 +661,7 @@ function filteredRows() {
 function renderTable() {
   const rows = filteredRows();
   const visibleColumns = getVisibleColumns();
-  els.totalCount.textContent = state.rows.length;
-  els.visibleCount.textContent = rows.length;
+  updateDashboardStats(rows);
 
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";

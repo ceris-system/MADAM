@@ -41,9 +41,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3zm11 7H6v11h12zM8 11h3v3H8zm5 0h3v3h-3zm-5 5h3v2H8zm5 0h3v2h-3z" /></svg>
           <span>ATTENDANCE</span>
         </button>
-        <button class="nav-item" type="button" data-dashboard="others" aria-label="Others dashboard">
+        <button class="nav-item" type="button" data-dashboard="others" aria-label="Reports dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>
-          <span>OTHERS</span>
+          <span>REPORTS</span>
         </button>
       </nav>
 
@@ -89,11 +89,11 @@
 
       <section class="stats-grid">
         <article class="stat-card">
-          <span>Total apps</span>
+          <span id="totalCountLabel">Total apps</span>
           <strong id="totalCount">0</strong>
         </article>
         <article class="stat-card">
-          <span>Visible rows</span>
+          <span id="visibleCountLabel">Visible rows</span>
           <strong id="visibleCount">0</strong>
         </article>
         <article class="stat-card">
@@ -238,6 +238,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v31"></script>
+    <script src="app.js?v=pwa-v35"></script>
   </body>
 </html>

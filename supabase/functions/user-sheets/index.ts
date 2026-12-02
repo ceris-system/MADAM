@@ -211,6 +211,21 @@ function findSheet(metadata: SheetMetadata, sheetName: string) {
   return sheet.properties;
 }
 
+function countMasterlistStatusValues(values: unknown): {
+  active: number;
+  inactive: number;
+} {
+  const rows = Array.isArray(values) ? values : [];
+  return rows.reduce((counts, row) => {
+    const status = String(Array.isArray(row) ? row[0] ?? "" : row ?? "")
+      .trim()
+      .toUpperCase();
+    if (status === "ACTIVE") counts.active += 1;
+    else if (status === "SEPARATED") counts.inactive += 1;
+    return counts;
+  }, { active: 0, inactive: 0 });
+}
+
 async function getEmployeeTable(
   spreadsheetId: string,
   sheetName: string,
@@ -651,10 +666,22 @@ Deno.serve(async (request: Request) => {
 
     if (action === "values") {
       const range = sheetRange(sheetName, "A1:Z10000");
+      const masterlistTemplateName = normalizeHeader(assignment.category) === "masterlist"
+        ? metadata.sheets?.find((item) =>
+          normalizeHeader(item.properties?.title) === "masterlisttemplate"
+        )?.properties?.title
+        : undefined;
+      const masterlistStatusPromise = masterlistTemplateName
+        ? googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+            sheetRange(masterlistTemplateName, "AQ6:AQ")
+          }`,
+        ).then((result) => countMasterlistStatusValues(result.values))
+        : Promise.resolve(null);
       const rawQuery = new URLSearchParams({
         valueRenderOption: "UNFORMATTED_VALUE",
       });
-      const [result, rawResult] = await Promise.all([
+      const [result, rawResult, masterlistStatusResult] = await Promise.all([
         googleApi(
           `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
         ),
@@ -663,10 +690,12 @@ Deno.serve(async (request: Request) => {
             encodeURIComponent(spreadsheetId)
           }/values/${range}?${rawQuery}`,
         ),
+        masterlistStatusPromise,
       ]);
       return jsonResponse({
         ...result,
         rawValues: Array.isArray(rawResult.values) ? rawResult.values : [],
+        masterlistStatusCounts: masterlistStatusResult,
       });
     }
 

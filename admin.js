@@ -15,6 +15,11 @@ const adminAccountForm = document.querySelector("#adminAccountForm");
 const adminAccountMessage = document.querySelector("#adminAccountMessage");
 const updateAdminAccountButton = document.querySelector("#updateAdminAccountButton");
 
+function dashboardCategoryLabel(category) {
+  const label = String(category ?? "");
+  return label.toUpperCase() === "OTHERS" ? "REPORTS" : label;
+}
+
 function setFormMessage(element, message, type = "error") {
   element.textContent = message;
   element.classList.toggle("error", type === "error" && Boolean(message));
@@ -87,7 +92,7 @@ async function loadUsers(successMessage = "") {
         const label = document.createElement("span");
         const spreadsheetName = dashboard.spreadsheet_name ||
           dashboard.spreadsheet_id;
-        label.textContent = `${dashboard.category} / ${spreadsheetName} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`;
+        label.textContent = `${dashboardCategoryLabel(dashboard.category)} / ${spreadsheetName} / ${(dashboard.allowed_sheets || [dashboard.sheet_name]).join(", ")}`;
         assignment.appendChild(label);
         const removeButton = document.createElement("button");
         removeButton.type = "button";
@@ -95,7 +100,7 @@ async function loadUsers(successMessage = "") {
         removeButton.textContent = "Remove";
         removeButton.setAttribute(
           "aria-label",
-          `Remove ${spreadsheetName} from ${dashboard.category} for ${user.username}`,
+          `Remove ${spreadsheetName} from ${dashboardCategoryLabel(dashboard.category)} for ${user.username}`,
         );
         removeButton.addEventListener("click", () =>
           removeDashboardAssignment(
@@ -173,7 +178,7 @@ async function removeDashboardAssignment(
     ? " This will leave the account with no dashboard access."
     : "";
   const confirmed = window.confirm(
-    `Remove "${spreadsheetName}" from ${category} for ${username}? This will not delete the Google spreadsheet.${accessImpact}`,
+    `Remove "${spreadsheetName}" from ${dashboardCategoryLabel(category)} for ${username}? This will not delete the Google spreadsheet.${accessImpact}`,
   );
   if (!confirmed) return;
 
@@ -181,7 +186,7 @@ async function removeDashboardAssignment(
   button.textContent = "Removing...";
   try {
     await invokeAdmin("unassign", { userId, category, spreadsheetId });
-    await loadUsers(`${category} spreadsheet was removed from ${username}.`);
+    await loadUsers(`${dashboardCategoryLabel(category)} spreadsheet was removed from ${username}.`);
   } catch (error) {
     setFormMessage(usersMessage, error.message || "Could not remove this dashboard.");
     button.disabled = false;
@@ -309,7 +314,7 @@ assignDashboardForm.addEventListener("submit", async (event) => {
     const assignment = result.assignment;
     setFormMessage(
       assignDashboardMessage,
-      `${assignment.dashboard.category} was ${
+      `${dashboardCategoryLabel(assignment.dashboard.category)} was ${
         assignment.replaced ? "updated for" : "assigned to"
       } ${assignment.user.username}.`,
       "success"
