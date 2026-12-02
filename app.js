@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v35",
+  "./app.js?v=pwa-v37",
   "./styles.css?v=pwa-v8",
   "./login-background.svg",
   "./login.html",
   "./login.js",
   "./admin.html",
-  "./admin.js?v=admin-v6",
+  "./admin.js?v=admin-v7",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -37,6 +37,17 @@ const MASTERLIST_SUMMARY_COLUMNS = [
   { label: "POSITION", aliases: ["POSITION"] },
   { label: "DATE HIRED", aliases: ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"] },
   { label: "EMP STATUS", aliases: ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"] }
+];
+const SIL_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
+const SIL_SHEET_NAME = "MASTERLIST 2026*";
+const SIL_SUMMARY_COLUMNS = [
+  { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
+  { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
+  { label: "FULL NAME", aliases: ["FULL NAME", "EMPLOYEE NAME", "NAME"] },
+  { label: "AREA", aliases: ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"] },
+  { label: "POSITION", aliases: ["POSITION"] },
+  { label: "DATE HIRED", aliases: ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"] },
+  { label: "RATE", aliases: ["RATE"] }
 ];
 const BUILT_IN_DASHBOARD_TITLES = {
   manning: "MANNING",
@@ -230,10 +241,15 @@ function selectDashboardView(dashboard) {
     return;
   }
   const activeSource = getActiveSource();
-  const source = activeSource &&
+  const requestedSilSource = dashboard === "sil"
+    ? dashboardSources.find((item) =>
+      normalizeHeader(item.spreadsheetName) === normalizeHeader(SIL_SPREADSHEET_NAME)
+    )
+    : null;
+  const source = requestedSilSource || (activeSource &&
       dashboardKey(activeSource.category) === dashboard
     ? activeSource
-    : dashboardSources[0];
+    : dashboardSources[0]);
   if (source !== activeSource) selectSource(sourceOptionValue(source));
   else renderSourceOptions();
 }
@@ -398,6 +414,19 @@ async function loadSpreadsheet(id) {
     els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
     els.sheetSelect.innerHTML = "";
+    if (
+      isSilMasterlistSource() &&
+      !state.sheets.some((sheet) =>
+        normalizeHeader(sheet.properties.title) === normalizeHeader(SIL_SHEET_NAME)
+      )
+    ) {
+      setSelectPlaceholder(els.sheetSelect, "Requested SIL tab not assigned");
+      showEmptyState(
+        "SIL tab not assigned",
+        `Ask your master administrator to include "${SIL_SHEET_NAME}" in this dashboard assignment.`,
+      );
+      return false;
+    }
     if (!state.sheets.length) {
       setSelectPlaceholder(els.sheetSelect, "No configured tabs found");
       showEmptyState("No configured tabs found", "None of the tab names configured for this dashboard are available in the spreadsheet. Ask your administrator to update the assignment.");
@@ -412,8 +441,12 @@ async function loadSpreadsheet(id) {
     });
     els.sheetSelect.disabled = false;
     const savedName = state.sheetName;
-    const matchingName = state.sheets.find((sheet) => sheet.properties.title === savedName)
-      || state.sheets.find((sheet) => sheet.properties.title.toLowerCase() === savedName.toLowerCase());
+    const preferredName = isSilMasterlistSource() ? SIL_SHEET_NAME : savedName;
+    const matchingName = state.sheets.find((sheet) =>
+      normalizeHeader(sheet.properties.title) === normalizeHeader(preferredName)
+    ) || state.sheets.find((sheet) =>
+      sheet.properties.title.toLowerCase() === savedName.toLowerCase()
+    );
     els.sheetSelect.value = matchingName?.properties.title || state.sheets[0]?.properties.title || "";
     return await selectSheet(els.sheetSelect.value);
   } catch (error) {
@@ -464,12 +497,16 @@ async function loadSheetData() {
       });
     }
     const dataWarnings = [];
-    if (isEmployeeSummarySheet()) {
-      const missingHeaders = isMasterlistDashboard()
+    if (isEmployeeSummarySheet() || isSilMasterlistSheet()) {
+      const missingHeaders = isSilMasterlistSheet()
+        ? getSilColumns().filter((column) => column.index < 0).map((column) => column.label)
+        : isMasterlistDashboard()
         ? getMasterlistColumns().filter((column) => column.index < 0).map((column) => column.label)
         : EMPLOYEE_SUMMARY_HEADERS.filter((header) => !state.headers.some((item) => normalizeHeader(item) === normalizeHeader(header)));
       if (missingHeaders.length) {
-        const sheetLabel = isMasterlistDashboard()
+        const sheetLabel = isSilMasterlistSheet()
+          ? "SIL sheet"
+          : isMasterlistDashboard()
           ? "Masterlist sheet"
           : isConsolidatedSheet()
           ? "Consolidated sheet"
@@ -1157,7 +1194,15 @@ async function signOut() {
 }
 
 function getMasterlistColumns() {
-  return MASTERLIST_SUMMARY_COLUMNS.map(({ label, aliases }) => ({
+  return getMappedColumns(MASTERLIST_SUMMARY_COLUMNS);
+}
+
+function getSilColumns() {
+  return getMappedColumns(SIL_SUMMARY_COLUMNS);
+}
+
+function getMappedColumns(columns) {
+  return columns.map(({ label, aliases }) => ({
     label,
     index: aliases
       .map((alias) => state.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader(alias)))
@@ -1166,6 +1211,9 @@ function getMasterlistColumns() {
 }
 
 function getVisibleColumns() {
+  if (isSilMasterlistSheet()) {
+    return getSilColumns().filter((column) => column.index >= 0);
+  }
   if (isMasterlistDashboard()) {
     return getMasterlistColumns().filter((column) => column.index >= 0);
   }
@@ -1188,6 +1236,17 @@ function isManningSheet() {
 
 function isMasterlistDashboard() {
   return state.activeDashboard === "masterlist";
+}
+
+function isSilMasterlistSource() {
+  const source = getActiveSource();
+  return state.activeDashboard === "sil" &&
+    normalizeHeader(source?.spreadsheetName) === normalizeHeader(SIL_SPREADSHEET_NAME);
+}
+
+function isSilMasterlistSheet() {
+  return isSilMasterlistSource() &&
+    normalizeHeader(state.sheetName) === normalizeHeader(SIL_SHEET_NAME);
 }
 
 function isConsolidatedSheet() {

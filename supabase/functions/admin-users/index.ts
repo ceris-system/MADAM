@@ -387,6 +387,74 @@ async function assignDashboard(body: Record<string, unknown>) {
   };
 }
 
+async function assignSilToAccountsWithoutExisting(
+  body: Record<string, unknown>,
+) {
+  const allowedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
+  if (allowedSheets.length !== 1 || allowedSheets[0] !== "MASTERLIST 2026*") {
+    throw new HttpError(
+      400,
+      'Bulk SIL assignment only allows the "MASTERLIST 2026*" tab.',
+    );
+  }
+  const spreadsheetId = spreadsheetIdFromInput(
+    body.spreadsheetUrl ?? body.spreadsheetId,
+  );
+  const spreadsheetName = await verifySpreadsheetAccess(
+    spreadsheetId,
+    allowedSheets,
+  );
+  if (
+    normalizeDashboardCategory(spreadsheetName) !==
+      normalizeDashboardCategory("GREAT SOLOMON_MASTERLIST_2026")
+  ) {
+    throw new HttpError(
+      400,
+      'Bulk SIL assignment only allows the "GREAT SOLOMON_MASTERLIST_2026" spreadsheet.',
+    );
+  }
+
+  const users = await listUsers();
+  const usersWithoutSil = users.filter((user) =>
+    !user.dashboards.some((dashboard) =>
+      normalizeDashboardCategory(dashboard.category) === "sil"
+    )
+  );
+  if (!usersWithoutSil.length) {
+    return {
+      spreadsheetName,
+      assignedCount: 0,
+      skippedExistingCount: users.length,
+    };
+  }
+
+  const { data, error } = await adminClient
+    .from("user_dashboards")
+    .insert(usersWithoutSil.map((user) => ({
+      user_id: user.id,
+      category: "SIL",
+      spreadsheet_id: spreadsheetId,
+      spreadsheet_name: spreadsheetName,
+      sheet_name: allowedSheets[0],
+      allowed_sheets: allowedSheets,
+    })))
+    .select("user_id");
+  if (error) {
+    throw new HttpError(
+      error.code === "23505" ? 409 : 500,
+      error.code === "23505"
+        ? "Some accounts received a SIL assignment during this request. Refresh the accounts list and try again."
+        : "Could not assign the SIL spreadsheet to all eligible accounts.",
+    );
+  }
+
+  return {
+    spreadsheetName,
+    assignedCount: data?.length ?? 0,
+    skippedExistingCount: users.length - usersWithoutSil.length,
+  };
+}
+
 async function unassignDashboard(body: Record<string, unknown>) {
   const userId = requiredUserId(body.userId);
   const category = requiredText(body.category, "Dashboard name", 80);
@@ -565,6 +633,11 @@ Deno.serve(async (request: Request) => {
     }
     if (body.action === "assign") {
       return jsonResponse({ assignment: await assignDashboard(body) }, 200);
+    }
+    if (body.action === "assign-all-sil") {
+      return jsonResponse({
+        result: await assignSilToAccountsWithoutExisting(body),
+      }, 200);
     }
     if (body.action === "unassign") {
       return jsonResponse({ removed: await unassignDashboard(body) }, 200);

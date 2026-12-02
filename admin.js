@@ -9,7 +9,11 @@ const usersTableBody = document.querySelector("#usersTableBody");
 const usersMessage = document.querySelector("#usersMessage");
 const assignDashboardForm = document.querySelector("#assignDashboardForm");
 const assignDashboardButton = document.querySelector("#assignDashboardButton");
+const assignAllSilButton = document.querySelector("#assignAllSilButton");
 const assignDashboardMessage = document.querySelector("#assignDashboardMessage");
+const assignmentCategoryInput = document.querySelector("#assignmentCategoryInput");
+const assignmentSpreadsheetInput = document.querySelector("#assignmentSpreadsheetInput");
+const assignmentSheetNamesInput = document.querySelector("#assignmentSheetNamesInput");
 const assignmentUserSelect = document.querySelector("#assignmentUserSelect");
 const adminAccountForm = document.querySelector("#adminAccountForm");
 const adminAccountMessage = document.querySelector("#adminAccountMessage");
@@ -39,6 +43,10 @@ function readSheetNames(value) {
     .filter(Boolean);
 }
 
+function updateBulkSilAssignmentButton() {
+  assignAllSilButton.classList.toggle("hidden", assignmentCategoryInput.value !== "SIL");
+}
+
 async function invokeAdmin(action, payload = {}) {
   const { data, error } = await window.madamSupabase.functions.invoke("admin-users", {
     body: { action, ...payload }
@@ -56,6 +64,9 @@ async function invokeAdmin(action, payload = {}) {
   if (data?.error) throw new Error(data.error);
   return data;
 }
+
+assignmentCategoryInput.addEventListener("change", updateBulkSilAssignmentButton);
+updateBulkSilAssignmentButton();
 
 function renderAssignmentTargets(users) {
   assignmentUserSelect.replaceChildren(new Option("Select an account", ""));
@@ -320,12 +331,54 @@ assignDashboardForm.addEventListener("submit", async (event) => {
       "success"
     );
     assignDashboardForm.reset();
+    updateBulkSilAssignmentButton();
     await loadUsers();
   } catch (error) {
     setFormMessage(assignDashboardMessage, error.message || "Could not assign this spreadsheet.");
   } finally {
     assignDashboardButton.disabled = false;
     assignDashboardButton.textContent = "Assign spreadsheet";
+  }
+});
+
+assignAllSilButton.addEventListener("click", async () => {
+  setFormMessage(assignDashboardMessage, "");
+  if (
+    !assignmentSpreadsheetInput.reportValidity() ||
+    !assignmentSheetNamesInput.reportValidity()
+  ) return;
+
+  const sheetNames = readSheetNames(assignmentSheetNamesInput.value);
+  if (sheetNames.length !== 1 || sheetNames[0] !== "MASTERLIST 2026*") {
+    setFormMessage(
+      assignDashboardMessage,
+      'Bulk SIL assignment requires the single tab "MASTERLIST 2026*".',
+    );
+    return;
+  }
+  if (!window.confirm(
+    "Assign GREAT SOLOMON_MASTERLIST_2026 to all accounts without an existing SIL dashboard? Existing SIL assignments will be left unchanged.",
+  )) return;
+
+  assignAllSilButton.disabled = true;
+  assignAllSilButton.textContent = "Assigning to accounts...";
+  try {
+    const result = await invokeAdmin("assign-all-sil", {
+      spreadsheetUrl: assignmentSpreadsheetInput.value,
+      sheetNames
+    });
+    const summary = result.result;
+    setFormMessage(
+      assignDashboardMessage,
+      `${summary.assignedCount} accounts assigned. ${summary.skippedExistingCount} existing SIL assignments left unchanged.`,
+      "success"
+    );
+    await loadUsers();
+  } catch (error) {
+    setFormMessage(assignDashboardMessage, error.message || "Could not assign SIL to eligible accounts.");
+  } finally {
+    assignAllSilButton.disabled = false;
+    assignAllSilButton.textContent = "Assign SIL to accounts without an existing SIL dashboard";
   }
 });
 
