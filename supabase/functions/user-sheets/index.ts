@@ -665,7 +665,14 @@ Deno.serve(async (request: Request) => {
     const sheet = findSheet(metadata, sheetName);
 
     if (action === "values") {
-      const range = sheetRange(sheetName, "A1:Z10000");
+      const isSilMasterlist = normalizeHeader(assignment.category) === "sil" &&
+        normalizeHeader(assignment.spreadsheet_name) ===
+          "greatsolomonmasterlist2026" &&
+        normalizeHeader(sheetName) === "masterlist2026";
+      const range = sheetRange(
+        sheetName,
+        isSilMasterlist ? "A1:AG10000" : "A1:Z10000",
+      );
       const masterlistTemplateName = normalizeHeader(assignment.category) === "masterlist"
         ? metadata.sheets?.find((item) =>
           normalizeHeader(item.properties?.title) === "masterlisttemplate"

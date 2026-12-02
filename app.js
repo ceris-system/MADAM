@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v37",
+  "./app.js?v=pwa-v39",
   "./styles.css?v=pwa-v8",
   "./login-background.svg",
   "./login.html",
@@ -736,9 +736,11 @@ function renderTable() {
     const realIndex = state.rows.indexOf(row);
     const rawRow = state.rawRows[state.rowNumbers[realIndex] - 1] || [];
     const tr = document.createElement("tr");
-    visibleColumns.forEach(({ index }) => {
+    visibleColumns.forEach(({ index, calculation }) => {
       const td = document.createElement("td");
-      td.textContent = formatDashboardCell(row[index], rawRow[index], state.headers[index]);
+      td.textContent = calculation === "sil-amount"
+        ? calculateSilAmount(row[index], rawRow[index])
+        : formatDashboardCell(row[index], rawRow[index], state.headers[index]);
       td.title = td.textContent;
       tr.appendChild(td);
     });
@@ -1198,7 +1200,26 @@ function getMasterlistColumns() {
 }
 
 function getSilColumns() {
-  return getMappedColumns(SIL_SUMMARY_COLUMNS);
+  const columns = getMappedColumns(SIL_SUMMARY_COLUMNS);
+  const rateColumn = columns.find((column) => column.label === "RATE");
+  if (!rateColumn || rateColumn.index < 0) return columns;
+  return [
+    ...columns,
+    { label: "AMOUNT", index: rateColumn.index, calculation: "sil-amount" }
+  ];
+}
+
+function calculateSilAmount(value, rawValue) {
+  const rateValue = typeof rawValue === "number"
+    ? rawValue
+    : String(value ?? "").replace(/,/g, "").trim();
+  if (rateValue === "") return "";
+  const rate = typeof rateValue === "number" ? rateValue : Number(rateValue);
+  if (!Number.isFinite(rate)) return "";
+  return new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(rate * 5);
 }
 
 function getMappedColumns(columns) {
