@@ -54,6 +54,17 @@ const appendFields = new Set([
   "position",
 ]);
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
+const attendanceCellCategories = new Set([
+  "√",
+  "AB",
+  "LV",
+  "SPD",
+  "NON OPS",
+  "UA",
+  "SL",
+  "EL",
+  "NS",
+]);
 
 function sheetRange(sheetName: string, suffix: string): string {
   return `${
@@ -316,6 +327,50 @@ function uniqueEmployeeRow(table: EmployeeTable, empCode: string): number {
 function hasCellData(value: unknown): boolean {
   if (value === null || value === undefined) return false;
   return String(value).trim() !== "";
+}
+
+function findAttendanceHeader(values: unknown[][]): {
+  rowNumber: number;
+  empCodeColumnIndex: number;
+} {
+  const candidates: Array<{ rowNumber: number; empCodeColumnIndex: number }> = [];
+  for (let rowIndex = 0; rowIndex < Math.min(values.length, 50); rowIndex++) {
+    const row = values[rowIndex] || [];
+    const empCodeColumns = row
+      .map((cell, index) =>
+        ["empcode", "employeecode"].includes(normalizeHeader(cell))
+          ? index
+          : -1
+      )
+      .filter((index) => index >= 0);
+    const hasDateHeader = row.some((cell, index) =>
+      index >= 23 && index <= 387 && hasDateValue(cell)
+    );
+    if (
+      empCodeColumns.length === 1 && empCodeColumns[0] < 23 && hasDateHeader
+    ) {
+      candidates.push({
+        rowNumber: rowIndex + 1,
+        empCodeColumnIndex: empCodeColumns[0],
+      });
+    }
+  }
+  if (candidates.length === 1) return candidates[0];
+  throw new HttpError(
+    400,
+    "Could not uniquely locate the EMPCODE header and date columns in the first 50 rows.",
+  );
+}
+
+function spreadsheetColumnName(columnIndex: number): string {
+  let value = columnIndex + 1;
+  let name = "";
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    value = Math.floor((value - 1) / 26);
+  }
+  return name;
 }
 
 function nextAvailableRowIndex(table: EmployeeTable): number {
@@ -597,10 +652,27 @@ Deno.serve(async (request: Request) => {
     }
     const action = typeof body.action === "string" ? body.action : "";
     if (
-      !["metadata", "values", "options", "append", "update", "delete"]
+      ![
+        "metadata",
+        "values",
+        "options",
+        "append",
+        "update",
+        "delete",
+        "attendanceCellUpdate",
+      ]
         .includes(action)
     ) {
       throw new HttpError(400, "Unsupported spreadsheet action.");
+    }
+    if (
+      action === "attendanceCellUpdate" &&
+      normalizeHeader(assignment.category) !== "attendance"
+    ) {
+      throw new HttpError(
+        403,
+        "Attendance cell editing is only available in the ATTENDANCE dashboard.",
+      );
     }
     const spreadsheetId = assignment.spreadsheet_id;
     const assignedSheetNames: string[] =
@@ -673,6 +745,127 @@ Deno.serve(async (request: Request) => {
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
 
+    if (action === "attendanceCellUpdate") {
+      const columnIndex = body.columnIndex;
+      const value = body.value;
+      const rowCount = sheet.gridProperties?.rowCount;
+      if (
+        typeof rowCount !== "number" || rowCount < 1
+      ) {
+        throw new HttpError(500, "Could not determine the attendance sheet row count.");
+      }
+      if (
+        typeof columnIndex !== "number" || !Number.isInteger(columnIndex) ||
+        columnIndex < 0 || columnIndex > 387
+      ) {
+        throw new HttpError(400, "Choose a valid attendance column.");
+      }
+
+      const empCode = requireEmployeeCode(body.empCode);
+      const headerResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(sheetName, "A1:NX50")
+        }`,
+      );
+      const headerValues = Array.isArray(headerResult.values)
+        ? headerResult.values as unknown[][]
+        : [];
+      const attendanceHeader = findAttendanceHeader(headerValues);
+      const headerRow = headerValues[attendanceHeader.rowNumber - 1] || [];
+      const shiftColumnIndexes = headerRow
+        .map((header, index) =>
+          normalizeHeader(header) === "shift" ? index : -1
+        )
+        .filter((index) => index >= 0);
+      const isShiftColumn = shiftColumnIndexes.length === 1 &&
+        shiftColumnIndexes[0] === columnIndex;
+      const isDateColumn = columnIndex >= 23 && columnIndex <= 387 &&
+        hasDateValue(headerRow[columnIndex]);
+      if (!isShiftColumn && !isDateColumn) {
+        throw new HttpError(
+          400,
+          "Only the SHIFT column and attendance date columns can be edited.",
+        );
+      }
+      if (
+        typeof value !== "string" ||
+        (value !== "" && isShiftColumn &&
+          !["AM", "PM"].includes(value)) ||
+        (value !== "" && isDateColumn &&
+          !attendanceCellCategories.has(value))
+      ) {
+        throw new HttpError(
+          400,
+          isShiftColumn
+            ? "Choose AM or PM for SHIFT."
+            : "Choose a category from the attendance list.",
+        );
+      }
+
+      const lastRowNumber = Math.min(rowCount, 10000);
+      if (attendanceHeader.rowNumber >= lastRowNumber) {
+        throw new HttpError(404, "No employee rows were found in this attendance sheet.");
+      }
+      const empCodeColumn = spreadsheetColumnName(
+        attendanceHeader.empCodeColumnIndex,
+      );
+      const employeeCodesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(
+            sheetName,
+            `${empCodeColumn}${attendanceHeader.rowNumber + 1}:${empCodeColumn}${lastRowNumber}`,
+          )
+        }`,
+      );
+      const employeeCodeRows = Array.isArray(employeeCodesResult.values)
+        ? employeeCodesResult.values as unknown[][]
+        : [];
+      const normalizedEmpCode = empCode.toUpperCase();
+      const matchingRowNumbers = employeeCodeRows.flatMap((row, index) => {
+        const code = String(Array.isArray(row) ? row[0] ?? "" : "")
+          .trim()
+          .toUpperCase();
+        return code === normalizedEmpCode
+          ? [attendanceHeader.rowNumber + index + 1]
+          : [];
+      });
+      if (!matchingRowNumbers.length) {
+        throw new HttpError(404, `No employee was found with EMPCODE "${empCode}".`);
+      }
+      if (matchingRowNumbers.length > 1) {
+        throw new HttpError(
+          409,
+          `EMPCODE "${empCode}" is not unique. Correct the duplicate codes before editing.`,
+        );
+      }
+      const rowNumber = matchingRowNumbers[0];
+      const cellData = value
+        ? { userEnteredValue: { stringValue: value } }
+        : {};
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            requests: [{
+              updateCells: {
+                range: {
+                  sheetId: sheet.sheetId,
+                  startRowIndex: rowNumber - 1,
+                  endRowIndex: rowNumber,
+                  startColumnIndex: columnIndex,
+                  endColumnIndex: columnIndex + 1,
+                },
+                rows: [{ values: [cellData] }],
+                fields: "userEnteredValue",
+              },
+            }],
+          }),
+        },
+      );
+      return jsonResponse({ updated: true, rowNumber });
+    }
+
     if (action === "values") {
       const isSilMasterlist = normalizeHeader(assignment.category) === "sil" &&
         normalizeHeader(assignment.spreadsheet_name) ===
@@ -693,10 +886,14 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(assignment.spreadsheet_name) ===
           "greatsolomonmasterlist2026" &&
         normalizeHeader(sheetName) === "separated";
+      const isAttendanceDashboard =
+        normalizeHeader(assignment.category) === "attendance";
       const range = sheetRange(
         sheetName,
         isSilMasterlist || isReportsSilMasterlist
           ? "A1:AG10000"
+          : isAttendanceDashboard
+          ? "A1:NX10000"
           : isReportsMasterlistTemplate || isReportsSeparatedSheet
           ? "A1:AQ10000"
           : "A1:Z10000",

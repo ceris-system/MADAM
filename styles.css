@@ -462,6 +462,46 @@ th { height: 44px; color: #778196; font-size: 11px; text-transform: uppercase; l
 thead th { position: sticky; top: 0; z-index: 2; background: #fafbfc; }
 td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 tbody tr:hover { background: #fafcff; }
+.table-card.attendance-table th,
+.table-card.attendance-table td {
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.attendance-category-select {
+  width: 100%;
+  min-width: 64px;
+  height: 30px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0 22px 0 6px;
+  appearance: none;
+  -webkit-appearance: none;
+  text-align: center;
+  text-align-last: center;
+}
+.attendance-category-select:focus {
+  border: 1px solid #91a6ea;
+  box-shadow: none;
+}
+.attendance-category-select:disabled { cursor: wait; opacity: .65; }
+.table-card.attendance-table td.attendance-editable-cell { position: relative; }
+.table-card.attendance-table td.attendance-editable-cell:focus-within::after {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid var(--ink);
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+  content: "";
+  pointer-events: none;
+  transform: translateY(-25%);
+}
+.table-card.attendance-table td[data-save-state="saving"] { background: #f2f5ff; }
+.table-card.attendance-table td[data-save-state="saved"] { background: #eaf7ee; }
 .actions { width: 112px; text-align: right; }
 .row-action {
   width: 32px;
