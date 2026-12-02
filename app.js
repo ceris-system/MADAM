@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v42",
+  "./app.js?v=pwa-v43",
   "./styles.css?v=pwa-v11",
   "./login-background.svg",
   "./login.html",
@@ -106,6 +106,8 @@ const els = {
   dashboardNav: document.querySelector(".nav"),
   dashboardTitle: document.querySelector(".topbar h1"),
   sheetSelect: document.querySelector("#sheetSelect"),
+  sectionFilterLabel: document.querySelector("#sectionFilterLabel"),
+  sectionFilterSelect: document.querySelector("#sectionFilterSelect"),
   refreshButton: document.querySelector("#refreshButton"),
   refreshButtonLabel: document.querySelector("#refreshButtonLabel"),
   tableLoading: document.querySelector("#tableLoading"),
@@ -171,6 +173,7 @@ els.rowDialog.addEventListener("close", applyPendingAppUpdate);
 els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
+els.sectionFilterSelect.addEventListener("change", renderTable);
 els.dashboardNav.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
   const button = event.target.closest("button[data-dashboard]");
@@ -509,6 +512,7 @@ async function loadSheetData() {
         }
       });
     }
+    updateSectionFilterOptions();
     updateSilYearOptions();
     const dataWarnings = [];
     if (isEmployeeSummarySheet() || isSilMasterlistSheet()) {
@@ -607,6 +611,7 @@ function clearTableData() {
   state.rowNumbers = [];
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
+  updateSectionFilterOptions();
   updateDashboardStats([]);
   els.lastUpdated.textContent = "—";
   els.searchInput.disabled = true;
@@ -689,7 +694,9 @@ function detectHeaderRow(values) {
 
 function updateDashboardStats(visibleRows = filteredRows()) {
   const isSilReport = isSilMasterlistSheet();
-  els.statsGrid.classList.toggle("hidden", isSilReport);
+  const isReportsDashboard = state.activeDashboard === "others" ||
+    dashboardKey(state.activeDashboard) === "reports";
+  els.statsGrid.classList.toggle("hidden", isSilReport || isReportsDashboard);
   els.silReportPanel.classList.toggle("hidden", !isSilReport);
   if (isSilReport) updateSilReportTotal(visibleRows);
 
@@ -765,6 +772,12 @@ function calculateSilReportTotal(rows) {
 
 function filteredRows() {
   const term = els.searchInput.value.trim().toLowerCase();
+  const sectionFilterIndex = isMainFileSource()
+    ? state.headers.findIndex((header) => normalizeHeader(header) === "section")
+    : -1;
+  const selectedSection = sectionFilterIndex >= 0
+    ? els.sectionFilterSelect.value.trim().toLowerCase()
+    : "";
   const isSilReport = isSilMasterlistSheet();
   const selectedMonth = isSilReport ? Number(els.silMonthSelect.value) || 0 : 0;
   const selectedYear = isSilReport ? Number(els.silYearSelect.value) || 0 : 0;
@@ -782,6 +795,12 @@ function filteredRows() {
     : -1;
   return state.rows.filter((row, index) => {
     if (term && !row.some((cell) => String(cell ?? "").toLowerCase().includes(term))) {
+      return false;
+    }
+    if (
+      selectedSection &&
+      String(row[sectionFilterIndex] ?? "").trim().toLowerCase() !== selectedSection
+    ) {
       return false;
     }
     if (selectedMonth || anniversaryYear) {
@@ -1465,6 +1484,49 @@ function isSilMasterlistSource() {
   const source = getActiveSource();
   return state.activeDashboard === "sil" &&
     normalizeHeader(source?.spreadsheetName) === normalizeHeader(SIL_SPREADSHEET_NAME);
+}
+
+function isMainFileSource() {
+  const source = getActiveSource();
+  return normalizeHeader(source?.spreadsheetName) === "mainfile";
+}
+
+function updateSectionFilterOptions() {
+  const previousValue = els.sectionFilterSelect.value;
+  const showFilter = isMainFileSource();
+  els.sectionFilterLabel.classList.toggle("hidden", !showFilter);
+  els.sectionFilterSelect.innerHTML = "";
+
+  if (!showFilter) {
+    els.sectionFilterSelect.disabled = true;
+    return;
+  }
+
+  const sectionIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "section"
+  );
+  if (sectionIndex < 0) {
+    setSelectPlaceholder(els.sectionFilterSelect, "SECTION column not found");
+    return;
+  }
+
+  const sections = [...new Set(state.rows
+    .map((row) => String(row[sectionIndex] ?? "").trim())
+    .filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const allOption = document.createElement("option");
+  allOption.value = "";
+  allOption.textContent = "All sections";
+  els.sectionFilterSelect.appendChild(allOption);
+  sections.forEach((section) => {
+    const option = document.createElement("option");
+    option.value = section;
+    option.textContent = section;
+    els.sectionFilterSelect.appendChild(option);
+  });
+  els.sectionFilterSelect.disabled = false;
+  els.sectionFilterSelect.value = sections.find((section) =>
+    section.toLowerCase() === previousValue.toLowerCase()
+  ) || "";
 }
 
 function isSilMasterlistSheet() {
