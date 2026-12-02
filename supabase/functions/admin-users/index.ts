@@ -306,7 +306,7 @@ async function assignDashboard(body: Record<string, unknown>) {
   const { data: existingDashboards, error: existingDashboardsError } =
     await adminClient
       .from("user_dashboards")
-      .select("category, spreadsheet_id")
+      .select("category, spreadsheet_id, sheet_name, allowed_sheets")
       .eq("user_id", userId);
   if (existingDashboardsError) {
     throw new HttpError(500, "Could not check the account's existing dashboards.");
@@ -329,17 +329,29 @@ async function assignDashboard(body: Record<string, unknown>) {
     );
   }
   const storedCategory = matchingCategories[0]?.category || category;
-  const allowedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
-  const sheetName = allowedSheets[0];
+  const requestedSheets = requiredSheetNames(body.sheetNames, body.sheetName);
   const spreadsheetId = spreadsheetIdFromInput(
     body.spreadsheetUrl ?? body.spreadsheetId,
   );
-  const spreadsheetName = await verifySpreadsheetAccess(
-    spreadsheetId,
-    allowedSheets,
-  );
   const exactAssignment = matchingCategories.find((item) =>
     item.spreadsheet_id === spreadsheetId
+  );
+  const existingSheets = exactAssignment
+    ? [
+      ...(Array.isArray(exactAssignment.allowed_sheets)
+        ? exactAssignment.allowed_sheets
+        : []),
+      exactAssignment.sheet_name,
+    ].filter((name): name is string => typeof name === "string" && Boolean(name))
+    : [];
+  const allowedSheets = [...new Set([...existingSheets, ...requestedSheets])];
+  if (allowedSheets.length > 50) {
+    throw new HttpError(400, "An assignment can contain up to 50 sheet tabs.");
+  }
+  const sheetName = exactAssignment?.sheet_name || allowedSheets[0];
+  const spreadsheetName = await verifySpreadsheetAccess(
+    spreadsheetId,
+    requestedSheets,
   );
   const replaceTarget = exactAssignment ||
     (!supportsMultipleSpreadsheets ? matchingCategories[0] : undefined);

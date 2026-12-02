@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v65",
-  "./styles.css?v=pwa-v23",
+  "./app.js?v=pwa-v69",
+  "./styles.css?v=pwa-v25",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -42,6 +42,8 @@ const SIL_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
 const SIL_SHEET_NAME = "MASTERLIST 2026*";
 const MEMBER_REPORT_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
 const MASTERLIST_STATUS_COLUMN_INDEX = 42;
+const REPORT_DATE_COLUMN_START_INDEX = 6;
+const REPORT_DATE_COLUMN_END_INDEX = 377;
 const MEMBER_REPORT_SEPARATED_SHEET_NAME = "SEPARATED*";
 const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
@@ -51,6 +53,17 @@ const ATTENDANCE_MASTERLIST_COLUMNS = [
 ];
 const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "SL", "EL", "NS"];
 const ATTENDANCE_SHIFT_OPTIONS = ["AM", "PM"];
+const REPORT_STATUS_LEGEND = [
+  { label: "PRESENT", code: "√" },
+  { label: "UNAUTHORIZED ABSENT", code: "UA" },
+  { label: "ABSENT", code: "AB" },
+  { label: "SICK LEAVE", code: "SL" },
+  { label: "LEAVE", code: "LV" },
+  { label: "EMERGENCY LEAVE", code: "EL" },
+  { label: "SUSPENDED", code: "SPD" },
+  { label: "NO SCHEDULE", code: "NS" },
+  { label: "NON OPS", code: "NON OPS" }
+];
 const SIL_SUMMARY_COLUMNS = [
   { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
@@ -123,6 +136,10 @@ const els = {
   attendanceFromDate: document.querySelector("#attendanceFromDate"),
   attendanceToDateLabel: document.querySelector("#attendanceToDateLabel"),
   attendanceToDate: document.querySelector("#attendanceToDate"),
+  reportsFromDateLabel: document.querySelector("#reportsFromDateLabel"),
+  reportsFromDate: document.querySelector("#reportsFromDate"),
+  reportsToDateLabel: document.querySelector("#reportsToDateLabel"),
+  reportsToDate: document.querySelector("#reportsToDate"),
   sectionFilterLabel: document.querySelector("#sectionFilterLabel"),
   sectionFilterSelect: document.querySelector("#sectionFilterSelect"),
   memberReportView: document.querySelector("#memberReportView"),
@@ -176,6 +193,13 @@ const els = {
   reportsSilYearSelect: document.querySelector("#reportsSilYearSelect"),
   reportsSilChartNotice: document.querySelector("#reportsSilChartNotice"),
   reportsSilChart: document.querySelector("#reportsSilChart"),
+  tableSearchWrap: document.querySelector("#tableSearchWrap"),
+  summaryReportButton: document.querySelector("#summaryReportButton"),
+  summaryReportDialog: document.querySelector("#summaryReportDialog"),
+  closeSummaryReportButton: document.querySelector("#closeSummaryReportButton"),
+  summaryReportHead: document.querySelector("#summaryReportHead"),
+  summaryReportBody: document.querySelector("#summaryReportBody"),
+  summaryReportLegend: document.querySelector("#summaryReportLegend"),
   silPrintButton: document.querySelector("#silPrintButton"),
   silExcelButton: document.querySelector("#silExcelButton"),
   silPdfButton: document.querySelector("#silPdfButton"),
@@ -203,11 +227,21 @@ document.addEventListener("visibilitychange", () => {
 });
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
 els.rowDialog.addEventListener("close", applyPendingAppUpdate);
+els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
 els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
+els.summaryReportButton.addEventListener("click", () => {
+  renderSummaryReport(filteredRows());
+  els.summaryReportDialog.showModal();
+});
+els.closeSummaryReportButton.addEventListener("click", () =>
+  els.summaryReportDialog.close()
+);
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 els.attendanceFromDate.addEventListener("change", renderTable);
 els.attendanceToDate.addEventListener("change", renderTable);
+els.reportsFromDate.addEventListener("change", renderTable);
+els.reportsToDate.addEventListener("change", renderTable);
 els.sectionFilterSelect.addEventListener("change", renderTable);
 els.activeMemberMonth.addEventListener("change", renderTable);
 els.activeMemberYear.addEventListener("change", renderTable);
@@ -318,6 +352,7 @@ function updateDashboardView(dashboard) {
   const isAttendance = dashboard === "attendance";
   els.attendanceFromDateLabel.classList.toggle("hidden", !isAttendance);
   els.attendanceToDateLabel.classList.toggle("hidden", !isAttendance);
+  updateReportsDateFilterVisibility();
   updateMemberReportVisibility();
   updateDashboardStats();
   els.manningDashboardView.classList.toggle("hidden", !showsData);
@@ -374,9 +409,10 @@ function renderSourceOptions() {
 async function loadAssignedDashboard() {
   const { data, error } = await window.madamSupabase
     .from("user_dashboards")
-    .select("category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets")
+    .select("category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets, created_at")
     .eq("user_id", state.user.id)
     .order("category")
+    .order("created_at")
     .order("spreadsheet_name");
   if (error) throw error;
   if (!data?.length) {
@@ -531,6 +567,7 @@ async function loadSpreadsheet(id) {
 async function selectSheet(name) {
   if (!name) return false;
   state.sheetName = name;
+  updateReportsDateFilterVisibility();
   updateMemberReportVisibility();
   updateCrudControls();
   els.searchInput.disabled = false;
@@ -593,6 +630,9 @@ async function loadSheetData() {
     }
     if (isMasterlistDashboard() && !state.masterlistStatusCounts) {
       dataWarnings.push('Could not calculate active/inactive totals from "MASTERLIST TEMPLATE"!AQ6:AQ.');
+    }
+    if (isReportsMainFileReportSheet() && !getReportsDateColumns().length) {
+      dataWarnings.push("The REPORT tab has no date headers in columns G:NN, so the From/To filters cannot filter date columns.");
     }
     if (dataWarnings.length) toast(dataWarnings.join(" "));
     renderTable();
@@ -713,6 +753,13 @@ function clearTableData() {
   state.memberReportNotice = "";
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
+  els.summaryReportHead.replaceChildren();
+  els.summaryReportBody.replaceChildren();
+  els.summaryReportLegend.replaceChildren();
+  const isSummaryReport = isReportsMainFileReportSheet();
+  els.tableSearchWrap.classList.toggle("hidden", isSummaryReport);
+  els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
+  els.tableCard.classList.toggle("reports-summary-table-card", isSummaryReport);
   els.activeMemberTotalHC.textContent = "0";
   els.inactiveMemberTotalHC.textContent = "0";
   els.activeMemberReportBody.replaceChildren();
@@ -759,7 +806,8 @@ async function checkForAppAssetUpdates() {
 
 function reloadForAppUpdate() {
   if (
-    els.rowDialog.open || els.noticeDialog.open || els.confirmDialog.open ||
+    els.rowDialog.open || els.summaryReportDialog.open ||
+    els.noticeDialog.open || els.confirmDialog.open ||
     state.isRefreshing || state.savingRow || state.deletingRow
   ) {
     state.appUpdatePending = true;
@@ -774,7 +822,10 @@ function applyPendingAppUpdate() {
     !state.appUpdatePending || state.isRefreshing || state.savingRow ||
     state.deletingRow
   ) return;
-  if (els.rowDialog.open || els.noticeDialog.open || els.confirmDialog.open) return;
+  if (
+    els.rowDialog.open || els.summaryReportDialog.open ||
+    els.noticeDialog.open || els.confirmDialog.open
+  ) return;
   state.appUpdatePending = false;
   window.location.reload();
 }
@@ -1039,10 +1090,13 @@ function calculateSilReportTotal(rows) {
 
 function filteredRows() {
   const isReportsSil = isReportsSilSheet();
+  const isSummaryReport = isReportsMainFileReportSheet();
   const isAttendance = isAttendanceDashboard();
-  const term = isReportsSil ? "" : els.searchInput.value.trim().toLowerCase();
+  const term = isReportsSil || isSummaryReport
+    ? ""
+    : els.searchInput.value.trim().toLowerCase();
   const sectionFilterIndex = isMainFileSource()
-    ? state.headers.findIndex((header) => normalizeHeader(header) === "section")
+    ? getAreaAssignmentColumnIndex()
     : -1;
   const selectedSection = sectionFilterIndex >= 0
     ? els.sectionFilterSelect.value.trim().toLowerCase()
@@ -1106,6 +1160,10 @@ function filteredRows() {
 function renderTable() {
   const isMemberReport = isReportsMasterlistTemplate();
   const isReportsSil = isReportsSilSheet();
+  const isSummaryReport = isReportsMainFileReportSheet();
+  els.tableSearchWrap.classList.toggle("hidden", isSummaryReport);
+  els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
+  els.tableCard.classList.toggle("reports-summary-table-card", isSummaryReport);
   updateMemberReportVisibility();
   if (isMemberReport) {
     updateDashboardStats([]);
@@ -1123,6 +1181,7 @@ function renderTable() {
 
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
+  if (isSummaryReport) renderSummaryReport(rows);
 
   if (!state.headers.length) {
     els.emptyState.classList.remove("hidden");
@@ -1278,6 +1337,152 @@ function renderTable() {
     }
     els.tableBody.appendChild(tr);
   });
+}
+
+function renderSummaryReport(rows) {
+  els.summaryReportHead.replaceChildren();
+  els.summaryReportBody.replaceChildren();
+  els.summaryReportLegend.replaceChildren();
+
+  const areaIndex = getAreaAssignmentColumnIndex();
+  const shiftIndex = findMemberReportColumnIndex(state.headers, ["SHIFT"]);
+  REPORT_STATUS_LEGEND.forEach(({ label, code }) => {
+    const item = document.createElement("div");
+    item.className = "summary-report-legend-item";
+    const description = document.createElement("span");
+    description.textContent = label;
+    const abbreviation = document.createElement("strong");
+    abbreviation.textContent = code;
+    item.append(description, abbreviation);
+    els.summaryReportLegend.appendChild(item);
+  });
+
+  const shiftNames = new Set(ATTENDANCE_SHIFT_OPTIONS);
+  state.rows.forEach((row) => {
+    const shift = String(row[shiftIndex] ?? "").trim().toUpperCase() ||
+      "UNASSIGNED";
+    shiftNames.add(shift);
+  });
+  const shifts = [...shiftNames].sort((first, second) => {
+    const rank = (shift) => {
+      const standardRank = ATTENDANCE_SHIFT_OPTIONS.indexOf(shift);
+      return standardRank >= 0 ? standardRank : ATTENDANCE_SHIFT_OPTIONS.length;
+    };
+    return rank(first) - rank(second) || first.localeCompare(second);
+  });
+  const columnCount = shifts.length + REPORT_STATUS_LEGEND.length + 2;
+  const firstHeaderRow = document.createElement("tr");
+  const addHeaderCell = (row, label, options = {}) => {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    if (options.colSpan) cell.colSpan = options.colSpan;
+    if (options.rowSpan) cell.rowSpan = options.rowSpan;
+    if (options.title) cell.title = options.title;
+    row.appendChild(cell);
+  };
+  addHeaderCell(firstHeaderRow, "AREA ASSIGNMENT/SECTION", { rowSpan: 2 });
+  addHeaderCell(firstHeaderRow, "TOTAL PER SHIFT", {
+    colSpan: shifts.length,
+    title: "Total attendance status entries for each shift in the selected date range",
+  });
+  addHeaderCell(firstHeaderRow, "STATUS COUNTS", {
+    colSpan: REPORT_STATUS_LEGEND.length,
+  });
+  addHeaderCell(firstHeaderRow, "GRAND TOTAL", { rowSpan: 2 });
+  els.summaryReportHead.appendChild(firstHeaderRow);
+
+  const secondHeaderRow = document.createElement("tr");
+  shifts.forEach((shift) => addHeaderCell(secondHeaderRow, shift));
+  REPORT_STATUS_LEGEND.forEach(({ label, code }) =>
+    addHeaderCell(secondHeaderRow, code, { title: label })
+  );
+  els.summaryReportHead.appendChild(secondHeaderRow);
+
+  if (areaIndex < 0 || shiftIndex < 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = columnCount;
+    cell.textContent = areaIndex < 0
+      ? "AREA ASSIGNMENT/SECTION column not found."
+      : "SHIFT column not found.";
+    row.appendChild(cell);
+    els.summaryReportBody.appendChild(row);
+    return;
+  }
+
+  const dateColumns = getSelectedReportsDateColumns();
+  const groups = new Map();
+  const shiftTotals = new Map(shifts.map((shift) => [shift, 0]));
+  const statusByValue = new Map(REPORT_STATUS_LEGEND.map(({ code }) => [
+    code.replace(/\s+/g, " ").toUpperCase(),
+    code,
+  ]));
+  const grandTotals = new Map(
+    REPORT_STATUS_LEGEND.map(({ code }) => [code, 0]),
+  );
+  rows.forEach((row) => {
+    const area = String(row[areaIndex] ?? "").trim() || "Unassigned";
+    const shift = String(row[shiftIndex] ?? "").trim().toUpperCase() || "Unassigned";
+    const groupKey = area.replace(/\s+/g, " ").toLocaleLowerCase();
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = {
+        area,
+        shiftTotals: new Map(shifts.map((name) => [name, 0])),
+        counts: new Map(REPORT_STATUS_LEGEND.map(({ code }) => [code, 0])),
+      };
+      groups.set(groupKey, group);
+    }
+    dateColumns.forEach(({ index }) => {
+      const value = String(row[index] ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+      const code = statusByValue.get(value);
+      if (!code) return;
+      group.counts.set(code, group.counts.get(code) + 1);
+      grandTotals.set(code, grandTotals.get(code) + 1);
+      if (group.shiftTotals.has(shift)) {
+        group.shiftTotals.set(shift, group.shiftTotals.get(shift) + 1);
+        shiftTotals.set(shift, shiftTotals.get(shift) + 1);
+      }
+    });
+  });
+
+  const sortedGroups = [...groups.values()].sort((first, second) => {
+    return first.area.localeCompare(
+      second.area,
+      undefined,
+      { sensitivity: "base" },
+    );
+  });
+  const appendSummaryRow = (values, className = "") => {
+    const row = document.createElement("tr");
+    if (className) row.className = className;
+    values.forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(value);
+      row.appendChild(cell);
+    });
+    els.summaryReportBody.appendChild(row);
+  };
+  sortedGroups.forEach((group) => {
+    const counts = REPORT_STATUS_LEGEND.map(({ code }) => group.counts.get(code));
+    appendSummaryRow([
+      group.area,
+      ...shifts.map((shift) => group.shiftTotals.get(shift)),
+      ...counts,
+      counts.reduce((total, count) => total + count, 0),
+    ]);
+  });
+
+  const totals = REPORT_STATUS_LEGEND.map(({ code }) => grandTotals.get(code));
+  appendSummaryRow(
+    [
+      "GRAND TOTAL",
+      ...shifts.map((shift) => shiftTotals.get(shift)),
+      ...totals,
+      totals.reduce((sum, count) => sum + count, 0),
+    ],
+    "summary-report-grand-total",
+  );
 }
 
 async function saveAttendanceCell(select, empCode, columnIndex, dateLabel) {
@@ -2145,6 +2350,9 @@ function getVisibleColumns() {
   if (isSilMasterlistSheet() || isReportsSilSheet()) {
     return getSilColumns().filter((column) => column.index >= 0);
   }
+  if (isReportsMainFileReportSheet()) {
+    return getReportsVisibleColumns();
+  }
   if (isAttendanceDashboard()) {
     return getAttendanceMasterlistColumns().filter((column) => column.index >= 0);
   }
@@ -2209,29 +2417,30 @@ function updateMemberReportVisibility() {
 
 function updateSectionFilterOptions() {
   const previousValue = els.sectionFilterSelect.value;
-  const showFilter = isMainFileSource();
-  els.sectionFilterLabel.classList.toggle("hidden", !showFilter);
   els.sectionFilterSelect.innerHTML = "";
 
-  if (!showFilter) {
-    els.sectionFilterSelect.disabled = true;
-    return;
-  }
-
-  const sectionIndex = state.headers.findIndex((header) =>
-    normalizeHeader(header) === "section"
-  );
+  const sectionIndex = isMainFileSource()
+    ? getAreaAssignmentColumnIndex()
+    : -1;
+  const showFilter = sectionIndex >= 0;
+  els.sectionFilterLabel.classList.toggle("hidden", !showFilter);
   if (sectionIndex < 0) {
-    setSelectPlaceholder(els.sectionFilterSelect, "SECTION column not found");
+    setSelectPlaceholder(els.sectionFilterSelect, "No area/section column");
     return;
   }
 
-  const sections = [...new Set(state.rows
-    .map((row) => String(row[sectionIndex] ?? "").trim())
-    .filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const sectionValues = new Map();
+  state.rows.forEach((row) => {
+    const section = String(row[sectionIndex] ?? "").trim().replace(/\s+/g, " ");
+    const key = section.toLocaleLowerCase();
+    if (section && !sectionValues.has(key)) sectionValues.set(key, section);
+  });
+  const sections = [...sectionValues.values()].sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" })
+  );
   const allOption = document.createElement("option");
   allOption.value = "";
-  allOption.textContent = "All sections";
+  allOption.textContent = "All areas/sections";
   els.sectionFilterSelect.appendChild(allOption);
   sections.forEach((section) => {
     const option = document.createElement("option");
@@ -2243,6 +2452,77 @@ function updateSectionFilterOptions() {
   els.sectionFilterSelect.value = sections.find((section) =>
     section.toLowerCase() === previousValue.toLowerCase()
   ) || "";
+}
+
+function getAreaAssignmentColumnIndex() {
+  const aliases = [
+    "AREA ASSIGNMENT/SECTION",
+    "AREA ASSIGNMENT",
+    "SECTION",
+    "AREA",
+  ];
+  return aliases
+    .map((alias) =>
+      state.headers.findIndex((header) =>
+        normalizeHeader(header) === normalizeHeader(alias)
+      )
+    )
+    .find((index) => index >= 0) ?? -1;
+}
+
+function updateReportsDateFilterVisibility() {
+  const showFilters = isReportsMainFileReportSheet();
+  els.reportsFromDateLabel.classList.toggle("hidden", !showFilters);
+  els.reportsToDateLabel.classList.toggle("hidden", !showFilters);
+}
+
+function isReportsMainFileReportSheet() {
+  return state.activeDashboard === "others" &&
+    isMainFileSource() &&
+    normalizeHeader(state.sheetName) === "report";
+}
+
+function getReportsDateColumns() {
+  const rawHeaderRow = state.rawRows[state.headerRowNumber - 1] || [];
+  return state.headers.flatMap((label, index) => {
+    if (
+      index < REPORT_DATE_COLUMN_START_INDEX ||
+      index > REPORT_DATE_COLUMN_END_INDEX
+    ) return [];
+    const date = parseDashboardDate(label, rawHeaderRow[index]);
+    return date ? [{ label, index, date }] : [];
+  });
+}
+
+function getReportsVisibleColumns() {
+  const columns = state.headers.map((label, index) => ({ index, label }));
+  if (!els.reportsFromDate.value && !els.reportsToDate.value) return columns;
+
+  const dateColumns = getReportsDateColumns();
+  const dateColumnIndices = new Set(dateColumns.map((column) => column.index));
+  const selectedDateColumnIndices = new Set(
+    getSelectedReportsDateColumns().map((column) => column.index),
+  );
+  return columns.filter((column) =>
+    !dateColumnIndices.has(column.index) ||
+    selectedDateColumnIndices.has(column.index)
+  );
+}
+
+function getSelectedReportsDateColumns() {
+  const dateColumns = getReportsDateColumns();
+  const fromDate = parseDashboardDate(
+    els.reportsFromDate.value,
+    els.reportsFromDate.value,
+  );
+  const toDate = parseDashboardDate(
+    els.reportsToDate.value,
+    els.reportsToDate.value,
+  );
+  return dateColumns.filter(({ date }) =>
+    (!fromDate || date >= fromDate) &&
+    (!toDate || date <= toDate)
+  );
 }
 
 function isSilMasterlistSheet() {

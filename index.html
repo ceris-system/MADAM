@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v23" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v25" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -89,8 +89,16 @@
           To
           <input id="attendanceToDate" type="date" />
         </label>
+        <label id="reportsFromDateLabel" class="hidden">
+          From
+          <input id="reportsFromDate" type="date" />
+        </label>
+        <label id="reportsToDateLabel" class="hidden">
+          To
+          <input id="reportsToDate" type="date" />
+        </label>
         <label id="sectionFilterLabel" class="hidden">
-          Section
+          Area Assignment/Section
           <select id="sectionFilterSelect" disabled><option value="">All sections</option></select>
         </label>
         <button id="refreshButton" class="secondary-button" type="button" disabled>
@@ -273,10 +281,13 @@
 
       <section id="tableCard" class="table-card">
         <div class="table-toolbar">
-          <div class="search-wrap">
+          <div id="tableSearchWrap" class="search-wrap">
             <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
             <input id="searchInput" type="search" placeholder="Search apps..." disabled />
           </div>
+          <button id="summaryReportButton" class="primary-button compact summary-report-open-button hidden" type="button" aria-haspopup="dialog">
+            SUMMARY REPORT
+          </button>
           <p id="readOnlyNotice" class="read-only-notice hidden" role="status"></p>
           <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
         </div>
@@ -314,6 +325,24 @@
         </div>
       </section>
       </div>
+      <dialog id="summaryReportDialog" class="summary-report-dialog" aria-labelledby="summaryReportDialogTitle">
+        <header class="summary-report-dialog-header">
+          <h2 id="summaryReportDialogTitle">SUMMARY REPORT</h2>
+          <button id="closeSummaryReportButton" class="secondary-button compact" type="button">Close</button>
+        </header>
+        <section id="summaryReportPanel" class="summary-report-panel" aria-label="Attendance summary report">
+          <div class="summary-report-table-scroll">
+            <table class="summary-report-table">
+              <thead id="summaryReportHead"></thead>
+              <tbody id="summaryReportBody"></tbody>
+            </table>
+          </div>
+          <div class="summary-report-legend">
+            <h3>Legend</h3>
+            <div id="summaryReportLegend" class="summary-report-legend-items"></div>
+          </div>
+        </section>
+      </dialog>
       <section id="comingSoonView" class="coming-soon-view hidden" aria-labelledby="comingSoonTitle">
         <div class="coming-soon-panel">
           <div class="empty-icon" aria-hidden="true">
@@ -407,6 +436,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v65"></script>
+    <script src="app.js?v=pwa-v69"></script>
   </body>
 </html>
