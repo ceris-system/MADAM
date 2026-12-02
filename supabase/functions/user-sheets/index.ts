@@ -678,9 +678,23 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(assignment.spreadsheet_name) ===
           "greatsolomonmasterlist2026" &&
         normalizeHeader(sheetName) === "masterlist2026";
+      const isReportsMasterlistTemplate =
+        normalizeHeader(assignment.category) === "others" &&
+        normalizeHeader(assignment.spreadsheet_name) ===
+          "greatsolomonmasterlist2026" &&
+        normalizeHeader(sheetName) === "masterlisttemplate";
+      const isReportsSeparatedSheet =
+        normalizeHeader(assignment.category) === "others" &&
+        normalizeHeader(assignment.spreadsheet_name) ===
+          "greatsolomonmasterlist2026" &&
+        normalizeHeader(sheetName) === "separated";
       const range = sheetRange(
         sheetName,
-        isSilMasterlist ? "A1:AG10000" : "A1:Z10000",
+        isSilMasterlist
+          ? "A1:AG10000"
+          : isReportsMasterlistTemplate || isReportsSeparatedSheet
+          ? "A1:AQ10000"
+          : "A1:Z10000",
       );
       const masterlistTemplateName = normalizeHeader(assignment.category) === "masterlist"
         ? metadata.sheets?.find((item) =>

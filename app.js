@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v43",
-  "./styles.css?v=pwa-v11",
+  "./app.js?v=pwa-v44",
+  "./styles.css?v=pwa-v12",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -40,6 +40,9 @@ const MASTERLIST_SUMMARY_COLUMNS = [
 ];
 const SIL_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
 const SIL_SHEET_NAME = "MASTERLIST 2026*";
+const MEMBER_REPORT_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
+const MEMBER_REPORT_STATUS_COLUMN_INDEX = 42;
+const MEMBER_REPORT_SEPARATED_SHEET_NAME = "SEPARATED*";
 const SIL_SUMMARY_COLUMNS = [
   { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
@@ -73,6 +76,8 @@ const state = {
   rawRows: [],
   masterlistStatusCounts: null,
   rowNumbers: [],
+  memberReportSeparatedTable: null,
+  memberReportNotice: "",
   editingEmpCode: null,
   openingRow: false,
   savingRow: false,
@@ -108,6 +113,15 @@ const els = {
   sheetSelect: document.querySelector("#sheetSelect"),
   sectionFilterLabel: document.querySelector("#sectionFilterLabel"),
   sectionFilterSelect: document.querySelector("#sectionFilterSelect"),
+  memberReportView: document.querySelector("#memberReportView"),
+  memberReportNotice: document.querySelector("#memberReportNotice"),
+  activeMemberMonth: document.querySelector("#activeMemberMonth"),
+  activeMemberYear: document.querySelector("#activeMemberYear"),
+  activeMemberReportBody: document.querySelector("#activeMemberReportBody"),
+  inactiveMemberMonth: document.querySelector("#inactiveMemberMonth"),
+  inactiveMemberYear: document.querySelector("#inactiveMemberYear"),
+  inactiveMemberReportBody: document.querySelector("#inactiveMemberReportBody"),
+  tableCard: document.querySelector("#tableCard"),
   refreshButton: document.querySelector("#refreshButton"),
   refreshButtonLabel: document.querySelector("#refreshButtonLabel"),
   tableLoading: document.querySelector("#tableLoading"),
@@ -174,6 +188,10 @@ els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 els.sectionFilterSelect.addEventListener("change", renderTable);
+els.activeMemberMonth.addEventListener("change", renderTable);
+els.activeMemberYear.addEventListener("change", renderTable);
+els.inactiveMemberMonth.addEventListener("change", renderTable);
+els.inactiveMemberYear.addEventListener("change", renderTable);
 els.dashboardNav.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
   const button = event.target.closest("button[data-dashboard]");
@@ -274,6 +292,7 @@ function updateDashboardView(dashboard) {
   const showsData = isDataDashboard(dashboard);
   const title = dashboardTitle(dashboard);
   els.dashboardTitle.textContent = title;
+  updateMemberReportVisibility();
   updateDashboardStats();
   els.manningDashboardView.classList.toggle("hidden", !showsData);
   els.comingSoonView.classList.toggle("hidden", showsData);
@@ -479,6 +498,7 @@ async function loadSpreadsheet(id) {
 async function selectSheet(name) {
   if (!name) return false;
   state.sheetName = name;
+  updateMemberReportVisibility();
   updateCrudControls();
   els.searchInput.disabled = false;
   return await loadSheetData();
@@ -512,6 +532,7 @@ async function loadSheetData() {
         }
       });
     }
+    await loadMemberReportSeparatedSheet();
     updateSectionFilterOptions();
     updateSilYearOptions();
     const dataWarnings = [];
@@ -544,6 +565,47 @@ async function loadSheetData() {
   } catch (error) {
     toast(error.message || "Could not load spreadsheet data");
     return false;
+  }
+}
+
+async function loadMemberReportSeparatedSheet() {
+  state.memberReportSeparatedTable = null;
+  state.memberReportNotice = "";
+  if (!isReportsMasterlistTemplate()) return;
+
+  const separatedSheet = state.sheets.find((sheet) =>
+    normalizeHeader(sheet.properties?.title) ===
+      normalizeHeader(MEMBER_REPORT_SEPARATED_SHEET_NAME)
+  );
+  if (!separatedSheet) {
+    state.memberReportNotice =
+      'Add the "SEPARATED*" tab to this REPORTS dashboard assignment to show separation reasons.';
+    return;
+  }
+
+  try {
+    const data = await api("values", {
+      sheetName: separatedSheet.properties.title,
+    });
+    const values = Array.isArray(data.values) ? data.values : [];
+    const headerRowNumber = detectHeaderRow(values);
+    if (!headerRowNumber) {
+      state.memberReportNotice =
+        'Could not find headers on the "SEPARATED*" tab.';
+      return;
+    }
+
+    const headers = (values[headerRowNumber - 1] || []).map((header) =>
+      String(header ?? "").trim()
+    );
+    while (headers.length && !headers[headers.length - 1]) headers.pop();
+    const rows = values.slice(headerRowNumber).filter((row) =>
+      row.some((cell) => String(cell ?? "").trim())
+    );
+    state.memberReportSeparatedTable = { headers, rows };
+  } catch (error) {
+    state.memberReportNotice =
+      `Could not load the "SEPARATED*" tab. ${error.message || "Check that the tab is assigned to this REPORTS dashboard."}`;
   }
 }
 
@@ -609,8 +671,13 @@ function clearTableData() {
   state.rawRows = [];
   state.masterlistStatusCounts = null;
   state.rowNumbers = [];
+  state.memberReportSeparatedTable = null;
+  state.memberReportNotice = "";
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
+  els.activeMemberReportBody.replaceChildren();
+  els.inactiveMemberReportBody.replaceChildren();
+  updateMemberReportVisibility();
   updateSectionFilterOptions();
   updateDashboardStats([]);
   els.lastUpdated.textContent = "—";
@@ -821,6 +888,14 @@ function filteredRows() {
 }
 
 function renderTable() {
+  const isMemberReport = isReportsMasterlistTemplate();
+  updateMemberReportVisibility();
+  if (isMemberReport) {
+    updateDashboardStats([]);
+    renderMemberReport();
+    return;
+  }
+
   const rows = filteredRows();
   const visibleColumns = getVisibleColumns();
   updateDashboardStats(rows);
@@ -905,6 +980,214 @@ function renderTable() {
     }
     els.tableBody.appendChild(tr);
   });
+}
+
+function findMemberReportColumnIndex(headers, aliases) {
+  const normalizedAliases = new Set(aliases.map(normalizeHeader));
+  return headers.findIndex((header) =>
+    normalizedAliases.has(normalizeHeader(header))
+  );
+}
+
+function getMemberReportDate(row, rowIndex, dateColumnIndex) {
+  if (dateColumnIndex < 0) return null;
+  const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+  return parseDashboardDate(row[dateColumnIndex], rawRow[dateColumnIndex]);
+}
+
+function getMemberReportRows(status, dateColumnIndex, monthSelect, yearSelect) {
+  const month = Number(monthSelect.value) || 0;
+  const year = Number(yearSelect.value) || 0;
+  return state.rows.flatMap((row, index) => {
+    if (
+      String(row[MEMBER_REPORT_STATUS_COLUMN_INDEX] ?? "").trim().toUpperCase() !==
+        status
+    ) return [];
+    if (!month && !year) return [{ row, index }];
+    const date = getMemberReportDate(row, index, dateColumnIndex);
+    if (!date) return [];
+    if (month && date.getUTCMonth() + 1 !== month) return [];
+    if (year && date.getUTCFullYear() !== year) return [];
+    return [{ row, index }];
+  });
+}
+
+function updateMemberReportYearOptions(select, status, dateColumnIndex) {
+  const previousValue = select.value;
+  const years = [...new Set(state.rows.flatMap((row, index) => {
+    if (
+      String(row[MEMBER_REPORT_STATUS_COLUMN_INDEX] ?? "").trim().toUpperCase() !==
+        status
+    ) return [];
+    const date = getMemberReportDate(row, index, dateColumnIndex);
+    return date ? [date.getUTCFullYear()] : [];
+  }))].sort((a, b) => a - b);
+
+  select.replaceChildren(new Option("All years", ""));
+  years.forEach((year) => select.add(new Option(String(year), String(year))));
+  select.value = years.includes(Number(previousValue)) ? previousValue : "";
+}
+
+function renderMemberReportRows(tbody, rows, emptyMessage) {
+  tbody.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = tbody.closest("table").tHead.rows[0].cells.length;
+    td.textContent = emptyMessage;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+
+  rows.forEach((values) => {
+    const tr = document.createElement("tr");
+    values.forEach((value) => {
+      const td = document.createElement("td");
+      td.textContent = String(value ?? "");
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+function renderMemberReport() {
+  const areaIndex = findMemberReportColumnIndex(state.headers, [
+    "AREA",
+    "AREA ASSIGNMENT/SECTION",
+    "AREA ASSIGNMENT",
+    "SECTION",
+  ]);
+  const hireDateIndex = findMemberReportColumnIndex(state.headers, [
+    "DATE HIRED",
+    "DATE OF HIRE",
+    "HIRING DATE",
+  ]);
+  const lastDayIndex = findMemberReportColumnIndex(state.headers, [
+    "LAST DAY",
+  ]);
+  const employeeCodeIndex = findMemberReportColumnIndex(state.headers, [
+    "EMPCODE",
+    "EMPLOYEE CODE",
+    "EMP CODE",
+  ]);
+  const warnings = state.memberReportNotice ? [state.memberReportNotice] : [];
+
+  if (areaIndex < 0) {
+    warnings.push('The "MASTERLIST TEMPLATE" tab needs an AREA column.');
+    renderMemberReportRows(
+      els.activeMemberReportBody,
+      [],
+      "AREA column not found.",
+    );
+    renderMemberReportRows(
+      els.inactiveMemberReportBody,
+      [],
+      "AREA column not found.",
+    );
+    els.memberReportNotice.textContent = [...new Set(warnings)].join(" ");
+    els.memberReportNotice.classList.remove("hidden");
+    return;
+  }
+  if (state.headers.length <= MEMBER_REPORT_STATUS_COLUMN_INDEX) {
+    warnings.push('The status column AQ was not found on "MASTERLIST TEMPLATE".');
+  }
+  if (hireDateIndex < 0) warnings.push("The DATE HIRED column is required for the active member filters.");
+  if (lastDayIndex < 0) warnings.push("The LAST DAY column is required for the inactive member filters.");
+
+  updateMemberReportYearOptions(
+    els.activeMemberYear,
+    "ACTIVE",
+    hireDateIndex,
+  );
+  updateMemberReportYearOptions(
+    els.inactiveMemberYear,
+    "SEPARATED",
+    lastDayIndex,
+  );
+
+  const activeRows = getMemberReportRows(
+    "ACTIVE",
+    hireDateIndex,
+    els.activeMemberMonth,
+    els.activeMemberYear,
+  );
+  const activeGroups = new Map();
+  activeRows.forEach(({ row }) => {
+    const area = String(row[areaIndex] ?? "").trim() || "No area recorded";
+    activeGroups.set(area, (activeGroups.get(area) || 0) + 1);
+  });
+  const activeOutput = [...activeGroups.entries()]
+    .sort(([areaA], [areaB]) => areaA.localeCompare(areaB));
+  renderMemberReportRows(
+    els.activeMemberReportBody,
+    activeOutput,
+    "No active members match this filter.",
+  );
+
+  const separatedTable = state.memberReportSeparatedTable;
+  const separatedCodeIndex = separatedTable
+    ? findMemberReportColumnIndex(separatedTable.headers, [
+      "EMPCODE",
+      "EMPLOYEE CODE",
+      "EMP CODE",
+    ])
+    : -1;
+  const reasonIndex = separatedTable
+    ? findMemberReportColumnIndex(separatedTable.headers, [
+      "REASON OF SEPARATION",
+    ])
+    : -1;
+  const reasonsByEmployeeCode = new Map();
+  if (employeeCodeIndex < 0) {
+    warnings.push("The EMPCODE column is required to match inactive members with SEPARATED* reasons.");
+  } else if (separatedTable && separatedCodeIndex >= 0 && reasonIndex >= 0) {
+    separatedTable.rows.forEach((row) => {
+      const employeeCode = String(row[separatedCodeIndex] ?? "").trim().toUpperCase();
+      const reason = String(row[reasonIndex] ?? "").trim();
+      if (employeeCode && reason && !reasonsByEmployeeCode.has(employeeCode)) {
+        reasonsByEmployeeCode.set(employeeCode, reason);
+      }
+    });
+  } else if (separatedTable) {
+    warnings.push('The "SEPARATED*" tab needs EMPCODE and REASON OF SEPARATION columns.');
+  }
+
+  const inactiveRows = getMemberReportRows(
+    "SEPARATED",
+    lastDayIndex,
+    els.inactiveMemberMonth,
+    els.inactiveMemberYear,
+  );
+  let missingReasonCount = 0;
+  const inactiveGroups = new Map();
+  inactiveRows.forEach(({ row }) => {
+    const area = String(row[areaIndex] ?? "").trim() || "No area recorded";
+    const employeeCode = String(row[employeeCodeIndex] ?? "").trim().toUpperCase();
+    const reason = reasonsByEmployeeCode.get(employeeCode) || "Reason not found";
+    if (reason === "Reason not found") missingReasonCount += 1;
+    const key = JSON.stringify([area, reason]);
+    const group = inactiveGroups.get(key);
+    if (group) group.count += 1;
+    else inactiveGroups.set(key, { area, reason, count: 1 });
+  });
+  if (missingReasonCount) {
+    warnings.push(`${missingReasonCount} inactive member(s) have no matching reason in SEPARATED*.`);
+  }
+  const inactiveOutput = [...inactiveGroups.values()]
+    .sort((groupA, groupB) =>
+      groupA.area.localeCompare(groupB.area) ||
+      groupA.reason.localeCompare(groupB.reason)
+    )
+    .map(({ area, reason, count }) => [area, count, reason]);
+  renderMemberReportRows(
+    els.inactiveMemberReportBody,
+    inactiveOutput,
+    "No inactive members match this filter.",
+  );
+
+  els.memberReportNotice.textContent = [...new Set(warnings)].join(" ");
+  els.memberReportNotice.classList.toggle("hidden", warnings.length === 0);
 }
 
 async function openRowDialog(rowIndex = null) {
@@ -1489,6 +1772,20 @@ function isSilMasterlistSource() {
 function isMainFileSource() {
   const source = getActiveSource();
   return normalizeHeader(source?.spreadsheetName) === "mainfile";
+}
+
+function isReportsMasterlistTemplate() {
+  const source = getActiveSource();
+  return state.activeDashboard === "others" &&
+    normalizeHeader(source?.spreadsheetName) ===
+      normalizeHeader(MEMBER_REPORT_SPREADSHEET_NAME) &&
+    normalizeHeader(state.sheetName) === "masterlisttemplate";
+}
+
+function updateMemberReportVisibility() {
+  const isMemberReport = isReportsMasterlistTemplate();
+  els.memberReportView.classList.toggle("hidden", !isMemberReport);
+  els.tableCard.classList.toggle("hidden", isMemberReport);
 }
 
 function updateSectionFilterOptions() {

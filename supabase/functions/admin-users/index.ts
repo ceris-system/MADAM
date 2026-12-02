@@ -315,8 +315,10 @@ async function assignDashboard(body: Record<string, unknown>) {
     normalizeDashboardCategory(item.category) ===
       normalizeDashboardCategory(category)
   );
-  const isManningDashboard = normalizeDashboardCategory(category) === "manning";
-  if (!isManningDashboard && matchingCategories.length > 1) {
+  const supportsMultipleSpreadsheets = ["manning", "others"].includes(
+    normalizeDashboardCategory(category),
+  );
+  if (!supportsMultipleSpreadsheets && matchingCategories.length > 1) {
     throw new HttpError(
       409,
       `The account has multiple ${category} assignments. Remove the duplicates before updating this dashboard.`,
@@ -336,7 +338,7 @@ async function assignDashboard(body: Record<string, unknown>) {
     item.spreadsheet_id === spreadsheetId
   );
   const replaceTarget = exactAssignment ||
-    (!isManningDashboard ? matchingCategories[0] : undefined);
+    (!supportsMultipleSpreadsheets ? matchingCategories[0] : undefined);
   const assignmentValues = {
     spreadsheet_id: spreadsheetId,
     spreadsheet_name: spreadsheetName,

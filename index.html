@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v11" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v12" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -143,7 +143,81 @@
         </div>
       </section>
 
-      <section class="table-card">
+      <section id="memberReportView" class="member-report-view hidden" aria-label="Active and inactive member reports">
+        <p id="memberReportNotice" class="member-report-notice hidden" role="status"></p>
+        <article class="member-report-section">
+          <div class="member-report-heading">
+            <h2>ACTIVE MEMBER</h2>
+            <div class="member-report-filters">
+              <label>
+                Month
+                <select id="activeMemberMonth">
+                  <option value="">All months</option>
+                  <option value="1">January</option>
+                  <option value="2">February</option>
+                  <option value="3">March</option>
+                  <option value="4">April</option>
+                  <option value="5">May</option>
+                  <option value="6">June</option>
+                  <option value="7">July</option>
+                  <option value="8">August</option>
+                  <option value="9">September</option>
+                  <option value="10">October</option>
+                  <option value="11">November</option>
+                  <option value="12">December</option>
+                </select>
+              </label>
+              <label>
+                Year
+                <select id="activeMemberYear"><option value="">All years</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="member-report-table-scroll">
+            <table>
+              <thead><tr><th>AREA</th><th>HC</th></tr></thead>
+              <tbody id="activeMemberReportBody"></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="member-report-section">
+          <div class="member-report-heading">
+            <h2>INACTIVE MEMBER</h2>
+            <div class="member-report-filters">
+              <label>
+                Month
+                <select id="inactiveMemberMonth">
+                  <option value="">All months</option>
+                  <option value="1">January</option>
+                  <option value="2">February</option>
+                  <option value="3">March</option>
+                  <option value="4">April</option>
+                  <option value="5">May</option>
+                  <option value="6">June</option>
+                  <option value="7">July</option>
+                  <option value="8">August</option>
+                  <option value="9">September</option>
+                  <option value="10">October</option>
+                  <option value="11">November</option>
+                  <option value="12">December</option>
+                </select>
+              </label>
+              <label>
+                Year
+                <select id="inactiveMemberYear"><option value="">All years</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="member-report-table-scroll">
+            <table>
+              <thead><tr><th>AREA</th><th>HC</th><th>REASON</th></tr></thead>
+              <tbody id="inactiveMemberReportBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section id="tableCard" class="table-card">
         <div class="table-toolbar">
           <div class="search-wrap">
             <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
@@ -279,6 +353,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v43"></script>
+    <script src="app.js?v=pwa-v44"></script>
   </body>
 </html>
