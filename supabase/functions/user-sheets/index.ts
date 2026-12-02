@@ -64,6 +64,7 @@ const attendanceCellCategories = new Set([
   "SL",
   "EL",
   "NS",
+  "RDOD",
 ]);
 
 function sheetRange(sheetName: string, suffix: string): string {

@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v69",
-  "./styles.css?v=pwa-v25",
+  "./app.js?v=pwa-v71",
+  "./styles.css?v=pwa-v26",
   "./login-background.svg",
   "./login.html",
   "./login.js",
@@ -51,7 +51,7 @@ const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "AREA", aliases: ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"] },
   { label: "SHIFT", aliases: ["SHIFT"] }
 ];
-const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "SL", "EL", "NS"];
+const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "SL", "EL", "NS", "RDOD"];
 const ATTENDANCE_SHIFT_OPTIONS = ["AM", "PM"];
 const REPORT_STATUS_LEGEND = [
   { label: "PRESENT", code: "√" },
@@ -62,7 +62,8 @@ const REPORT_STATUS_LEGEND = [
   { label: "EMERGENCY LEAVE", code: "EL" },
   { label: "SUSPENDED", code: "SPD" },
   { label: "NO SCHEDULE", code: "NS" },
-  { label: "NON OPS", code: "NON OPS" }
+  { label: "NON OPS", code: "NON OPS" },
+  { label: "RDOD", code: "RDOD" }
 ];
 const SIL_SUMMARY_COLUMNS = [
   { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
@@ -99,6 +100,8 @@ const state = {
   rowNumbers: [],
   memberReportSeparatedTable: null,
   memberReportNotice: "",
+  reportsClientRequiredByArea: new Map(),
+  reportsClientRequiredNotice: "",
   editingEmpCode: null,
   openingRow: false,
   savingRow: false,
@@ -200,6 +203,7 @@ const els = {
   summaryReportHead: document.querySelector("#summaryReportHead"),
   summaryReportBody: document.querySelector("#summaryReportBody"),
   summaryReportLegend: document.querySelector("#summaryReportLegend"),
+  summaryReportNotice: document.querySelector("#summaryReportNotice"),
   silPrintButton: document.querySelector("#silPrintButton"),
   silExcelButton: document.querySelector("#silExcelButton"),
   silPdfButton: document.querySelector("#silPdfButton"),
@@ -603,6 +607,7 @@ async function loadSheetData() {
       });
     }
     await loadMemberReportSeparatedSheet();
+    await loadReportsClientRequiredByArea();
     updateSectionFilterOptions();
     updateSilYearOptions();
     updateAttendanceDateDefaults();
@@ -687,6 +692,80 @@ async function loadMemberReportSeparatedSheet() {
   }
 }
 
+async function loadReportsClientRequiredByArea() {
+  state.reportsClientRequiredByArea = new Map();
+  state.reportsClientRequiredNotice = "";
+  if (!isReportsMainFileReportSheet()) return;
+
+  const summarySheet = state.sheets.find((sheet) =>
+    ["summary", "summarysheet"].includes(
+      normalizeHeader(sheet.properties?.title),
+    )
+  );
+  if (!summarySheet) {
+    state.reportsClientRequiredNotice =
+      'The "SUMMARY" tab is not assigned to this REPORTS dashboard.';
+    return;
+  }
+
+  try {
+    const data = await api("values", {
+      sheetName: summarySheet.properties.title,
+    });
+    const values = Array.isArray(data.values) ? data.values : [];
+    const headerRowNumber = detectHeaderRow(values);
+    if (!headerRowNumber) {
+      state.reportsClientRequiredNotice =
+        'Could not find headers on the "SUMMARY" tab.';
+      return;
+    }
+
+    const headers = (values[headerRowNumber - 1] || []).map((header) =>
+      String(header ?? "").trim()
+    );
+    const areaIndex = getAreaAssignmentColumnIndexFor(headers);
+    const clientRequiredIndex = findMemberReportColumnIndex(headers, [
+      "CLIENT REQUIRED",
+      "CLIENT REQUIREMENT",
+      "CLIENT REQ",
+      "CLIENT REQUIRED PER AREA ASSIGNMENT/SECTION",
+      "CLIENT REQUIRED PER AREA",
+    ]);
+    if (areaIndex < 0 || clientRequiredIndex < 0) {
+      state.reportsClientRequiredNotice = areaIndex < 0
+        ? 'The "SUMMARY" tab needs an AREA ASSIGNMENT/SECTION column.'
+        : 'The "SUMMARY" tab needs a CLIENT REQUIRED column.';
+      return;
+    }
+
+    const conflictingAreaKeys = new Set();
+    const conflictingAreas = [];
+    values.slice(headerRowNumber).forEach((row) => {
+      const key = normalizeAreaAssignment(row[areaIndex]);
+      const clientRequired = String(row[clientRequiredIndex] ?? "").trim();
+      if (!key || !clientRequired || conflictingAreaKeys.has(key)) return;
+      if (!state.reportsClientRequiredByArea.has(key)) {
+        state.reportsClientRequiredByArea.set(key, clientRequired);
+      } else if (state.reportsClientRequiredByArea.get(key) !== clientRequired) {
+        state.reportsClientRequiredByArea.delete(key);
+        conflictingAreaKeys.add(key);
+        conflictingAreas.push(String(row[areaIndex] ?? "").trim());
+      }
+    });
+    if (conflictingAreas.length) {
+      const listedAreas = conflictingAreas.slice(0, 5).join(", ");
+      const additionalCount = conflictingAreas.length - 5;
+      state.reportsClientRequiredNotice =
+        `Conflicting CLIENT REQUIRED values were found on the SUMMARY tab for: ${listedAreas}${
+          additionalCount > 0 ? ` and ${additionalCount} more` : ""
+        }. These values are not shown.`;
+    }
+  } catch (error) {
+    state.reportsClientRequiredNotice =
+      `Could not load client requirements from the "SUMMARY" tab. ${error.message || "Check the tab assignment and try again."}`;
+  }
+}
+
 function startTableProgress() {
   clearInterval(state.tableProgressTimer);
   clearTimeout(state.tableProgressHideTimer);
@@ -751,11 +830,15 @@ function clearTableData() {
   state.rowNumbers = [];
   state.memberReportSeparatedTable = null;
   state.memberReportNotice = "";
+  state.reportsClientRequiredByArea = new Map();
+  state.reportsClientRequiredNotice = "";
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
   els.summaryReportHead.replaceChildren();
   els.summaryReportBody.replaceChildren();
   els.summaryReportLegend.replaceChildren();
+  els.summaryReportNotice.textContent = "";
+  els.summaryReportNotice.classList.add("hidden");
   const isSummaryReport = isReportsMainFileReportSheet();
   els.tableSearchWrap.classList.toggle("hidden", isSummaryReport);
   els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
@@ -1344,6 +1427,11 @@ function renderSummaryReport(rows) {
   els.summaryReportBody.replaceChildren();
   els.summaryReportLegend.replaceChildren();
 
+  let notice = state.reportsClientRequiredNotice;
+  const setNotice = () => {
+    els.summaryReportNotice.textContent = notice;
+    els.summaryReportNotice.classList.toggle("hidden", !notice);
+  };
   const areaIndex = getAreaAssignmentColumnIndex();
   const shiftIndex = findMemberReportColumnIndex(state.headers, ["SHIFT"]);
   REPORT_STATUS_LEGEND.forEach(({ label, code }) => {
@@ -1370,7 +1458,7 @@ function renderSummaryReport(rows) {
     };
     return rank(first) - rank(second) || first.localeCompare(second);
   });
-  const columnCount = shifts.length + REPORT_STATUS_LEGEND.length + 2;
+  const columnCount = shifts.length + REPORT_STATUS_LEGEND.length + 3;
   const firstHeaderRow = document.createElement("tr");
   const addHeaderCell = (row, label, options = {}) => {
     const cell = document.createElement("th");
@@ -1381,6 +1469,10 @@ function renderSummaryReport(rows) {
     row.appendChild(cell);
   };
   addHeaderCell(firstHeaderRow, "AREA ASSIGNMENT/SECTION", { rowSpan: 2 });
+  addHeaderCell(firstHeaderRow, "CLIENT REQUIRED", {
+    rowSpan: 2,
+    title: 'Client requirement loaded from the "SUMMARY" tab',
+  });
   addHeaderCell(firstHeaderRow, "TOTAL PER SHIFT", {
     colSpan: shifts.length,
     title: "Total attendance status entries for each shift in the selected date range",
@@ -1407,6 +1499,7 @@ function renderSummaryReport(rows) {
       : "SHIFT column not found.";
     row.appendChild(cell);
     els.summaryReportBody.appendChild(row);
+    setNotice();
     return;
   }
 
@@ -1423,7 +1516,7 @@ function renderSummaryReport(rows) {
   rows.forEach((row) => {
     const area = String(row[areaIndex] ?? "").trim() || "Unassigned";
     const shift = String(row[shiftIndex] ?? "").trim().toUpperCase() || "Unassigned";
-    const groupKey = area.replace(/\s+/g, " ").toLocaleLowerCase();
+    const groupKey = normalizeAreaAssignment(area);
     let group = groups.get(groupKey);
     if (!group) {
       group = {
@@ -1463,20 +1556,47 @@ function renderSummaryReport(rows) {
     });
     els.summaryReportBody.appendChild(row);
   };
+  let clientRequiredTotal = 0;
+  let canShowClientRequiredTotal = sortedGroups.length > 0;
+  const missingClientRequiredAreas = [];
   sortedGroups.forEach((group) => {
     const counts = REPORT_STATUS_LEGEND.map(({ code }) => group.counts.get(code));
+    const clientRequired = state.reportsClientRequiredByArea.get(
+      normalizeAreaAssignment(group.area),
+    );
+    if (clientRequired === undefined) {
+      canShowClientRequiredTotal = false;
+      missingClientRequiredAreas.push(group.area);
+    } else {
+      const numericValue = Number(clientRequired.replace(/,/g, ""));
+      if (clientRequired.trim() && Number.isFinite(numericValue)) {
+        clientRequiredTotal += numericValue;
+      } else {
+        canShowClientRequiredTotal = false;
+      }
+    }
     appendSummaryRow([
       group.area,
+      clientRequired ?? "—",
       ...shifts.map((shift) => group.shiftTotals.get(shift)),
       ...counts,
       counts.reduce((total, count) => total + count, 0),
     ]);
   });
+  if (!notice && missingClientRequiredAreas.length) {
+    const listedAreas = missingClientRequiredAreas.slice(0, 5).join(", ");
+    const additionalCount = missingClientRequiredAreas.length - 5;
+    notice = `No CLIENT REQUIRED value found on the SUMMARY tab for: ${listedAreas}${
+      additionalCount > 0 ? ` and ${additionalCount} more` : ""
+    }.`;
+  }
+  setNotice();
 
   const totals = REPORT_STATUS_LEGEND.map(({ code }) => grandTotals.get(code));
   appendSummaryRow(
     [
       "GRAND TOTAL",
+      canShowClientRequiredTotal ? clientRequiredTotal : "—",
       ...shifts.map((shift) => shiftTotals.get(shift)),
       ...totals,
       totals.reduce((sum, count) => sum + count, 0),
@@ -2455,6 +2575,10 @@ function updateSectionFilterOptions() {
 }
 
 function getAreaAssignmentColumnIndex() {
+  return getAreaAssignmentColumnIndexFor(state.headers);
+}
+
+function getAreaAssignmentColumnIndexFor(headers) {
   const aliases = [
     "AREA ASSIGNMENT/SECTION",
     "AREA ASSIGNMENT",
@@ -2463,11 +2587,15 @@ function getAreaAssignmentColumnIndex() {
   ];
   return aliases
     .map((alias) =>
-      state.headers.findIndex((header) =>
+      headers.findIndex((header) =>
         normalizeHeader(header) === normalizeHeader(alias)
       )
     )
     .find((index) => index >= 0) ?? -1;
+}
+
+function normalizeAreaAssignment(value) {
+  return String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
 }
 
 function updateReportsDateFilterVisibility() {
