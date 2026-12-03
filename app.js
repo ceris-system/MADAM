@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v72",
+  "./app.js?v=pwa-v76",
   "./styles.css?v=pwa-v27",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v8",
+  "./admin.js?v=admin-v9",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -80,7 +80,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   masterlist: "MASTERLIST",
   attendance: "ATTENDANCE",
   others: "REPORTS",
-  "dashboard 1": "DASHBOARD 1",
+  "dashboard 1": "M.O.M",
   "dashboard 2": "DASHBOARD 2",
   "dashboard 3": "DASHBOARD 3",
   "dashboard 4": "DASHBOARD 4"
@@ -143,6 +143,8 @@ const els = {
   attendanceFromDate: document.querySelector("#attendanceFromDate"),
   attendanceToDateLabel: document.querySelector("#attendanceToDateLabel"),
   attendanceToDate: document.querySelector("#attendanceToDate"),
+  momDateFilterLabel: document.querySelector("#momDateFilterLabel"),
+  momDateFilter: document.querySelector("#momDateFilter"),
   reportsFromDateLabel: document.querySelector("#reportsFromDateLabel"),
   reportsFromDate: document.querySelector("#reportsFromDate"),
   reportsToDateLabel: document.querySelector("#reportsToDateLabel"),
@@ -248,6 +250,13 @@ els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 els.attendanceFromDate.addEventListener("change", renderTable);
 els.attendanceToDate.addEventListener("change", renderTable);
+els.momDateFilter.addEventListener("change", () => {
+  if (els.momDateFilter.value && getMomDateColumnIndex() < 0) {
+    els.momDateFilter.value = "";
+    toast('The selected M.O.M sheet has no "DATE/WEEK" column, so the date filter could not be applied.');
+  }
+  renderTable();
+});
 els.reportsFromDate.addEventListener("change", renderTable);
 els.reportsToDate.addEventListener("change", renderTable);
 els.sectionFilterSelect.addEventListener("change", renderTable);
@@ -305,6 +314,10 @@ function dashboardKey(category) {
   return String(category ?? "").trim().toLowerCase();
 }
 
+function getMomDateColumnIndex() {
+  return findMemberReportColumnIndex(state.headers, ["DATE/WEEK", "DATE"]);
+}
+
 function dashboardTitle(dashboard) {
   return BUILT_IN_DASHBOARD_TITLES[dashboard] ||
     dashboard;
@@ -358,6 +371,10 @@ function updateDashboardView(dashboard) {
   const title = dashboardTitle(dashboard);
   els.dashboardTitle.textContent = title;
   const isAttendance = dashboard === "attendance";
+  els.momDateFilterLabel.classList.toggle(
+    "hidden",
+    dashboardKey(dashboard) !== "dashboard 1",
+  );
   els.attendanceFromDateLabel.classList.toggle("hidden", !isAttendance);
   els.attendanceToDateLabel.classList.toggle("hidden", !isAttendance);
   updateReportsDateFilterVisibility();
@@ -943,9 +960,10 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   const isAttendance = isAttendanceDashboard();
   const isReportsDashboard = state.activeDashboard === "others" ||
     dashboardKey(state.activeDashboard) === "reports";
+  const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   els.statsGrid.classList.toggle(
     "hidden",
-    isSilReport || isReportsDashboard || isAttendance,
+    isSilReport || isReportsDashboard || isAttendance || isMomDashboard,
   );
   els.tableCard.classList.toggle("attendance-table", isAttendance);
   els.silReportPanel.classList.toggle("hidden", !isSilReport);
@@ -1179,6 +1197,11 @@ function filteredRows() {
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
   const isAttendance = isAttendanceDashboard();
+  const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
+  const selectedMomDate = isMomDashboard ? els.momDateFilter.value : "";
+  const momDateIndex = selectedMomDate
+    ? getMomDateColumnIndex()
+    : -1;
   const term = isReportsSil || isSummaryReport
     ? ""
     : els.searchInput.value.trim().toLowerCase();
@@ -1214,6 +1237,14 @@ function filteredRows() {
       String(row[sectionFilterIndex] ?? "").trim().toLowerCase() !== selectedSection
     ) {
       return false;
+    }
+    if (selectedMomDate) {
+      if (momDateIndex < 0) return false;
+      const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const date = parseDashboardDate(row[momDateIndex], rawRow[momDateIndex]);
+      if (!date || date.toISOString().slice(0, 10) !== selectedMomDate) {
+        return false;
+      }
     }
     if (selectedMonth || anniversaryYear) {
       if (hireDateIndex < 0) return false;

@@ -45,9 +45,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>
           <span>REPORTS</span>
         </button>
-        <button class="nav-item" type="button" data-dashboard="dashboard 1" aria-label="Dashboard 1">
+        <button class="nav-item" type="button" data-dashboard="dashboard 1" aria-label="M.O.M dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
-          <span>DASHBOARD 1</span>
+          <span>M.O.M</span>
         </button>
         <button class="nav-item" type="button" data-dashboard="dashboard 2" aria-label="Dashboard 2">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
@@ -96,6 +96,10 @@
         <label>
           Sheet
           <select id="sheetSelect" disabled><option>Select a dashboard</option></select>
+        </label>
+        <label id="momDateFilterLabel" class="hidden">
+          Date
+          <input id="momDateFilter" type="date" />
         </label>
         <label id="attendanceFromDateLabel" class="hidden">
           From
@@ -453,6 +457,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v72"></script>
+    <script src="app.js?v=pwa-v76"></script>
   </body>
 </html>

@@ -21,7 +21,10 @@ const updateAdminAccountButton = document.querySelector("#updateAdminAccountButt
 
 function dashboardCategoryLabel(category) {
   const label = String(category ?? "");
-  return label.toUpperCase() === "OTHERS" ? "REPORTS" : label;
+  const normalized = label.toUpperCase();
+  if (normalized === "OTHERS") return "REPORTS";
+  if (normalized === "DASHBOARD 1") return "M.O.M";
+  return label;
 }
 
 function setFormMessage(element, message, type = "error") {
