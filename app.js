@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v93",
+  "./app.js?v=pwa-v95",
   "./styles.css?v=pwa-v37",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v9",
+  "./admin.js?v=admin-v10",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -91,9 +91,9 @@ const BUILT_IN_DASHBOARD_TITLES = {
   attendance: "ATTENDANCE",
   others: "REPORTS",
   "dashboard 1": "M.O.M",
-  "dashboard 2": "DASHBOARD 2",
-  "dashboard 3": "DASHBOARD 3",
-  "dashboard 4": "DASHBOARD 4"
+  "dashboard 2": "TARDINESS SUMMARY",
+  "dashboard 3": "ABSENT SUMMARY",
+  "dashboard 4": "IDR SUMMARY"
 };
 
 const state = {
@@ -2507,6 +2507,11 @@ function renderMemberReport() {
     "EMPLOYEE CODE",
     "EMP CODE",
   ]);
+  const fullNameIndex = findMemberReportColumnIndex(state.headers, [
+    "FULL NAME",
+    "EMPLOYEE NAME",
+    "NAME",
+  ]);
   const warnings = state.memberReportNotice ? [state.memberReportNotice] : [];
 
   if (areaIndex < 0) {
@@ -2600,19 +2605,28 @@ function renderMemberReport() {
   );
   els.inactiveMemberTotalHC.textContent = String(inactiveRows.length);
   let missingReasonCount = 0;
+  const missingReasonEmployees = [];
   const inactiveGroups = new Map();
   inactiveRows.forEach(({ row }) => {
     const area = String(row[areaIndex] ?? "").trim() || "No area recorded";
     const employeeCode = String(row[employeeCodeIndex] ?? "").trim().toUpperCase();
     const reason = reasonsByEmployeeCode.get(employeeCode) || "Reason not found";
-    if (reason === "Reason not found") missingReasonCount += 1;
+    if (reason === "Reason not found") {
+      missingReasonCount += 1;
+      const fullName = String(row[fullNameIndex] ?? "").trim();
+      missingReasonEmployees.push(
+        `${employeeCode || "EMPCODE MISSING"} (${fullName || "FULL NAME MISSING"})`,
+      );
+    }
     const key = JSON.stringify([area, reason]);
     const group = inactiveGroups.get(key);
     if (group) group.count += 1;
     else inactiveGroups.set(key, { area, reason, count: 1 });
   });
   if (missingReasonCount) {
-    warnings.push(`${missingReasonCount} inactive member(s) have no matching reason in SEPARATED*.`);
+    warnings.push(
+      `${missingReasonCount} inactive member(s) have no matching reason in SEPARATED*: ${missingReasonEmployees.join("; ")}.`,
+    );
   }
   const inactiveOutput = [...inactiveGroups.values()]
     .sort((groupA, groupB) =>
