@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v92",
+  "./app.js?v=pwa-v93",
   "./styles.css?v=pwa-v37",
   "./login-background.svg",
   "./login.html",
@@ -57,6 +57,7 @@ const MEMBER_REPORT_SEPARATED_SHEET_NAME = "SEPARATED*";
 const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
   { label: "FULL NAME", aliases: ["FULL NAME", "EMPLOYEE NAME", "NAME"] },
+  { label: "POSITION", aliases: ["POSITION"] },
   { label: "AREA", aliases: ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"] },
   { label: "SHIFT", aliases: ["SHIFT"] }
 ];
@@ -125,6 +126,7 @@ const state = {
   savingRow: false,
   deletingRow: false,
   isRefreshing: false,
+  dataLoadId: 0,
   appUpdatePending: false,
   tableProgress: 0,
   tableProgressTimer: null,
@@ -447,6 +449,10 @@ function selectDashboardView(dashboard) {
   const title = dashboardTitle(dashboard);
   if (!title) return;
 
+  if (dashboard !== state.activeDashboard) {
+    state.dataLoadId += 1;
+    finishTableProgress(false);
+  }
   state.activeDashboard = dashboard;
   updateDashboardView(dashboard);
   if (!isDataDashboard(dashboard)) return;
@@ -588,11 +594,12 @@ async function loadAssignedDashboard() {
   selectDashboardView(state.activeDashboard);
 }
 
-function selectSource(sourceKey) {
+async function selectSource(sourceKey) {
   const source = state.sources.find((item) =>
     sourceOptionValue(item) === sourceKey
   );
   if (!source) return;
+  const dataLoadId = ++state.dataLoadId;
   const dashboard = dashboardKey(source.category);
   state.activeDashboard = dashboard;
   updateDashboardView(dashboard);
@@ -601,7 +608,9 @@ function selectSource(sourceKey) {
   state.sheetName = source.sheetName || "";
   renderSourceOptions();
   updateCrudControls();
-  loadSpreadsheet(state.spreadsheetId);
+  startTableProgress();
+  const loaded = await loadSpreadsheet(state.spreadsheetId, dataLoadId);
+  if (dataLoadId === state.dataLoadId) finishTableProgress(loaded);
 }
 
 async function refreshSpreadsheet() {
@@ -609,6 +618,7 @@ async function refreshSpreadsheet() {
   const source = getActiveSource();
   if (!source) return;
 
+  const dataLoadId = ++state.dataLoadId;
   state.isRefreshing = true;
   els.refreshButton.disabled = true;
   els.refreshButtonLabel.textContent = "Refreshing...";
@@ -616,10 +626,10 @@ async function refreshSpreadsheet() {
   let refreshed = false;
   try {
     refreshed = !state.sheetName || !state.sheets.some((sheet) => sheet.properties.title === state.sheetName)
-      ? await loadSpreadsheet(state.spreadsheetId)
-      : await loadSheetData();
+      ? await loadSpreadsheet(state.spreadsheetId, dataLoadId)
+      : await loadSheetData(dataLoadId);
   } finally {
-    finishTableProgress(refreshed);
+    if (dataLoadId === state.dataLoadId) finishTableProgress(refreshed);
     state.isRefreshing = false;
     updateRefreshButton();
     applyPendingAppUpdate();
@@ -647,13 +657,14 @@ async function api(action, payload = {}) {
   return data;
 }
 
-async function loadSpreadsheet(id) {
+async function loadSpreadsheet(id, dataLoadId = ++state.dataLoadId) {
   if (!id) return false;
   state.spreadsheetId = id;
   setSelectPlaceholder(els.sheetSelect, "Loading sheets...");
   clearTableData();
   try {
     const data = await api("metadata");
+    if (dataLoadId !== state.dataLoadId) return false;
     const activeSource = getActiveSource();
     const allowedSheets = new Set(activeSource?.allowedSheets || []);
     state.sheets = (data.sheets || []).filter((sheet) =>
@@ -703,8 +714,9 @@ async function loadSpreadsheet(id) {
       sheet.properties.title.toLowerCase() === savedName.toLowerCase()
     );
     els.sheetSelect.value = matchingName?.properties.title || visibleSheets[0]?.properties.title || "";
-    return await selectSheet(els.sheetSelect.value);
+    return await selectSheet(els.sheetSelect.value, dataLoadId);
   } catch (error) {
+    if (dataLoadId !== state.dataLoadId) return false;
     setSelectPlaceholder(els.sheetSelect, "Could not load sheets");
     els.connectionLabel.textContent = "Dashboard unavailable";
     document.querySelector(".status-dot").classList.remove("online");
@@ -715,21 +727,31 @@ async function loadSpreadsheet(id) {
   }
 }
 
-async function selectSheet(name) {
+async function selectSheet(name, dataLoadId) {
   if (!name) return false;
+  const ownsProgress = dataLoadId === undefined;
+  if (ownsProgress) {
+    dataLoadId = ++state.dataLoadId;
+    startTableProgress();
+  }
   if (state.sheetName !== name) state.momDraftRows = [];
   state.sheetName = name;
   updateReportsDateFilterVisibility();
   updateMemberReportVisibility();
   updateCrudControls();
   els.searchInput.disabled = false;
-  return await loadSheetData();
+  const loaded = await loadSheetData(dataLoadId);
+  if (ownsProgress && dataLoadId === state.dataLoadId) {
+    finishTableProgress(loaded);
+  }
+  return loaded;
 }
 
-async function loadSheetData() {
+async function loadSheetData(dataLoadId = state.dataLoadId) {
   if (!state.spreadsheetId || !state.sheetName) return false;
   try {
     const data = await api("values", { sheetName: state.sheetName });
+    if (dataLoadId !== state.dataLoadId) return false;
     const values = data.values || [];
     state.rawRows = Array.isArray(data.rawValues) ? data.rawValues : values;
     const statusCounts = data.masterlistStatusCounts;
@@ -769,8 +791,10 @@ async function loadSheetData() {
       });
     }
     updateMomWeekOptions();
-    await loadMemberReportSeparatedSheet();
-    await loadReportsClientRequiredByArea();
+    await loadMemberReportSeparatedSheet(dataLoadId);
+    if (dataLoadId !== state.dataLoadId) return false;
+    await loadReportsClientRequiredByArea(dataLoadId);
+    if (dataLoadId !== state.dataLoadId) return false;
     updateSectionFilterOptions();
     updateSilYearOptions();
     updateAttendanceDateDefaults();
@@ -809,12 +833,13 @@ async function loadSheetData() {
     els.lastUpdated.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return true;
   } catch (error) {
+    if (dataLoadId !== state.dataLoadId) return false;
     toast(error.message || "Could not load spreadsheet data");
     return false;
   }
 }
 
-async function loadMemberReportSeparatedSheet() {
+async function loadMemberReportSeparatedSheet(dataLoadId = state.dataLoadId) {
   state.memberReportSeparatedTable = null;
   state.memberReportNotice = "";
   if (!isReportsMasterlistTemplate()) return;
@@ -833,6 +858,7 @@ async function loadMemberReportSeparatedSheet() {
     const data = await api("values", {
       sheetName: separatedSheet.properties.title,
     });
+    if (dataLoadId !== state.dataLoadId) return;
     const values = Array.isArray(data.values) ? data.values : [];
     const headerRowNumber = detectHeaderRow(values);
     if (!headerRowNumber) {
@@ -850,12 +876,13 @@ async function loadMemberReportSeparatedSheet() {
     );
     state.memberReportSeparatedTable = { headers, rows };
   } catch (error) {
+    if (dataLoadId !== state.dataLoadId) return;
     state.memberReportNotice =
       `Could not load the "SEPARATED*" tab. ${error.message || "Check that the tab is assigned to this REPORTS dashboard."}`;
   }
 }
 
-async function loadReportsClientRequiredByArea() {
+async function loadReportsClientRequiredByArea(dataLoadId = state.dataLoadId) {
   state.reportsClientRequiredByArea = new Map();
   state.reportsClientRequiredNotice = "";
   if (!isReportsMainFileReportSheet()) return;
@@ -875,6 +902,7 @@ async function loadReportsClientRequiredByArea() {
     const data = await api("values", {
       sheetName: summarySheet.properties.title,
     });
+    if (dataLoadId !== state.dataLoadId) return;
     const values = Array.isArray(data.values) ? data.values : [];
     const headerRowNumber = detectHeaderRow(values);
     if (!headerRowNumber) {
@@ -924,6 +952,7 @@ async function loadReportsClientRequiredByArea() {
         }. These values are not shown.`;
     }
   } catch (error) {
+    if (dataLoadId !== state.dataLoadId) return;
     state.reportsClientRequiredNotice =
       `Could not load client requirements from the "SUMMARY" tab. ${error.message || "Check the tab assignment and try again."}`;
   }
@@ -985,6 +1014,7 @@ function showEmptyState(title, message) {
 }
 
 function clearTableData() {
+  els.emptyState.classList.add("hidden");
   state.headerRowNumber = 0;
   state.headers = [];
   state.rows = [];
