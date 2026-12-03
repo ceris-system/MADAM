@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v76",
+  "./app.js?v=pwa-v78",
   "./styles.css?v=pwa-v27",
   "./login-background.svg",
   "./login.html",
@@ -106,6 +106,7 @@ const state = {
   memberReportNotice: "",
   reportsClientRequiredByArea: new Map(),
   reportsClientRequiredNotice: "",
+  momDateFilterManuallySelected: false,
   editingEmpCode: null,
   openingRow: false,
   savingRow: false,
@@ -253,7 +254,10 @@ els.attendanceToDate.addEventListener("change", renderTable);
 els.momDateFilter.addEventListener("change", () => {
   if (els.momDateFilter.value && getMomDateColumnIndex() < 0) {
     els.momDateFilter.value = "";
+    state.momDateFilterManuallySelected = false;
     toast('The selected M.O.M sheet has no "DATE/WEEK" column, so the date filter could not be applied.');
+  } else {
+    state.momDateFilterManuallySelected = Boolean(els.momDateFilter.value);
   }
   renderTable();
 });
@@ -316,6 +320,38 @@ function dashboardKey(category) {
 
 function getMomDateColumnIndex() {
   return findMemberReportColumnIndex(state.headers, ["DATE/WEEK", "DATE"]);
+}
+
+function getMomDateForRow(row, rowIndex, dateIndex) {
+  const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+  const dateValue = String(row[dateIndex] ?? "").trim() ||
+    rawRow[dateIndex];
+  const date = parseDashboardDate(dateValue, rawRow[dateIndex]);
+  return date ? date.toISOString().slice(0, 10) : "";
+}
+
+function updateMomDateFilterDefault() {
+  if (dashboardKey(state.activeDashboard) !== "dashboard 1") return;
+  const dateIndex = getMomDateColumnIndex();
+  if (dateIndex < 0) {
+    els.momDateFilter.value = "";
+    state.momDateFilterManuallySelected = false;
+    return;
+  }
+
+  const availableDates = new Set();
+  state.rows.forEach((row, index) => {
+    const date = getMomDateForRow(row, index, dateIndex);
+    if (date) availableDates.add(date);
+  });
+  const selectedDate = els.momDateFilter.value;
+  if (
+    state.momDateFilterManuallySelected &&
+    (!selectedDate || availableDates.has(selectedDate))
+  ) return;
+
+  els.momDateFilter.value = [...availableDates].sort().pop() || "";
+  state.momDateFilterManuallySelected = false;
 }
 
 function dashboardTitle(dashboard) {
@@ -627,6 +663,7 @@ async function loadSheetData() {
         }
       });
     }
+    updateMomDateFilterDefault();
     await loadMemberReportSeparatedSheet();
     await loadReportsClientRequiredByArea();
     updateSectionFilterOptions();
@@ -1228,7 +1265,17 @@ function filteredRows() {
   const hireDateIndex = isSilReport
     ? getSilColumns().find((column) => column.label === "DATE HIRED")?.index ?? -1
     : -1;
+  let currentMomDate = "";
   const rows = state.rows.filter((row, index) => {
+    let rawRow;
+    if (selectedMomDate && momDateIndex >= 0) {
+      rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const dateCellValue = String(row[momDateIndex] ?? "").trim() ||
+        String(rawRow[momDateIndex] ?? "").trim();
+      if (dateCellValue) {
+        currentMomDate = getMomDateForRow(row, index, momDateIndex);
+      }
+    }
     if (term && !row.some((cell) => String(cell ?? "").toLowerCase().includes(term))) {
       return false;
     }
@@ -1240,11 +1287,7 @@ function filteredRows() {
     }
     if (selectedMomDate) {
       if (momDateIndex < 0) return false;
-      const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
-      const date = parseDashboardDate(row[momDateIndex], rawRow[momDateIndex]);
-      if (!date || date.toISOString().slice(0, 10) !== selectedMomDate) {
-        return false;
-      }
+      if (currentMomDate !== selectedMomDate) return false;
     }
     if (selectedMonth || anniversaryYear) {
       if (hireDateIndex < 0) return false;
