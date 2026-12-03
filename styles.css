@@ -553,6 +553,95 @@ th, td { border-bottom: 1px solid var(--line); text-align: left; white-space: no
 th { height: 44px; color: #778196; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
 thead th { position: sticky; top: 0; z-index: 2; background: #fafbfc; }
 td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.table-card.mom-table th,
+.table-card.mom-table td { white-space: pre-wrap; }
+.table-card.mom-table th { white-space: normal; }
+.table-card.mom-table table { min-width: 960px; table-layout: fixed; }
+.table-card.mom-table th:nth-child(1),
+.table-card.mom-table td:nth-child(1) { width: 8%; }
+.table-card.mom-table th:nth-child(2),
+.table-card.mom-table td:nth-child(2) { width: 34%; }
+.table-card.mom-table th:nth-child(3),
+.table-card.mom-table td:nth-child(3) { width: 34%; }
+.table-card.mom-table th:nth-child(4),
+.table-card.mom-table td:nth-child(4) { width: 8%; }
+.table-card.mom-table th:nth-child(5),
+.table-card.mom-table td:nth-child(5) { width: 9%; }
+.table-card.mom-table th:nth-child(6),
+.table-card.mom-table td:nth-child(6) { width: 7%; }
+.table-card.mom-table td {
+  max-width: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  vertical-align: top;
+  line-height: 1.5;
+}
+.mom-current-meeting {
+  margin-top: 30px;
+  padding-top: 24px;
+  border-top: 2px solid var(--line);
+}
+.mom-current-meeting-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.mom-current-meeting-toolbar h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.mom-current-meeting-toolbar p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.mom-current-meeting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mom-current-meeting .table-scroll {
+  min-height: 0;
+  max-height: min(45vh, 420px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.mom-cell-editor {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px;
+  border: 1px solid #dfe4ed;
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: 12px/1.5 "Roboto Mono", monospace;
+  white-space: pre-wrap;
+  resize: vertical;
+}
+.mom-cell-editor:focus {
+  outline: 2px solid rgba(85, 118, 223, .22);
+  border-color: var(--blue);
+}
+.mom-status-select {
+  min-height: 38px;
+  padding: 4px 3px;
+  font-size: 10px;
+  resize: none;
+}
+.mom-current-meeting .mom-draft-row td {
+  background: #fbfcff;
+}
+.mom-saved-row td[data-save-state="saved"] {
+  background: #f4fbf6;
+}
+.mom-saved-row td[data-save-state="error"] {
+  background: #fff5f5;
+}
 tbody tr:hover { background: #fafcff; }
 .table-card.attendance-table th,
 .table-card.attendance-table td {

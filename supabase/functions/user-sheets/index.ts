@@ -10,6 +10,7 @@ import { googleApi, spreadsheetMetadataPath } from "../_shared/google.ts";
 
 type SheetMetadata = {
   sheets?: Array<{
+    merges?: GridRange[];
     properties?: {
       sheetId?: number;
       title?: string;
@@ -17,8 +18,23 @@ type SheetMetadata = {
     };
   }>;
 };
+type GridRange = {
+  sheetId?: number;
+  startRowIndex?: number;
+  endRowIndex?: number;
+  startColumnIndex?: number;
+  endColumnIndex?: number;
+};
 
 type EditableChange = { field: string; value: string };
+type MomRow = {
+  dateWeek: string;
+  concern: string;
+  action: string;
+  responsible: string;
+  dateOfImplementation: string;
+  statusRemarks: string;
+};
 type DropdownOptions = { areaAssignments: string[]; positions: string[] };
 type EmployeeTable = {
   values: unknown[][];
@@ -66,6 +82,23 @@ const attendanceCellCategories = new Set([
   "NS",
   "RDOD",
 ]);
+const momEditableHeaders = [
+  "DATE/WEEK",
+  "CONCERN",
+  "ACTION",
+  "RESPONSIBLE",
+  "DATE OF IMPLEMENTATION",
+  "STATUS REMARKS",
+];
+const momStatusOptions = ["Pending", "Ongoing", "Done"];
+const momRowFields = [
+  "dateWeek",
+  "concern",
+  "action",
+  "responsible",
+  "dateOfImplementation",
+  "statusRemarks",
+];
 
 function sheetRange(sheetName: string, suffix: string): string {
   return `${
@@ -80,6 +113,89 @@ function normalizeHeader(value: unknown): string {
 function normalizeEditableHeader(value: unknown): string {
   const header = normalizeHeader(value);
   return header === "postingnonposting" ? "posting" : header;
+}
+
+function findMomHeaderIndexes(row: unknown[]): number[] | null {
+  const indexes = momEditableHeaders.map((expectedHeader) => {
+    const matches = row.flatMap((header, index) =>
+      normalizeHeader(header) === normalizeHeader(expectedHeader) ? [index] : []
+    );
+    return matches.length === 1 ? matches[0] : -1;
+  });
+  return indexes.every((index) => index >= 0) ? indexes : null;
+}
+
+function isMomHeaderRow(row: unknown[], headerIndexes: number[]): boolean {
+  return momEditableHeaders.every((header, index) =>
+    normalizeHeader(row[headerIndexes[index]]) === normalizeHeader(header)
+  );
+}
+
+function getMomTable(values: unknown[][]): {
+  headerRowNumber: number;
+  headerColumnIndexes: number[];
+} {
+  for (let index = 0; index < Math.min(values.length, 50); index++) {
+    const indexes = findMomHeaderIndexes(values[index] || []);
+    if (indexes) return { headerRowNumber: index + 1, headerColumnIndexes: indexes };
+  }
+  throw new HttpError(
+    400,
+    "The M.O.M sheet must contain DATE/WEEK, CONCERN, ACTION, RESPONSIBLE, DATE OF IMPLEMENTATION, and STATUS REMARKS headers.",
+  );
+}
+
+function parseMomRows(value: unknown): MomRow[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 100) {
+    throw new HttpError(400, "Add between 1 and 100 M.O.M rows at a time.");
+  }
+  return value.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new HttpError(400, "Each M.O.M row must contain the six editable fields.");
+    }
+    const row = entry as Record<string, unknown>;
+    if (
+      Object.keys(row).length !== momRowFields.length ||
+      momRowFields.some((field) => !Object.prototype.hasOwnProperty.call(row, field))
+    ) {
+      throw new HttpError(400, "Each M.O.M row must contain only the six editable fields.");
+    }
+    const parsed: MomRow = {
+      dateWeek: "",
+      concern: "",
+      action: "",
+      responsible: "",
+      dateOfImplementation: "",
+      statusRemarks: "",
+    };
+    for (const field of momRowFields) {
+      const fieldValue = row[field];
+      if (typeof fieldValue !== "string" || fieldValue.length > 5000) {
+        throw new HttpError(400, "M.O.M cell values must be text up to 5000 characters.");
+      }
+      if (field === "statusRemarks" && fieldValue) {
+        const status = momStatusOptions.find((option) =>
+          option.toLowerCase() === fieldValue.toLowerCase()
+        );
+        if (!status) {
+          throw new HttpError(400, "Choose Pending, Ongoing, or Done for STATUS REMARKS.");
+        }
+        parsed.statusRemarks = status;
+      } else {
+        if (field === "dateWeek") parsed.dateWeek = fieldValue;
+        else if (field === "concern") parsed.concern = fieldValue;
+        else if (field === "action") parsed.action = fieldValue;
+        else if (field === "responsible") parsed.responsible = fieldValue;
+        else if (field === "dateOfImplementation") {
+          parsed.dateOfImplementation = fieldValue;
+        }
+      }
+    }
+    if (!momRowFields.some((field) => String(row[field]).trim())) {
+      throw new HttpError(400, "Each M.O.M row must contain at least one value.");
+    }
+    return parsed;
+  });
 }
 
 function requireEmployeeCode(value: unknown): string {
@@ -661,6 +777,8 @@ Deno.serve(async (request: Request) => {
         "update",
         "delete",
         "attendanceCellUpdate",
+        "momCellUpdate",
+        "momAppend",
       ]
         .includes(action)
     ) {
@@ -673,6 +791,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Attendance cell editing is only available in the ATTENDANCE dashboard.",
+      );
+    }
+    if (
+      ["momCellUpdate", "momAppend"].includes(action) &&
+      normalizeHeader(assignment.category) !== "dashboard1"
+    ) {
+      throw new HttpError(
+        403,
+        "M.O.M editing is only available in the DASHBOARD 1 assignment.",
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
@@ -865,6 +992,293 @@ Deno.serve(async (request: Request) => {
         },
       );
       return jsonResponse({ updated: true, rowNumber });
+    }
+
+    if (action === "momCellUpdate" || action === "momAppend") {
+      const valuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(sheetName, "A1:Z10000")
+        }`,
+      );
+      const values = Array.isArray(valuesResult.values)
+        ? valuesResult.values as unknown[][]
+        : [];
+      const momTable = getMomTable(values);
+      const rowCount = sheet.gridProperties?.rowCount;
+      if (typeof rowCount !== "number" || rowCount < 1) {
+        throw new HttpError(500, "Could not determine the M.O.M sheet row count.");
+      }
+
+      if (action === "momCellUpdate") {
+        const rowNumber = body.rowNumber;
+        const columnIndex = body.columnIndex;
+        let value = body.value;
+        if (
+          typeof rowNumber !== "number" || !Number.isInteger(rowNumber) ||
+          rowNumber <= momTable.headerRowNumber || rowNumber > values.length
+        ) {
+          throw new HttpError(400, "Choose a valid M.O.M data row.");
+        }
+        if (
+          typeof columnIndex !== "number" || !Number.isInteger(columnIndex) ||
+          !momTable.headerColumnIndexes.includes(columnIndex)
+        ) {
+          throw new HttpError(400, "Only the six approved M.O.M columns can be edited.");
+        }
+        if (typeof value !== "string" || value.length > 5000) {
+          throw new HttpError(400, "M.O.M cell values must be text up to 5000 characters.");
+        }
+        const targetRow = values[rowNumber - 1] || [];
+        if (isMomHeaderRow(targetRow, momTable.headerColumnIndexes)) {
+          throw new HttpError(400, "M.O.M header rows cannot be edited.");
+        }
+        if (
+          !momTable.headerColumnIndexes.some((index) =>
+            String(targetRow[index] ?? "").trim()
+          )
+        ) {
+          throw new HttpError(400, "Only existing M.O.M data rows can be edited.");
+        }
+        if (columnIndex === momTable.headerColumnIndexes[0]) {
+          const mergeQuery = new URLSearchParams({
+            fields: "sheets(properties(sheetId),merges)",
+          });
+          const mergeMetadata = await googleApi(
+            `spreadsheets/${encodeURIComponent(spreadsheetId)}?${mergeQuery}`,
+          ) as SheetMetadata;
+          const merges = mergeMetadata.sheets?.find((item) =>
+            item.properties?.sheetId === sheet.sheetId
+          )?.merges || [];
+          const isMergedContinuation = merges.some((range) =>
+            range.startRowIndex !== undefined &&
+            range.endRowIndex !== undefined &&
+            range.startColumnIndex !== undefined &&
+            range.endColumnIndex !== undefined &&
+            rowNumber - 1 >= range.startRowIndex &&
+            rowNumber - 1 < range.endRowIndex &&
+            columnIndex >= range.startColumnIndex &&
+            columnIndex < range.endColumnIndex &&
+            rowNumber - 1 !== range.startRowIndex
+          );
+          if (isMergedContinuation) {
+            throw new HttpError(
+              400,
+              "Edit DATE/WEEK in the first row of the merged meeting.",
+            );
+          }
+        }
+        const statusColumnIndex = momTable.headerColumnIndexes[5];
+        if (columnIndex === statusColumnIndex && value) {
+          const status = momStatusOptions.find((option) =>
+            option.toLowerCase() === value.toLowerCase()
+          );
+          if (!status) {
+            throw new HttpError(400, "Choose Pending, Ongoing, or Done for STATUS REMARKS.");
+          }
+          value = status;
+        }
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              requests: [{
+                updateCells: {
+                  range: {
+                    sheetId: sheet.sheetId,
+                    startRowIndex: rowNumber - 1,
+                    endRowIndex: rowNumber,
+                    startColumnIndex: columnIndex,
+                    endColumnIndex: columnIndex + 1,
+                  },
+                  rows: [{ values: [{ userEnteredValue: { stringValue: value } }] }],
+                  fields: "userEnteredValue",
+                },
+              }],
+            }),
+          },
+        );
+        return jsonResponse({ updated: true, rowNumber, columnIndex });
+      }
+
+      const rows = parseMomRows(body.rows);
+      const currentMarkers = values.flatMap((row, index) =>
+        index + 1 > momTable.headerRowNumber &&
+          isMomHeaderRow(row || [], momTable.headerColumnIndexes)
+          ? [index + 1]
+          : []
+      );
+      if (currentMarkers.length > 1) {
+        throw new HttpError(409, "The M.O.M sheet contains multiple current-meeting markers.");
+      }
+      if (!currentMarkers.length && !rows[0].dateWeek.trim()) {
+        throw new HttpError(400, "Enter DATE/WEEK in the first row before creating a current meeting.");
+      }
+
+      const markerRowNumber = currentMarkers[0] ?? values.length + 1;
+      const firstDataRowNumber = currentMarkers.length
+        ? values.length + 1
+        : markerRowNumber + 1;
+      const currentDateWeek = currentMarkers.length
+        ? String(values[markerRowNumber]?.[momTable.headerColumnIndexes[0]] ?? "")
+        : rows[0].dateWeek;
+      if (!currentDateWeek.trim()) {
+        throw new HttpError(409, "The current meeting has no DATE/WEEK value.");
+      }
+      if (currentMarkers.length) {
+        const existingCurrentRows = values.slice(markerRowNumber);
+        const hasDifferentDateWeek = existingCurrentRows.some((row) => {
+          const dateWeek = String(row[momTable.headerColumnIndexes[0]] ?? "")
+            .trim();
+          return dateWeek && dateWeek !== currentDateWeek.trim();
+        });
+        if (hasDifferentDateWeek) {
+          throw new HttpError(
+            409,
+            "The current meeting contains more than one DATE/WEEK value and cannot be merged.",
+          );
+        }
+      }
+      if (
+        rows.some(({ dateWeek }) =>
+          dateWeek.trim() && dateWeek.trim() !== currentDateWeek.trim()
+        )
+      ) {
+        throw new HttpError(
+          400,
+          "All rows in a current meeting must use the same DATE/WEEK value.",
+        );
+      }
+      const requiredEndRow = firstDataRowNumber + rows.length - 1;
+      const requests: Record<string, unknown>[] = [];
+      if (requiredEndRow > rowCount) {
+        requests.push({
+          appendDimension: {
+            sheetId: sheet.sheetId,
+            dimension: "ROWS",
+            length: requiredEndRow - rowCount,
+          },
+        });
+      }
+      if (!currentMarkers.length) {
+        momTable.headerColumnIndexes.forEach((columnIndex, index) => {
+          requests.push({
+            updateCells: {
+              range: {
+                sheetId: sheet.sheetId,
+                startRowIndex: markerRowNumber - 1,
+                endRowIndex: markerRowNumber,
+                startColumnIndex: columnIndex,
+                endColumnIndex: columnIndex + 1,
+              },
+              rows: [{
+                values: [{
+                  userEnteredValue: {
+                    stringValue: momEditableHeaders[index],
+                  },
+                }],
+              }],
+              fields: "userEnteredValue",
+            },
+          });
+        });
+      }
+      rows.forEach((row, rowIndex) => {
+        const rowNumber = firstDataRowNumber + rowIndex;
+        const valuesForRow = momRowFields.map((field, fieldIndex) => ({
+          columnIndex: momTable.headerColumnIndexes[fieldIndex],
+          value: row[field as keyof MomRow],
+        }));
+        valuesForRow.forEach(({ columnIndex, value }) => {
+          if (columnIndex === momTable.headerColumnIndexes[0] &&
+            (currentMarkers.length > 0 || rowIndex > 0)) return;
+          requests.push({
+            updateCells: {
+              range: {
+                sheetId: sheet.sheetId,
+                startRowIndex: rowNumber - 1,
+                endRowIndex: rowNumber,
+                startColumnIndex: columnIndex,
+                endColumnIndex: columnIndex + 1,
+              },
+              rows: [{ values: [{ userEnteredValue: { stringValue: value } }] }],
+              fields: "userEnteredValue",
+            },
+          });
+        });
+      });
+      const firstCurrentRowNumber = markerRowNumber + 1;
+      const currentRowsEndIndex = requiredEndRow;
+      const mergeStartRowIndex = firstCurrentRowNumber - 1;
+      if (currentRowsEndIndex - mergeStartRowIndex > 1) {
+        const mergeQuery = new URLSearchParams({
+          fields: "sheets(properties(sheetId),merges)",
+        });
+        const mergeMetadata = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}?${mergeQuery}`,
+        ) as SheetMetadata;
+        const merges = mergeMetadata.sheets?.find((item) =>
+          item.properties?.sheetId === sheet.sheetId
+        )?.merges || [];
+        const dateWeekColumnIndex = momTable.headerColumnIndexes[0];
+        const existingCurrentMerges = merges.filter((range) =>
+          range.startRowIndex !== undefined &&
+          range.endRowIndex !== undefined &&
+          range.startColumnIndex !== undefined &&
+          range.endColumnIndex !== undefined &&
+          range.startRowIndex < currentRowsEndIndex &&
+          range.endRowIndex > mergeStartRowIndex &&
+          range.startColumnIndex <= dateWeekColumnIndex &&
+          range.endColumnIndex > dateWeekColumnIndex
+        );
+        existingCurrentMerges.forEach((range) => {
+          if (
+            range.startColumnIndex !== dateWeekColumnIndex ||
+            range.endColumnIndex !== dateWeekColumnIndex + 1 ||
+            range.startRowIndex! < mergeStartRowIndex ||
+            range.endRowIndex! > values.length
+          ) {
+            throw new HttpError(
+              409,
+              "The current DATE/WEEK cells overlap an unexpected merged range.",
+            );
+          }
+          requests.push({
+            unmergeCells: {
+              range: {
+                sheetId: sheet.sheetId,
+                startRowIndex: range.startRowIndex,
+                endRowIndex: range.endRowIndex,
+                startColumnIndex: range.startColumnIndex,
+                endColumnIndex: range.endColumnIndex,
+              },
+            },
+          });
+        });
+        requests.push({
+          mergeCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: mergeStartRowIndex,
+              endRowIndex: currentRowsEndIndex,
+              startColumnIndex: dateWeekColumnIndex,
+              endColumnIndex: dateWeekColumnIndex + 1,
+            },
+            mergeType: "MERGE_ALL",
+          },
+        });
+      }
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({
+        appended: rows.length,
+        currentMeetingStartRowNumber: markerRowNumber,
+      });
     }
 
     if (action === "values") {

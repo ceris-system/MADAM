@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v78",
-  "./styles.css?v=pwa-v27",
+  "./app.js?v=pwa-v83",
+  "./styles.css?v=pwa-v31",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -29,6 +29,15 @@ const DASHBOARD_MONTH_NAMES = [
   "january", "february", "march", "april", "may", "june",
   "july", "august", "september", "october", "november", "december"
 ];
+const MOM_EDITABLE_HEADERS = [
+  "DATE/WEEK",
+  "CONCERN",
+  "ACTION",
+  "RESPONSIBLE",
+  "DATE OF IMPLEMENTATION",
+  "STATUS REMARKS"
+];
+const MOM_STATUS_OPTIONS = ["Pending", "Ongoing", "Done"];
 const MASTERLIST_SUMMARY_COLUMNS = [
   { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
@@ -106,7 +115,11 @@ const state = {
   memberReportNotice: "",
   reportsClientRequiredByArea: new Map(),
   reportsClientRequiredNotice: "",
-  momDateFilterManuallySelected: false,
+  momWeekFilterManuallySelected: false,
+  momCurrentMeetingStartRowNumber: null,
+  momDraftRows: [],
+  savingMomRows: false,
+  savingMomCells: 0,
   editingEmpCode: null,
   openingRow: false,
   savingRow: false,
@@ -144,8 +157,8 @@ const els = {
   attendanceFromDate: document.querySelector("#attendanceFromDate"),
   attendanceToDateLabel: document.querySelector("#attendanceToDateLabel"),
   attendanceToDate: document.querySelector("#attendanceToDate"),
-  momDateFilterLabel: document.querySelector("#momDateFilterLabel"),
-  momDateFilter: document.querySelector("#momDateFilter"),
+  momWeekFilterLabel: document.querySelector("#momWeekFilterLabel"),
+  momWeekFilter: document.querySelector("#momWeekFilter"),
   reportsFromDateLabel: document.querySelector("#reportsFromDateLabel"),
   reportsFromDate: document.querySelector("#reportsFromDate"),
   reportsToDateLabel: document.querySelector("#reportsToDateLabel"),
@@ -170,6 +183,11 @@ const els = {
   tableProgressBar: document.querySelector("#tableProgressBar"),
   searchInput: document.querySelector("#searchInput"),
   tableAddButton: document.querySelector("#tableAddButton"),
+  momCurrentMeetingSection: document.querySelector("#momCurrentMeetingSection"),
+  momCurrentMeetingHead: document.querySelector("#momCurrentMeetingHead"),
+  momCurrentMeetingBody: document.querySelector("#momCurrentMeetingBody"),
+  momAddRowButton: document.querySelector("#momAddRowButton"),
+  momSaveRowsButton: document.querySelector("#momSaveRowsButton"),
   rowDialog: document.querySelector("#rowDialog"),
   rowForm: document.querySelector("#rowForm"),
   rowAddHeader: document.querySelector("#rowAddHeader"),
@@ -251,16 +269,12 @@ els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 els.attendanceFromDate.addEventListener("change", renderTable);
 els.attendanceToDate.addEventListener("change", renderTable);
-els.momDateFilter.addEventListener("change", () => {
-  if (els.momDateFilter.value && getMomDateColumnIndex() < 0) {
-    els.momDateFilter.value = "";
-    state.momDateFilterManuallySelected = false;
-    toast('The selected M.O.M sheet has no "DATE/WEEK" column, so the date filter could not be applied.');
-  } else {
-    state.momDateFilterManuallySelected = Boolean(els.momDateFilter.value);
-  }
+els.momWeekFilter.addEventListener("change", () => {
+  state.momWeekFilterManuallySelected = true;
   renderTable();
 });
+els.momAddRowButton.addEventListener("click", addMomDraftRow);
+els.momSaveRowsButton.addEventListener("click", saveMomDraftRows);
 els.reportsFromDate.addEventListener("change", renderTable);
 els.reportsToDate.addEventListener("change", renderTable);
 els.sectionFilterSelect.addEventListener("change", renderTable);
@@ -322,36 +336,83 @@ function getMomDateColumnIndex() {
   return findMemberReportColumnIndex(state.headers, ["DATE/WEEK", "DATE"]);
 }
 
+function getMomEditableColumnIndexes() {
+  const indexes = MOM_EDITABLE_HEADERS.map((header) =>
+    findMemberReportColumnIndex(state.headers, [header])
+  );
+  return indexes.every((index) => index >= 0) ? indexes : null;
+}
+
+function isMomHeaderRow(row) {
+  const labels = new Set((row || []).map((cell) => normalizeHeader(cell)));
+  return MOM_EDITABLE_HEADERS.every((header) =>
+    labels.has(normalizeHeader(header))
+  );
+}
+
 function getMomDateForRow(row, rowIndex, dateIndex) {
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
   const dateValue = String(row[dateIndex] ?? "").trim() ||
     rawRow[dateIndex];
-  const date = parseDashboardDate(dateValue, rawRow[dateIndex]);
+  const date = parseDashboardDate(dateValue, rawRow[dateIndex]) ||
+    parseMomDateFromWeekLabel(dateValue);
   return date ? date.toISOString().slice(0, 10) : "";
 }
 
-function updateMomDateFilterDefault() {
+function getMomWeekNumberForRow(row, rowIndex, dateIndex) {
+  const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+  const dateValue = String(row[dateIndex] ?? "").trim();
+  const cellText = `${dateValue} ${typeof rawRow[dateIndex] === "string" ? rawRow[dateIndex] : ""}`;
+  const match = /\bweek\s*0*(\d{1,2})\b/i.exec(cellText);
+  return match ? Number(match[1]) : null;
+}
+
+function parseMomDateFromWeekLabel(value) {
+  const text = String(value ?? "").trim();
+  const match = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}\b|\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\b\d{1,2}[/. -]\d{1,2}[/. -]\d{4}\b/i.exec(text);
+  return match ? parseDashboardDate(match[0]) : null;
+}
+
+function updateMomWeekOptions() {
   if (dashboardKey(state.activeDashboard) !== "dashboard 1") return;
   const dateIndex = getMomDateColumnIndex();
-  if (dateIndex < 0) {
-    els.momDateFilter.value = "";
-    state.momDateFilterManuallySelected = false;
-    return;
+  const selectedDate = els.momWeekFilter.value;
+  const dates = new Map();
+  if (dateIndex >= 0) {
+    state.rows.forEach((row, index) => {
+      const date = getMomDateForRow(row, index, dateIndex);
+      if (!date) return;
+      const weekNumber = getMomWeekNumberForRow(row, index, dateIndex);
+      const entry = dates.get(date);
+      if (!entry) {
+        dates.set(date, { date, weekNumber });
+      } else if (entry.weekNumber === null && weekNumber !== null) {
+        entry.weekNumber = weekNumber;
+      }
+    });
   }
-
-  const availableDates = new Set();
-  state.rows.forEach((row, index) => {
-    const date = getMomDateForRow(row, index, dateIndex);
-    if (date) availableDates.add(date);
+  const weekEntries = [...dates.values()];
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = weekEntries.length ? "All weeks" : "No weeks available";
+  els.momWeekFilter.replaceChildren(placeholder);
+  weekEntries.forEach(({ date, weekNumber }, index) => {
+    const parsedDate = parseDashboardDate(date, date);
+    const dateLabel = parsedDate
+      ? `${DASHBOARD_MONTH_FORMATTER.format(parsedDate)} ${parsedDate.getUTCDate()}, ${parsedDate.getUTCFullYear()}`
+      : date;
+    const option = document.createElement("option");
+    option.value = date;
+    option.textContent = `WEEK ${String(weekNumber ?? index + 1).padStart(2, "0")} - ${dateLabel}`;
+    els.momWeekFilter.appendChild(option);
   });
-  const selectedDate = els.momDateFilter.value;
-  if (
-    state.momDateFilterManuallySelected &&
-    (!selectedDate || availableDates.has(selectedDate))
-  ) return;
-
-  els.momDateFilter.value = [...availableDates].sort().pop() || "";
-  state.momDateFilterManuallySelected = false;
+  els.momWeekFilter.disabled = !weekEntries.length;
+  const keepSelection = state.momWeekFilterManuallySelected &&
+    (!selectedDate || dates.has(selectedDate));
+  els.momWeekFilter.value = keepSelection
+    ? selectedDate
+    : weekEntries[weekEntries.length - 1]?.date || "";
+  if (!keepSelection) state.momWeekFilterManuallySelected = false;
 }
 
 function dashboardTitle(dashboard) {
@@ -407,10 +468,8 @@ function updateDashboardView(dashboard) {
   const title = dashboardTitle(dashboard);
   els.dashboardTitle.textContent = title;
   const isAttendance = dashboard === "attendance";
-  els.momDateFilterLabel.classList.toggle(
-    "hidden",
-    dashboardKey(dashboard) !== "dashboard 1",
-  );
+  const isMomDashboard = dashboardKey(dashboard) === "dashboard 1";
+  els.momWeekFilterLabel.classList.toggle("hidden", !isMomDashboard);
   els.attendanceFromDateLabel.classList.toggle("hidden", !isAttendance);
   els.attendanceToDateLabel.classList.toggle("hidden", !isAttendance);
   updateReportsDateFilterVisibility();
@@ -429,9 +488,18 @@ function updateDashboardView(dashboard) {
 
 function updateCrudControls() {
   const canEdit = isManningSheet();
+  const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   els.tableAddButton.classList.toggle("hidden", !canEdit);
   els.tableAddButton.disabled = !canEdit || !state.headers.length || state.openingRow;
-  els.readOnlyNotice.classList.toggle("hidden", canEdit || isAttendanceDashboard());
+  els.readOnlyNotice.classList.toggle(
+    "hidden",
+    canEdit || isAttendanceDashboard() || isMom,
+  );
+  els.momCurrentMeetingSection.classList.toggle("hidden", !isMom);
+  els.momAddRowButton.disabled = !isMom || !getMomEditableColumnIndexes() ||
+    state.savingMomRows || state.savingMomCells > 0 ||
+    state.momDraftRows.length >= 100;
+  updateMomSaveButton();
 }
 
 function renderSourceOptions() {
@@ -515,7 +583,7 @@ function selectSource(sourceKey) {
 }
 
 async function refreshSpreadsheet() {
-  if (state.isRefreshing) return;
+  if (state.isRefreshing || state.savingMomRows || state.savingMomCells) return;
   const source = getActiveSource();
   if (!source) return;
 
@@ -627,6 +695,7 @@ async function loadSpreadsheet(id) {
 
 async function selectSheet(name) {
   if (!name) return false;
+  if (state.sheetName !== name) state.momDraftRows = [];
   state.sheetName = name;
   updateReportsDateFilterVisibility();
   updateMemberReportVisibility();
@@ -655,15 +724,29 @@ async function loadSheetData() {
     while (state.headers.length && !state.headers[state.headers.length - 1]) state.headers.pop();
     state.rows = [];
     state.rowNumbers = [];
+    state.momCurrentMeetingStartRowNumber = null;
+    const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
+    if (isMom && !state.momDraftRows.length) {
+      state.momDraftRows = [createMomDraftRow()];
+    } else if (!isMom) {
+      state.momDraftRows = [];
+    }
     if (state.headerRowNumber) {
       values.slice(state.headerRowNumber).forEach((row, index) => {
+        const rowNumber = state.headerRowNumber + index + 1;
+        if (isMom && isMomHeaderRow(row)) {
+          if (state.momCurrentMeetingStartRowNumber === null) {
+            state.momCurrentMeetingStartRowNumber = rowNumber;
+          }
+          return;
+        }
         if (row.some((cell) => String(cell ?? "").trim())) {
           state.rows.push(row);
-          state.rowNumbers.push(state.headerRowNumber + index + 1);
+          state.rowNumbers.push(rowNumber);
         }
       });
     }
-    updateMomDateFilterDefault();
+    updateMomWeekOptions();
     await loadMemberReportSeparatedSheet();
     await loadReportsClientRequiredByArea();
     updateSectionFilterOptions();
@@ -890,8 +973,12 @@ function clearTableData() {
   state.memberReportNotice = "";
   state.reportsClientRequiredByArea = new Map();
   state.reportsClientRequiredNotice = "";
+  state.momCurrentMeetingStartRowNumber = null;
+  state.momDraftRows = [];
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
+  els.momCurrentMeetingHead.replaceChildren();
+  els.momCurrentMeetingBody.replaceChildren();
   els.summaryReportHead.replaceChildren();
   els.summaryReportBody.replaceChildren();
   els.summaryReportLegend.replaceChildren();
@@ -911,11 +998,12 @@ function clearTableData() {
   els.lastUpdated.textContent = "—";
   els.searchInput.disabled = true;
   updateCrudControls();
-  els.refreshButton.disabled = state.isRefreshing || !getActiveSource();
+  updateRefreshButton();
 }
 
 function updateRefreshButton() {
-  els.refreshButton.disabled = state.isRefreshing || !getActiveSource();
+  els.refreshButton.disabled = state.isRefreshing || state.savingMomRows ||
+    state.savingMomCells > 0 || !getActiveSource();
   els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : "Refresh";
 }
 
@@ -949,7 +1037,8 @@ function reloadForAppUpdate() {
   if (
     els.rowDialog.open || els.summaryReportDialog.open ||
     els.noticeDialog.open || els.confirmDialog.open ||
-    state.isRefreshing || state.savingRow || state.deletingRow
+    state.isRefreshing || state.savingRow || state.deletingRow ||
+    state.savingMomRows || state.savingMomCells > 0
   ) {
     state.appUpdatePending = true;
     toast("An update is ready and will apply after you finish this task.");
@@ -961,7 +1050,7 @@ function reloadForAppUpdate() {
 function applyPendingAppUpdate() {
   if (
     !state.appUpdatePending || state.isRefreshing || state.savingRow ||
-    state.deletingRow
+    state.deletingRow || state.savingMomRows || state.savingMomCells > 0
   ) return;
   if (
     els.rowDialog.open || els.summaryReportDialog.open ||
@@ -1003,6 +1092,7 @@ function updateDashboardStats(visibleRows = filteredRows()) {
     isSilReport || isReportsDashboard || isAttendance || isMomDashboard,
   );
   els.tableCard.classList.toggle("attendance-table", isAttendance);
+  els.tableCard.classList.toggle("mom-table", isMomDashboard);
   els.silReportPanel.classList.toggle("hidden", !isSilReport);
   els.reportsSilChartPanel.classList.toggle("hidden", !isReportsSil);
   if (isSilReport) updateSilReportTotal(visibleRows);
@@ -1235,7 +1325,7 @@ function filteredRows() {
   const isSummaryReport = isReportsMainFileReportSheet();
   const isAttendance = isAttendanceDashboard();
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
-  const selectedMomDate = isMomDashboard ? els.momDateFilter.value : "";
+  const selectedMomDate = isMomDashboard ? els.momWeekFilter.value : "";
   const momDateIndex = selectedMomDate
     ? getMomDateColumnIndex()
     : -1;
@@ -1336,8 +1426,25 @@ function renderTable() {
     return;
   }
 
-  const rows = filteredRows();
+  const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
+  const filtered = filteredRows();
+  const rows = isMom
+    ? filtered.filter((row) => {
+      const rowIndex = state.rows.indexOf(row);
+      return rowIndex >= 0 &&
+        (!state.momCurrentMeetingStartRowNumber ||
+          state.rowNumbers[rowIndex] < state.momCurrentMeetingStartRowNumber);
+    })
+    : filtered;
+  const currentMeetingRows = isMom && state.momCurrentMeetingStartRowNumber
+    ? state.rows.filter((row, index) =>
+      state.rowNumbers[index] > state.momCurrentMeetingStartRowNumber
+    )
+    : [];
   const visibleColumns = getVisibleColumns();
+  const momEditableIndexes = new Set(
+    isMom ? getMomEditableColumnIndexes() || [] : [],
+  );
   updateDashboardStats(rows);
 
   els.tableHead.innerHTML = "";
@@ -1350,6 +1457,7 @@ function renderTable() {
     els.emptyState.querySelector("p").textContent = "Could not find at least two distinct column labels in the first 50 rows.";
     els.searchInput.disabled = true;
     updateCrudControls();
+    renderMomCurrentMeeting([]);
     return;
   }
 
@@ -1454,6 +1562,15 @@ function renderTable() {
           saveAttendanceCell(select, empCode, index, dateLabel)
         );
         td.appendChild(select);
+      } else if (isMom && momEditableIndexes.has(index)) {
+        const value = String(row[index] ?? "");
+        const isStatus = normalizeHeader(state.headers[index]) === "statusremarks";
+        const editor = createMomCellEditor(index, value);
+        editor.setAttribute("aria-label", label || state.headers[index]);
+        editor.addEventListener(isStatus ? "change" : "blur", () =>
+          saveMomCell(editor, realIndex, index)
+        );
+        td.appendChild(editor);
       } else {
         td.textContent = calculation === "sil-amount"
           ? calculateSilAmount(row[index], rawRow[index])
@@ -1498,6 +1615,276 @@ function renderTable() {
     }
     els.tableBody.appendChild(tr);
   });
+  renderMomCurrentMeeting(currentMeetingRows);
+}
+
+function createMomCellEditor(columnIndex, value) {
+  const isStatus = normalizeHeader(state.headers[columnIndex]) === "statusremarks";
+  const editor = isStatus
+    ? document.createElement("select")
+    : document.createElement("textarea");
+  editor.className = isStatus
+    ? "mom-cell-editor mom-status-select"
+    : "mom-cell-editor";
+  editor.setAttribute("aria-label", state.headers[columnIndex]);
+  if (isStatus) {
+    const emptyOption = document.createElement("option");
+    emptyOption.value = "";
+    emptyOption.textContent = "Select";
+    editor.appendChild(emptyOption);
+    MOM_STATUS_OPTIONS.forEach((status) => {
+      const option = document.createElement("option");
+      option.value = status;
+      option.textContent = status;
+      editor.appendChild(option);
+    });
+    if (value && !MOM_STATUS_OPTIONS.includes(value)) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      editor.appendChild(option);
+    }
+  }
+  editor.value = value;
+  editor.dataset.savedValue = value;
+  editor.disabled = state.savingMomRows;
+  return editor;
+}
+
+function createMomDraftRow() {
+  return { values: Array(state.headers.length).fill("") };
+}
+
+function updateMomSaveButton() {
+  if (!els.momSaveRowsButton) return;
+  const hasValues = state.momDraftRows.some((draft) =>
+    draft.values.some((value) => String(value ?? "").trim())
+  );
+  els.momSaveRowsButton.disabled = state.savingMomRows ||
+    state.savingMomCells > 0 || !hasValues ||
+    !getMomEditableColumnIndexes();
+}
+
+function addMomDraftRow() {
+  if (
+    dashboardKey(state.activeDashboard) !== "dashboard 1" ||
+    !getMomEditableColumnIndexes() ||
+    state.savingMomRows ||
+    state.savingMomCells > 0 ||
+    state.momDraftRows.length >= 100
+  ) return;
+  state.momDraftRows.push(createMomDraftRow());
+  renderTable();
+}
+
+function renderMomCurrentMeeting(rows) {
+  const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
+  const indexes = isMom ? getMomEditableColumnIndexes() : null;
+  els.momCurrentMeetingSection.classList.toggle("hidden", !isMom || !indexes);
+  els.momCurrentMeetingHead.replaceChildren();
+  els.momCurrentMeetingBody.replaceChildren();
+  if (!indexes) {
+    updateMomSaveButton();
+    return;
+  }
+
+  const header = document.createElement("tr");
+  MOM_EDITABLE_HEADERS.forEach((label) => {
+    const th = document.createElement("th");
+    th.textContent = label;
+    header.appendChild(th);
+  });
+  els.momCurrentMeetingHead.appendChild(header);
+
+  const appendEditor = (
+    tr,
+    columnIndex,
+    value,
+    savedRowIndex = null,
+    draft = null,
+    rowSpan = 1,
+  ) => {
+    const td = document.createElement("td");
+    const isStatus = normalizeHeader(state.headers[columnIndex]) === "statusremarks";
+    const editor = createMomCellEditor(columnIndex, value);
+    if (rowSpan > 1) td.rowSpan = rowSpan;
+    if (savedRowIndex !== null) {
+      editor.addEventListener(isStatus ? "change" : "blur", () =>
+        saveMomCell(editor, savedRowIndex, columnIndex)
+      );
+    } else {
+      editor.addEventListener("input", () => {
+        draft.values[columnIndex] = editor.value;
+        updateMomSaveButton();
+      });
+      editor.addEventListener("change", () => {
+        draft.values[columnIndex] = editor.value;
+        updateMomSaveButton();
+      });
+    }
+    td.appendChild(editor);
+    tr.appendChild(td);
+  };
+
+  const meetingRows = [
+    ...rows.flatMap((row) => {
+      const rowIndex = state.rows.indexOf(row);
+      return rowIndex < 0 ? [] : [{ row, rowIndex }];
+    }),
+    ...state.momDraftRows.map((draft) => ({ draft })),
+  ];
+  meetingRows.forEach((meetingRow, meetingIndex) => {
+    const tr = document.createElement("tr");
+    const savedRowIndex = Number.isInteger(meetingRow.rowIndex)
+      ? meetingRow.rowIndex
+      : null;
+    const row = savedRowIndex === null
+      ? null
+      : state.rows[savedRowIndex];
+    const draft = meetingRow.draft || null;
+    tr.className = savedRowIndex === null ? "mom-draft-row" : "mom-saved-row";
+    indexes.forEach((columnIndex) => {
+      if (columnIndex === indexes[0] && meetingIndex > 0) return;
+      const value = savedRowIndex === null
+        ? String(draft.values[columnIndex] ?? "")
+        : String(row[columnIndex] ?? "");
+      appendEditor(
+        tr,
+        columnIndex,
+        value,
+        savedRowIndex,
+        draft,
+        columnIndex === indexes[0] && meetingIndex === 0
+          ? meetingRows.length
+          : 1,
+      );
+    });
+    els.momCurrentMeetingBody.appendChild(tr);
+  });
+  updateMomSaveButton();
+}
+
+async function saveMomCell(editor, rowIndex, columnIndex) {
+  const value = editor.value;
+  const previousValue = editor.dataset.savedValue ?? "";
+  if (value === previousValue) return;
+  const rowNumber = state.rowNumbers[rowIndex];
+  if (!Number.isInteger(rowNumber)) {
+    editor.value = previousValue;
+    toast("Could not identify this M.O.M row. Refresh the table and try again.");
+    return;
+  }
+
+  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  const cell = editor.closest("td");
+  state.savingMomCells += 1;
+  editor.disabled = true;
+  updateCrudControls();
+  updateRefreshButton();
+  if (cell) cell.dataset.saveState = "saving";
+  try {
+    await api("momCellUpdate", {
+      sheetName,
+      rowNumber,
+      columnIndex,
+      value,
+    });
+    if (
+      state.spreadsheetId === spreadsheetId &&
+      state.sheetName === sheetName &&
+      state.rowNumbers[rowIndex] === rowNumber
+    ) {
+      state.rows[rowIndex][columnIndex] = value;
+      const rawRow = state.rawRows[rowNumber - 1];
+      if (rawRow) rawRow[columnIndex] = value;
+      editor.dataset.savedValue = value;
+      if (cell) cell.dataset.saveState = "saved";
+      if (columnIndex === getMomDateColumnIndex()) {
+        updateMomWeekOptions();
+        renderTable();
+      }
+    }
+  } catch (error) {
+    editor.value = previousValue;
+    if (cell) cell.dataset.saveState = "error";
+    toast(error.message || "Could not save this M.O.M cell.");
+  } finally {
+    editor.disabled = false;
+    state.savingMomCells = Math.max(0, state.savingMomCells - 1);
+    updateCrudControls();
+    updateRefreshButton();
+    applyPendingAppUpdate();
+  }
+}
+
+async function saveMomDraftRows() {
+  const indexes = getMomEditableColumnIndexes();
+  if (
+    dashboardKey(state.activeDashboard) !== "dashboard 1" ||
+    !indexes ||
+    state.savingMomRows ||
+    state.savingMomCells > 0
+  ) return;
+  const drafts = state.momDraftRows.filter((draft) =>
+    draft.values.some((value) => String(value ?? "").trim())
+  );
+  if (!drafts.length) return;
+  const rows = drafts.map((draft) => ({
+    dateWeek: String(draft.values[indexes[0]] ?? ""),
+    concern: String(draft.values[indexes[1]] ?? ""),
+    action: String(draft.values[indexes[2]] ?? ""),
+    responsible: String(draft.values[indexes[3]] ?? ""),
+    dateOfImplementation: String(draft.values[indexes[4]] ?? ""),
+    statusRemarks: String(draft.values[indexes[5]] ?? ""),
+  }));
+  if (!state.momCurrentMeetingStartRowNumber && !rows[0].dateWeek.trim()) {
+    toast("Enter the DATE/WEEK value in the first row before saving.");
+    return;
+  }
+  if (
+    rows.some(({ statusRemarks }) =>
+      statusRemarks && !MOM_STATUS_OPTIONS.includes(statusRemarks)
+    )
+  ) {
+    toast("Choose Pending, Ongoing, or Done for STATUS REMARKS.");
+    return;
+  }
+
+  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  state.savingMomRows = true;
+  updateCrudControls();
+  updateRefreshButton();
+  renderMomCurrentMeeting(
+    state.momCurrentMeetingStartRowNumber
+      ? state.rows.filter((row, index) =>
+        state.rowNumbers[index] > state.momCurrentMeetingStartRowNumber
+      )
+      : [],
+  );
+  try {
+    await api("momAppend", { sheetName, rows });
+    if (state.spreadsheetId === spreadsheetId && state.sheetName === sheetName) {
+      state.momDraftRows = [createMomDraftRow()];
+      const refreshed = await loadSheetData();
+      toast(refreshed
+        ? "Current meeting rows saved."
+        : "Current meeting rows were saved, but the table could not refresh. Use Refresh to reload them.");
+    } else {
+      toast("Current meeting rows saved.");
+    }
+  } catch (error) {
+    toast(error.message || "Could not save the current meeting rows.");
+  } finally {
+    state.savingMomRows = false;
+    updateCrudControls();
+    updateRefreshButton();
+    applyPendingAppUpdate();
+    if (state.spreadsheetId === spreadsheetId && state.sheetName === sheetName) {
+      renderTable();
+    }
+  }
 }
 
 function renderSummaryReport(rows) {
