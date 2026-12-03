@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v91",
+  "./app.js?v=pwa-v92",
   "./styles.css?v=pwa-v37",
   "./login-background.svg",
   "./login.html",
@@ -84,7 +84,7 @@ const SIL_SUMMARY_COLUMNS = [
   { label: "RATE", aliases: ["RATE"] }
 ];
 const BUILT_IN_DASHBOARD_TITLES = {
-  manning: "MANNING",
+  manning: "PLANTILLA",
   sil: "SIL",
   masterlist: "MASTERLIST",
   attendance: "ATTENDANCE",
