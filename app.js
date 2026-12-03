@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v88",
-  "./styles.css?v=pwa-v34",
+  "./app.js?v=pwa-v89",
+  "./styles.css?v=pwa-v35",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -222,6 +222,12 @@ const els = {
   reportsSilChartNotice: document.querySelector("#reportsSilChartNotice"),
   reportsSilChart: document.querySelector("#reportsSilChart"),
   tableSearchWrap: document.querySelector("#tableSearchWrap"),
+  momSummaryStats: document.querySelector("#momSummaryStats"),
+  momSummaryTotal: document.querySelector("#momSummaryTotal"),
+  momSummaryPending: document.querySelector("#momSummaryPending"),
+  momSummaryOngoing: document.querySelector("#momSummaryOngoing"),
+  momSummaryDone: document.querySelector("#momSummaryDone"),
+  momSummaryAccomplishment: document.querySelector("#momSummaryAccomplishment"),
   summaryReportButton: document.querySelector("#summaryReportButton"),
   summaryReportDialog: document.querySelector("#summaryReportDialog"),
   closeSummaryReportButton: document.querySelector("#closeSummaryReportButton"),
@@ -1101,6 +1107,12 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   const isReportsDashboard = state.activeDashboard === "others" ||
     dashboardKey(state.activeDashboard) === "reports";
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
+  els.tableSearchWrap.classList.toggle(
+    "hidden",
+    isReportsMainFileReportSheet() || isMomDashboard,
+  );
+  els.momSummaryStats.classList.toggle("hidden", !isMomDashboard);
+  if (isMomDashboard) updateMomSummary(visibleRows);
   els.statsGrid.classList.toggle(
     "hidden",
     isSilReport || isReportsDashboard || isAttendance || isMomDashboard,
@@ -1125,6 +1137,29 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   els.visibleCountLabel.textContent = "Visible rows";
   els.totalCount.textContent = String(state.rows.length);
   els.visibleCount.textContent = String(visibleRows.length);
+}
+
+function updateMomSummary(rows) {
+  const indexes = getMomEditableColumnIndexes();
+  const concerns = indexes
+    ? rows.filter((row) => String(row[indexes[1]] ?? "").trim())
+    : [];
+  const counts = { pending: 0, ongoing: 0, done: 0 };
+  if (indexes) {
+    concerns.forEach((row) => {
+      const status = String(row[indexes[5]] ?? "").trim().toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(counts, status)) {
+        counts[status] += 1;
+      }
+    });
+  }
+  const total = concerns.length;
+  const accomplishment = total ? Math.round(counts.done / total * 100) : 0;
+  els.momSummaryTotal.textContent = String(total);
+  els.momSummaryPending.textContent = String(counts.pending);
+  els.momSummaryOngoing.textContent = String(counts.ongoing);
+  els.momSummaryDone.textContent = String(counts.done);
+  els.momSummaryAccomplishment.textContent = `${accomplishment}%`;
 }
 
 function updateSilYearOptions() {
@@ -1343,7 +1378,7 @@ function filteredRows() {
   const momDateIndex = selectedMomDate
     ? getMomDateColumnIndex()
     : -1;
-  const term = isReportsSil || isSummaryReport
+  const term = isReportsSil || isSummaryReport || isMomDashboard
     ? ""
     : els.searchInput.value.trim().toLowerCase();
   const sectionFilterIndex = isMainFileSource()
@@ -1458,7 +1493,8 @@ function renderTable() {
   const isMemberReport = isReportsMasterlistTemplate();
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
-  els.tableSearchWrap.classList.toggle("hidden", isSummaryReport);
+  const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
+  els.tableSearchWrap.classList.toggle("hidden", isSummaryReport || isMom);
   els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
   els.tableCard.classList.toggle("reports-summary-table-card", isSummaryReport);
   updateMemberReportVisibility();
@@ -1472,7 +1508,6 @@ function renderTable() {
     return;
   }
 
-  const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const filtered = filteredRows();
   const rows = isMom
     ? filtered.filter((row) => {
@@ -1505,7 +1540,7 @@ function renderTable() {
     }
   });
   const renderedMomGroups = new Set();
-  updateDashboardStats(rows);
+  updateDashboardStats(isMom ? filtered : rows);
 
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
@@ -2007,6 +2042,9 @@ async function saveMomCell(editor, rowIndex, columnIndex) {
           undefined,
           value,
         );
+      }
+      if (dashboardKey(state.activeDashboard) === "dashboard 1") {
+        updateMomSummary(filteredRows());
       }
     }
   } catch (error) {

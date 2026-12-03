@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v34" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v35" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -307,6 +307,28 @@
             <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
             <input id="searchInput" type="search" placeholder="Search apps..." disabled />
           </div>
+          <div id="momSummaryStats" class="mom-summary-stats hidden" aria-label="M.O.M summary">
+            <div class="mom-summary-stat">
+              <span>Total Concerns</span>
+              <strong id="momSummaryTotal">0</strong>
+            </div>
+            <div class="mom-summary-stat mom-summary-pending">
+              <span>Pending</span>
+              <strong id="momSummaryPending">0</strong>
+            </div>
+            <div class="mom-summary-stat mom-summary-ongoing">
+              <span>Ongoing</span>
+              <strong id="momSummaryOngoing">0</strong>
+            </div>
+            <div class="mom-summary-stat mom-summary-done">
+              <span>Done</span>
+              <strong id="momSummaryDone">0</strong>
+            </div>
+            <div class="mom-summary-stat mom-summary-accomplishment">
+              <span>Accomplishment</span>
+              <strong id="momSummaryAccomplishment">0%</strong>
+            </div>
+          </div>
           <button id="summaryReportButton" class="primary-button compact summary-report-open-button hidden" type="button" aria-haspopup="dialog">
             SUMMARY REPORT
           </button>
@@ -477,6 +499,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v88"></script>
+    <script src="app.js?v=pwa-v89"></script>
   </body>
 </html>
