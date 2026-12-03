@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v35" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v37" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -314,11 +314,17 @@
             </div>
             <div class="mom-summary-stat mom-summary-pending">
               <span>Pending</span>
-              <strong id="momSummaryPending">0</strong>
+              <div class="mom-summary-value">
+                <strong id="momSummaryPending">0</strong>
+                <span id="momSummaryPendingPercent">0%</span>
+              </div>
             </div>
             <div class="mom-summary-stat mom-summary-ongoing">
               <span>Ongoing</span>
-              <strong id="momSummaryOngoing">0</strong>
+              <div class="mom-summary-value">
+                <strong id="momSummaryOngoing">0</strong>
+                <span id="momSummaryOngoingPercent">0%</span>
+              </div>
             </div>
             <div class="mom-summary-stat mom-summary-done">
               <span>Done</span>
@@ -499,6 +505,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v89"></script>
+    <script src="app.js?v=pwa-v91"></script>
   </body>
 </html>

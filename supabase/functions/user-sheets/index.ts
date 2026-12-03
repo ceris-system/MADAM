@@ -90,7 +90,7 @@ const momEditableHeaders = [
   "DATE OF IMPLEMENTATION",
   "STATUS REMARKS",
 ];
-const momStatusOptions = ["Pending", "Ongoing", "Done"];
+const momStatusOptions = ["PENDING", "ONGOING", "DONE"];
 const momRowFields = [
   "dateWeek",
   "concern",
@@ -186,19 +186,19 @@ function parseMomRows(value: unknown): MomRow[] {
       }
       if (field === "statusRemarks" && fieldValue) {
         const status = momStatusOptions.find((option) =>
-          option.toLowerCase() === fieldValue.toLowerCase()
+          option === fieldValue.toUpperCase()
         );
         if (!status) {
           throw new HttpError(400, "Choose Pending, Ongoing, or Done for STATUS REMARKS.");
         }
         parsed.statusRemarks = status;
       } else {
-        if (field === "dateWeek") parsed.dateWeek = fieldValue;
-        else if (field === "concern") parsed.concern = fieldValue;
-        else if (field === "action") parsed.action = fieldValue;
-        else if (field === "responsible") parsed.responsible = fieldValue;
+        if (field === "dateWeek") parsed.dateWeek = fieldValue.toUpperCase();
+        else if (field === "concern") parsed.concern = fieldValue.toUpperCase();
+        else if (field === "action") parsed.action = fieldValue.toUpperCase();
+        else if (field === "responsible") parsed.responsible = fieldValue.toUpperCase();
         else if (field === "dateOfImplementation") {
-          parsed.dateOfImplementation = fieldValue;
+          parsed.dateOfImplementation = fieldValue.toUpperCase();
         }
       }
     }
@@ -213,7 +213,7 @@ function requireEmployeeCode(value: unknown): string {
   if (typeof value !== "string") {
     throw new HttpError(400, "Enter an employee code.");
   }
-  const empCode = value.trim();
+  const empCode = value.trim().toUpperCase();
   if (!empCode || empCode.length > 100) {
     throw new HttpError(400, "Employee code is required and must be at most 100 characters.");
   }
@@ -241,7 +241,7 @@ function parseChanges(
       throw new HttpError(400, "Field values must be text up to 5000 characters.");
     }
     seenFields.add(field);
-    return { field, value: change.value };
+    return { field, value: change.value.toUpperCase() };
   });
 }
 
@@ -288,14 +288,21 @@ function validateChanges(
     if (field === "lastday" && value) googleDateSerial(value);
     if (
       field === "areaassignmentsection" && value &&
-      !options.areaAssignments.includes(value)
+      !options.areaAssignments.some((option) =>
+        option.trim().toUpperCase() === value.trim().toUpperCase()
+      )
     ) {
       throw new HttpError(400, "Choose an area assignment from the available list.");
     }
-    if (field === "position" && value && !options.positions.includes(value)) {
+    if (
+      field === "position" && value &&
+      !options.positions.some((option) =>
+        option.trim().toUpperCase() === value.trim().toUpperCase()
+      )
+    ) {
       throw new HttpError(400, "Choose a position from the available list.");
     }
-    return { field, value };
+    return { field, value: value.toUpperCase() };
   });
 }
 
@@ -886,7 +893,8 @@ Deno.serve(async (request: Request) => {
 
     if (action === "attendanceCellUpdate") {
       const columnIndex = body.columnIndex;
-      const value = body.value;
+      let value = body.value;
+      if (typeof value === "string") value = value.toUpperCase();
       const rowCount = sheet.gridProperties?.rowCount;
       if (
         typeof rowCount !== "number" || rowCount < 1
@@ -1039,6 +1047,7 @@ Deno.serve(async (request: Request) => {
         if (typeof value !== "string" || value.length > 5000) {
           throw new HttpError(400, "M.O.M cell values must be text up to 5000 characters.");
         }
+        value = value.toUpperCase();
         const targetRow = values[rowNumber - 1] || [];
         if (isMomHeaderRow(targetRow, momTable.headerColumnIndexes)) {
           throw new HttpError(400, "M.O.M header rows cannot be edited.");
@@ -1080,9 +1089,7 @@ Deno.serve(async (request: Request) => {
         }
         const statusColumnIndex = momTable.headerColumnIndexes[5];
         if (columnIndex === statusColumnIndex && value) {
-          const status = momStatusOptions.find((option) =>
-            option.toLowerCase() === value.toLowerCase()
-          );
+          const status = momStatusOptions.find((option) => option === value);
           if (!status) {
             throw new HttpError(400, "Choose Pending, Ongoing, or Done for STATUS REMARKS.");
           }
@@ -1146,7 +1153,8 @@ Deno.serve(async (request: Request) => {
         const hasDifferentDateWeek = existingCurrentRows.some((row) => {
           const dateWeek = String(row[momTable.headerColumnIndexes[0]] ?? "")
             .trim();
-          return dateWeek && dateWeek !== currentDateWeek.trim();
+          return dateWeek &&
+            dateWeek.toUpperCase() !== currentDateWeek.trim().toUpperCase();
         });
         if (hasDifferentDateWeek) {
           throw new HttpError(
@@ -1157,7 +1165,8 @@ Deno.serve(async (request: Request) => {
       }
       if (
         rows.some(({ dateWeek }) =>
-          dateWeek.trim() && dateWeek.trim() !== currentDateWeek.trim()
+          dateWeek.trim() &&
+          dateWeek.trim().toUpperCase() !== currentDateWeek.trim().toUpperCase()
         )
       ) {
         throw new HttpError(

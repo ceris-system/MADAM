@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v89",
-  "./styles.css?v=pwa-v35",
+  "./app.js?v=pwa-v91",
+  "./styles.css?v=pwa-v37",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -37,7 +37,7 @@ const MOM_EDITABLE_HEADERS = [
   "DATE OF IMPLEMENTATION",
   "STATUS REMARKS"
 ];
-const MOM_STATUS_OPTIONS = ["Pending", "Ongoing", "Done"];
+const MOM_STATUS_OPTIONS = ["PENDING", "ONGOING", "DONE"];
 const MASTERLIST_SUMMARY_COLUMNS = [
   { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
@@ -225,7 +225,9 @@ const els = {
   momSummaryStats: document.querySelector("#momSummaryStats"),
   momSummaryTotal: document.querySelector("#momSummaryTotal"),
   momSummaryPending: document.querySelector("#momSummaryPending"),
+  momSummaryPendingPercent: document.querySelector("#momSummaryPendingPercent"),
   momSummaryOngoing: document.querySelector("#momSummaryOngoing"),
+  momSummaryOngoingPercent: document.querySelector("#momSummaryOngoingPercent"),
   momSummaryDone: document.querySelector("#momSummaryDone"),
   momSummaryAccomplishment: document.querySelector("#momSummaryAccomplishment"),
   summaryReportButton: document.querySelector("#summaryReportButton"),
@@ -1154,10 +1156,14 @@ function updateMomSummary(rows) {
     });
   }
   const total = concerns.length;
+  const pendingPercent = total ? Math.round(counts.pending / total * 100) : 0;
+  const ongoingPercent = total ? Math.round(counts.ongoing / total * 100) : 0;
   const accomplishment = total ? Math.round(counts.done / total * 100) : 0;
   els.momSummaryTotal.textContent = String(total);
   els.momSummaryPending.textContent = String(counts.pending);
+  els.momSummaryPendingPercent.textContent = `${pendingPercent}%`;
   els.momSummaryOngoing.textContent = String(counts.ongoing);
+  els.momSummaryOngoingPercent.textContent = `${ongoingPercent}%`;
   els.momSummaryDone.textContent = String(counts.done);
   els.momSummaryAccomplishment.textContent = `${accomplishment}%`;
 }
@@ -1735,6 +1741,7 @@ function createMomCellEditor(columnIndex, value) {
   const header = normalizeHeader(state.headers[columnIndex]);
   const isStatus = header === "statusremarks";
   const isImplementationDate = header === "dateofimplementation";
+  const editorValue = isStatus ? String(value ?? "").toUpperCase() : value;
   const editor = isStatus
     ? document.createElement("select")
     : isImplementationDate
@@ -1756,15 +1763,15 @@ function createMomCellEditor(columnIndex, value) {
       option.textContent = status;
       editor.appendChild(option);
     });
-    if (value && !MOM_STATUS_OPTIONS.includes(value)) {
+    if (editorValue && !MOM_STATUS_OPTIONS.includes(editorValue)) {
       const option = document.createElement("option");
-      option.value = value;
-      option.textContent = value;
+      option.value = editorValue;
+      option.textContent = editorValue;
       editor.appendChild(option);
     }
   }
-  editor.value = value;
-  editor.dataset.savedValue = value;
+  editor.value = editorValue;
+  editor.dataset.savedValue = editorValue;
   editor.disabled = state.savingMomRows;
   if (editor instanceof HTMLTextAreaElement) {
     editor.rows = 1;
@@ -1856,20 +1863,24 @@ function showMomCellDisplay(
       const commitDraft = () => {
         if (committed) return;
         committed = true;
-        draft.values[columnIndex] = editor.value;
+        const value = isImplementationDate
+          ? editor.value
+          : editor.value.toUpperCase();
+        editor.value = value;
+        draft.values[columnIndex] = value;
         updateMomSaveButton();
         showMomCellDisplay(
           td,
           columnIndex,
           formatDashboardCell(
-            editor.value,
-            editor.value,
+            value,
+            value,
             state.headers[columnIndex],
           ),
           null,
           draft,
           label,
-          editor.value,
+          value,
         );
       };
       if (isStatus || isImplementationDate) {
@@ -1978,7 +1989,11 @@ function renderMomCurrentMeeting(rows) {
 }
 
 async function saveMomCell(editor, rowIndex, columnIndex) {
-  const value = editor.value;
+  const value = normalizeHeader(state.headers[columnIndex]) ===
+      "dateofimplementation"
+    ? editor.value
+    : editor.value.toUpperCase();
+  editor.value = value;
   const previousValue = editor.dataset.savedValue ?? "";
   if (value === previousValue) {
     const cell = editor.closest("td");
@@ -2073,12 +2088,12 @@ async function saveMomDraftRows() {
   );
   if (!drafts.length) return;
   const rows = drafts.map((draft) => ({
-    dateWeek: String(draft.values[indexes[0]] ?? ""),
-    concern: String(draft.values[indexes[1]] ?? ""),
-    action: String(draft.values[indexes[2]] ?? ""),
-    responsible: String(draft.values[indexes[3]] ?? ""),
-    dateOfImplementation: String(draft.values[indexes[4]] ?? ""),
-    statusRemarks: String(draft.values[indexes[5]] ?? ""),
+    dateWeek: String(draft.values[indexes[0]] ?? "").toUpperCase(),
+    concern: String(draft.values[indexes[1]] ?? "").toUpperCase(),
+    action: String(draft.values[indexes[2]] ?? "").toUpperCase(),
+    responsible: String(draft.values[indexes[3]] ?? "").toUpperCase(),
+    dateOfImplementation: String(draft.values[indexes[4]] ?? "").toUpperCase(),
+    statusRemarks: String(draft.values[indexes[5]] ?? "").toUpperCase(),
   }));
   if (!state.momCurrentMeetingStartRowNumber && !rows[0].dateWeek.trim()) {
     toast("Enter the DATE/WEEK value in the first row before saving.");
@@ -2086,7 +2101,7 @@ async function saveMomDraftRows() {
   }
   if (
     rows.some(({ statusRemarks }) =>
-      statusRemarks && !MOM_STATUS_OPTIONS.includes(statusRemarks)
+      statusRemarks && !MOM_STATUS_OPTIONS.includes(statusRemarks.toUpperCase())
     )
   ) {
     toast("Choose Pending, Ongoing, or Done for STATUS REMARKS.");
@@ -2313,7 +2328,7 @@ function renderSummaryReport(rows) {
 }
 
 async function saveAttendanceCell(select, empCode, columnIndex, dateLabel) {
-  const value = select.value;
+  const value = select.value.toUpperCase();
   const previousValue = select.dataset.savedValue ?? "";
   if (value === previousValue) return;
 
@@ -2907,7 +2922,9 @@ async function saveRow(event) {
     .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
     .map((control) => ({
       field: control.dataset.field,
-      value: control.value,
+      value: control.type === "date"
+        ? control.value
+        : control.value.toUpperCase(),
     }));
   state.savingRow = true;
   els.saveRowButton.disabled = true;

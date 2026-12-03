@@ -482,6 +482,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   text-transform: uppercase;
 }
 .mom-summary-stat strong { color: var(--ink); font-size: 16px; line-height: 1.15; }
+.mom-summary-value { display: flex; align-items: baseline; gap: 7px; }
+.mom-summary-value span { color: var(--muted); font-size: 10px; font-weight: 600; text-transform: none; }
 .mom-summary-pending strong { color: #b45309; }
 .mom-summary-ongoing strong { color: #315dc5; }
 .mom-summary-done strong { color: #15803d; }
@@ -658,6 +660,8 @@ td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   resize: none;
   overflow: auto;
 }
+#rowFields [data-field]:not([type="date"]),
+.mom-cell-editor:not([type="date"]) { text-transform: uppercase; }
 .mom-cell-display {
   display: block;
   width: 100%;
