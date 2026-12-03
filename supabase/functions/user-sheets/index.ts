@@ -131,6 +131,17 @@ function isMomHeaderRow(row: unknown[], headerIndexes: number[]): boolean {
   );
 }
 
+function isMomCurrentMeetingMarkerRow(
+  row: unknown[],
+  headerIndexes: number[],
+): boolean {
+  return isMomHeaderRow(row, headerIndexes) ||
+    String(row[headerIndexes[0]] ?? "") === " " &&
+      headerIndexes.slice(1).every((index) =>
+        !String(row[index] ?? "").trim()
+      );
+}
+
 function getMomTable(values: unknown[][]): {
   headerRowNumber: number;
   headerColumnIndexes: number[];
@@ -1104,7 +1115,10 @@ Deno.serve(async (request: Request) => {
       const rows = parseMomRows(body.rows);
       const currentMarkers = values.flatMap((row, index) =>
         index + 1 > momTable.headerRowNumber &&
-          isMomHeaderRow(row || [], momTable.headerColumnIndexes)
+          isMomCurrentMeetingMarkerRow(
+            row || [],
+            momTable.headerColumnIndexes,
+          )
           ? [index + 1]
           : []
       );
@@ -1120,7 +1134,9 @@ Deno.serve(async (request: Request) => {
         ? values.length + 1
         : markerRowNumber + 1;
       const currentDateWeek = currentMarkers.length
-        ? String(values[markerRowNumber]?.[momTable.headerColumnIndexes[0]] ?? "")
+        ? String(
+          values[markerRowNumber]?.[momTable.headerColumnIndexes[0]] ?? "",
+        )
         : rows[0].dateWeek;
       if (!currentDateWeek.trim()) {
         throw new HttpError(409, "The current meeting has no DATE/WEEK value.");
@@ -1161,26 +1177,19 @@ Deno.serve(async (request: Request) => {
         });
       }
       if (!currentMarkers.length) {
-        momTable.headerColumnIndexes.forEach((columnIndex, index) => {
-          requests.push({
-            updateCells: {
-              range: {
-                sheetId: sheet.sheetId,
-                startRowIndex: markerRowNumber - 1,
-                endRowIndex: markerRowNumber,
-                startColumnIndex: columnIndex,
-                endColumnIndex: columnIndex + 1,
-              },
-              rows: [{
-                values: [{
-                  userEnteredValue: {
-                    stringValue: momEditableHeaders[index],
-                  },
-                }],
-              }],
-              fields: "userEnteredValue",
+        const dateWeekColumnIndex = momTable.headerColumnIndexes[0];
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: markerRowNumber - 1,
+              endRowIndex: markerRowNumber,
+              startColumnIndex: dateWeekColumnIndex,
+              endColumnIndex: dateWeekColumnIndex + 1,
             },
-          });
+            rows: [{ values: [{ userEnteredValue: { stringValue: " " } }] }],
+            fields: "userEnteredValue",
+          },
         });
       }
       rows.forEach((row, rowIndex) => {
@@ -1235,12 +1244,11 @@ Deno.serve(async (request: Request) => {
           if (
             range.startColumnIndex !== dateWeekColumnIndex ||
             range.endColumnIndex !== dateWeekColumnIndex + 1 ||
-            range.startRowIndex! < mergeStartRowIndex ||
-            range.endRowIndex! > values.length
+            range.startRowIndex! < mergeStartRowIndex
           ) {
             throw new HttpError(
               409,
-              "The current DATE/WEEK cells overlap an unexpected merged range.",
+              "The current DATE/WEEK cells overlap a merge outside the current meeting.",
             );
           }
           requests.push({

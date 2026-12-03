@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v83",
-  "./styles.css?v=pwa-v31",
+  "./app.js?v=pwa-v88",
+  "./styles.css?v=pwa-v34",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -350,6 +350,16 @@ function isMomHeaderRow(row) {
   );
 }
 
+function isMomCurrentMeetingMarkerRow(row) {
+  if (isMomHeaderRow(row)) return true;
+  const indexes = getMomEditableColumnIndexes();
+  return Boolean(
+    indexes &&
+      String(row[indexes[0]] ?? "") === " " &&
+      indexes.slice(1).every((index) => !String(row[index] ?? "").trim()),
+  );
+}
+
 function getMomDateForRow(row, rowIndex, dateIndex) {
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
   const dateValue = String(row[dateIndex] ?? "").trim() ||
@@ -489,13 +499,17 @@ function updateDashboardView(dashboard) {
 function updateCrudControls() {
   const canEdit = isManningSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
+  const hasMomColumns = isMom && getMomEditableColumnIndexes();
   els.tableAddButton.classList.toggle("hidden", !canEdit);
   els.tableAddButton.disabled = !canEdit || !state.headers.length || state.openingRow;
   els.readOnlyNotice.classList.toggle(
     "hidden",
     canEdit || isAttendanceDashboard() || isMom,
   );
-  els.momCurrentMeetingSection.classList.toggle("hidden", !isMom);
+  els.momCurrentMeetingSection.classList.toggle(
+    "hidden",
+    !isMom || !hasMomColumns,
+  );
   els.momAddRowButton.disabled = !isMom || !getMomEditableColumnIndexes() ||
     state.savingMomRows || state.savingMomCells > 0 ||
     state.momDraftRows.length >= 100;
@@ -734,7 +748,7 @@ async function loadSheetData() {
     if (state.headerRowNumber) {
       values.slice(state.headerRowNumber).forEach((row, index) => {
         const rowNumber = state.headerRowNumber + index + 1;
-        if (isMom && isMomHeaderRow(row)) {
+        if (isMom && isMomCurrentMeetingMarkerRow(row)) {
           if (state.momCurrentMeetingStartRowNumber === null) {
             state.momCurrentMeetingStartRowNumber = rowNumber;
           }
@@ -1408,6 +1422,38 @@ function filteredRows() {
   return rows;
 }
 
+function getMomRowGroups() {
+  const dateIndex = getMomDateColumnIndex();
+  const groups = new Map();
+  if (dateIndex < 0) return groups;
+  let currentGroup = null;
+  let nextGroupId = 0;
+  state.rows.forEach((row, rowIndex) => {
+    if (
+      state.momCurrentMeetingStartRowNumber &&
+      state.rowNumbers[rowIndex] >= state.momCurrentMeetingStartRowNumber
+    ) {
+      currentGroup = null;
+      return;
+    }
+    const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+    const dateWeekValue = String(row[dateIndex] ?? "").trim() ||
+      String(rawRow[dateIndex] ?? "").trim();
+    if (
+      dateWeekValue &&
+      (!currentGroup || currentGroup.value !== dateWeekValue)
+    ) {
+      currentGroup = {
+        id: nextGroupId++,
+        startRowIndex: rowIndex,
+        value: dateWeekValue,
+      };
+    }
+    if (currentGroup) groups.set(rowIndex, currentGroup);
+  });
+  return groups;
+}
+
 function renderTable() {
   const isMemberReport = isReportsMasterlistTemplate();
   const isReportsSil = isReportsSilSheet();
@@ -1445,6 +1491,20 @@ function renderTable() {
   const momEditableIndexes = new Set(
     isMom ? getMomEditableColumnIndexes() || [] : [],
   );
+  const momDateIndex = isMom ? getMomDateColumnIndex() : -1;
+  const momRowGroups = isMom ? getMomRowGroups() : new Map();
+  const momGroupVisibleCounts = new Map();
+  rows.forEach((row) => {
+    const rowIndex = state.rows.indexOf(row);
+    const group = momRowGroups.get(rowIndex);
+    if (group) {
+      momGroupVisibleCounts.set(
+        group.id,
+        (momGroupVisibleCounts.get(group.id) || 0) + 1,
+      );
+    }
+  });
+  const renderedMomGroups = new Set();
   updateDashboardStats(rows);
 
   els.tableHead.innerHTML = "";
@@ -1514,7 +1574,15 @@ function renderTable() {
     const rawRow = state.rawRows[state.rowNumbers[realIndex] - 1] || [];
     const tr = document.createElement("tr");
     visibleColumns.forEach(({ index, calculation, label }) => {
+      const momGroup = isMom && index === momDateIndex
+        ? momRowGroups.get(realIndex)
+        : null;
+      if (momGroup && renderedMomGroups.has(momGroup.id)) return;
       const td = document.createElement("td");
+      if (momGroup) {
+        renderedMomGroups.add(momGroup.id);
+        td.rowSpan = momGroupVisibleCounts.get(momGroup.id) || 1;
+      }
       const isShiftCell = isAttendance && index === shiftIndex;
       const isAttendanceDateCell = isAttendance && attendanceColumns.has(index);
       if (isShiftCell || isAttendanceDateCell) {
@@ -1563,14 +1631,24 @@ function renderTable() {
         );
         td.appendChild(select);
       } else if (isMom && momEditableIndexes.has(index)) {
-        const value = String(row[index] ?? "");
-        const isStatus = normalizeHeader(state.headers[index]) === "statusremarks";
-        const editor = createMomCellEditor(index, value);
-        editor.setAttribute("aria-label", label || state.headers[index]);
-        editor.addEventListener(isStatus ? "change" : "blur", () =>
-          saveMomCell(editor, realIndex, index)
+        const cellRowIndex = momGroup?.startRowIndex ?? realIndex;
+        const cellRow = state.rows[cellRowIndex];
+        const cellRawRow = state.rawRows[state.rowNumbers[cellRowIndex] - 1] || [];
+        const value = String(cellRow[index] ?? "");
+        const displayValue = formatDashboardCell(
+          value,
+          cellRawRow[index],
+          state.headers[index],
         );
-        td.appendChild(editor);
+        showMomCellDisplay(
+          td,
+          index,
+          displayValue,
+          cellRowIndex,
+          null,
+          label || state.headers[index],
+          value,
+        );
       } else {
         td.textContent = calculation === "sil-amount"
           ? calculateSilAmount(row[index], rawRow[index])
@@ -1619,10 +1697,15 @@ function renderTable() {
 }
 
 function createMomCellEditor(columnIndex, value) {
-  const isStatus = normalizeHeader(state.headers[columnIndex]) === "statusremarks";
+  const header = normalizeHeader(state.headers[columnIndex]);
+  const isStatus = header === "statusremarks";
+  const isImplementationDate = header === "dateofimplementation";
   const editor = isStatus
     ? document.createElement("select")
+    : isImplementationDate
+    ? document.createElement("input")
     : document.createElement("textarea");
+  if (isImplementationDate) editor.type = "date";
   editor.className = isStatus
     ? "mom-cell-editor mom-status-select"
     : "mom-cell-editor";
@@ -1648,7 +1731,121 @@ function createMomCellEditor(columnIndex, value) {
   editor.value = value;
   editor.dataset.savedValue = value;
   editor.disabled = state.savingMomRows;
+  if (editor instanceof HTMLTextAreaElement) {
+    editor.rows = 1;
+    requestAnimationFrame(() => {
+      if (editor.isConnected) fitMomTextarea(editor);
+    });
+  }
   return editor;
+}
+
+function fitMomTextarea(editor) {
+  editor.style.height = "auto";
+  editor.style.height = `${Math.min(editor.scrollHeight, 72)}px`;
+}
+
+function showMomCellDisplay(
+  td,
+  columnIndex,
+  value,
+  savedRowIndex = null,
+  draft = null,
+  label = state.headers[columnIndex],
+  editValue = value,
+) {
+  const display = document.createElement("button");
+  display.className = "mom-cell-display";
+  display.type = "button";
+  const isEmptyDraft = savedRowIndex === null && draft &&
+    !String(value ?? "").trim();
+  display.textContent = isEmptyDraft ? "Click to add" : String(value ?? "");
+  if (isEmptyDraft) display.classList.add("mom-cell-display-placeholder");
+  display.title = "Click to edit";
+  display.setAttribute(
+    "aria-label",
+    `Edit ${label}${value ? `: ${value}` : " (blank)"}`,
+  );
+  display.addEventListener("click", () => {
+    const header = normalizeHeader(state.headers[columnIndex]);
+    const isStatus = header === "statusremarks";
+    const isImplementationDate = header === "dateofimplementation";
+    let editorValue = editValue;
+    if (isImplementationDate) {
+      const rawRow = savedRowIndex === null
+        ? null
+        : state.rawRows[state.rowNumbers[savedRowIndex] - 1] || null;
+      const rawValue = rawRow?.[columnIndex];
+      editorValue = momDateInputValue(
+        editValue,
+        rawValue === undefined || rawValue === null || rawValue === ""
+          ? editValue
+          : rawValue,
+      );
+    }
+    const editor = createMomCellEditor(columnIndex, editorValue);
+    if (editor instanceof HTMLTextAreaElement) {
+      editor.addEventListener("input", () => fitMomTextarea(editor));
+    }
+    if (savedRowIndex !== null) {
+      if (isStatus) {
+        editor.addEventListener("change", () =>
+          saveMomCell(editor, savedRowIndex, columnIndex)
+        );
+        editor.addEventListener("blur", () => {
+          if (editor.value === editor.dataset.savedValue) {
+            showMomCellDisplay(
+              td,
+              columnIndex,
+              value,
+              savedRowIndex,
+              null,
+              label,
+              editValue,
+            );
+          }
+        });
+      } else {
+        if (isImplementationDate) {
+          editor.addEventListener("change", () =>
+            saveMomCell(editor, savedRowIndex, columnIndex)
+          );
+        } else {
+          editor.addEventListener("blur", () =>
+            saveMomCell(editor, savedRowIndex, columnIndex)
+          );
+        }
+      }
+    } else {
+      let committed = false;
+      const commitDraft = () => {
+        if (committed) return;
+        committed = true;
+        draft.values[columnIndex] = editor.value;
+        updateMomSaveButton();
+        showMomCellDisplay(
+          td,
+          columnIndex,
+          formatDashboardCell(
+            editor.value,
+            editor.value,
+            state.headers[columnIndex],
+          ),
+          null,
+          draft,
+          label,
+          editor.value,
+        );
+      };
+      if (isStatus || isImplementationDate) {
+        editor.addEventListener("change", commitDraft);
+      }
+      editor.addEventListener("blur", commitDraft);
+    }
+    td.replaceChildren(editor);
+    editor.focus();
+  });
+  td.replaceChildren(display);
 }
 
 function createMomDraftRow() {
@@ -1696,36 +1893,6 @@ function renderMomCurrentMeeting(rows) {
   });
   els.momCurrentMeetingHead.appendChild(header);
 
-  const appendEditor = (
-    tr,
-    columnIndex,
-    value,
-    savedRowIndex = null,
-    draft = null,
-    rowSpan = 1,
-  ) => {
-    const td = document.createElement("td");
-    const isStatus = normalizeHeader(state.headers[columnIndex]) === "statusremarks";
-    const editor = createMomCellEditor(columnIndex, value);
-    if (rowSpan > 1) td.rowSpan = rowSpan;
-    if (savedRowIndex !== null) {
-      editor.addEventListener(isStatus ? "change" : "blur", () =>
-        saveMomCell(editor, savedRowIndex, columnIndex)
-      );
-    } else {
-      editor.addEventListener("input", () => {
-        draft.values[columnIndex] = editor.value;
-        updateMomSaveButton();
-      });
-      editor.addEventListener("change", () => {
-        draft.values[columnIndex] = editor.value;
-        updateMomSaveButton();
-      });
-    }
-    td.appendChild(editor);
-    tr.appendChild(td);
-  };
-
   const meetingRows = [
     ...rows.flatMap((row) => {
       const rowIndex = state.rows.indexOf(row);
@@ -1748,16 +1915,27 @@ function renderMomCurrentMeeting(rows) {
       const value = savedRowIndex === null
         ? String(draft.values[columnIndex] ?? "")
         : String(row[columnIndex] ?? "");
-      appendEditor(
-        tr,
+      const rawRow = savedRowIndex === null
+        ? null
+        : state.rawRows[state.rowNumbers[savedRowIndex] - 1] || null;
+      const td = document.createElement("td");
+      if (columnIndex === indexes[0] && meetingIndex === 0) {
+        td.rowSpan = meetingRows.length;
+      }
+      showMomCellDisplay(
+        td,
         columnIndex,
-        value,
+        formatDashboardCell(
+          value,
+          rawRow?.[columnIndex] ?? value,
+          state.headers[columnIndex],
+        ),
         savedRowIndex,
         draft,
-        columnIndex === indexes[0] && meetingIndex === 0
-          ? meetingRows.length
-          : 1,
+        undefined,
+        value,
       );
+      tr.appendChild(td);
     });
     els.momCurrentMeetingBody.appendChild(tr);
   });
@@ -1767,7 +1945,22 @@ function renderMomCurrentMeeting(rows) {
 async function saveMomCell(editor, rowIndex, columnIndex) {
   const value = editor.value;
   const previousValue = editor.dataset.savedValue ?? "";
-  if (value === previousValue) return;
+  if (value === previousValue) {
+    const cell = editor.closest("td");
+    if (cell) {
+      const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+      showMomCellDisplay(
+        cell,
+        columnIndex,
+        formatDashboardCell(value, rawRow[columnIndex], state.headers[columnIndex]),
+        rowIndex,
+        null,
+        undefined,
+        value,
+      );
+    }
+    return;
+  }
   const rowNumber = state.rowNumbers[rowIndex];
   if (!Number.isInteger(rowNumber)) {
     editor.value = previousValue;
@@ -1799,10 +1992,21 @@ async function saveMomCell(editor, rowIndex, columnIndex) {
       const rawRow = state.rawRows[rowNumber - 1];
       if (rawRow) rawRow[columnIndex] = value;
       editor.dataset.savedValue = value;
-      if (cell) cell.dataset.saveState = "saved";
       if (columnIndex === getMomDateColumnIndex()) {
         updateMomWeekOptions();
         renderTable();
+      } else if (cell) {
+        cell.removeAttribute("data-save-state");
+        const updatedRawRow = state.rawRows[rowNumber - 1] || [];
+        showMomCellDisplay(
+          cell,
+          columnIndex,
+          formatDashboardCell(value, updatedRawRow[columnIndex], state.headers[columnIndex]),
+          rowIndex,
+          null,
+          undefined,
+          value,
+        );
       }
     }
   } catch (error) {
@@ -2555,6 +2759,13 @@ function dateInputValue(rawValue, formattedValue) {
   if (Number.isNaN(parsed.getTime())) return "";
   const pad = (part) => String(part).padStart(2, "0");
   return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+}
+
+function momDateInputValue(value, rawValue) {
+  const date = parseDashboardDate(value, rawValue);
+  if (!date) return "";
+  const pad = (part) => String(part).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
 function formatDashboardCell(value, rawValue, header) {

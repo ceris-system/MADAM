@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v31" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v34" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -345,24 +345,24 @@
             </div>
           </div>
         </div>
-        <section id="momCurrentMeetingSection" class="mom-current-meeting hidden">
-          <div class="mom-current-meeting-toolbar">
-            <div>
-              <h2>Current Meeting</h2>
-              <p>Enter the DATE/WEEK value in the first row before saving.</p>
-            </div>
-            <div class="mom-current-meeting-actions">
-              <button id="momAddRowButton" class="secondary-button compact" type="button">+ Add Row</button>
-              <button id="momSaveRowsButton" class="primary-button compact" type="button" disabled>Save rows</button>
-            </div>
+      </section>
+      <section id="momCurrentMeetingSection" class="table-card mom-table mom-current-meeting hidden">
+        <div class="mom-current-meeting-toolbar">
+          <div>
+            <h2>Current Meeting</h2>
+            <p>Enter the DATE/WEEK value in the first row before saving.</p>
           </div>
-          <div class="table-scroll">
-            <table>
-              <thead id="momCurrentMeetingHead"></thead>
-              <tbody id="momCurrentMeetingBody"></tbody>
-            </table>
+          <div class="mom-current-meeting-actions">
+            <button id="momAddRowButton" class="secondary-button compact" type="button">+ Add Row</button>
+            <button id="momSaveRowsButton" class="primary-button compact" type="button" disabled>Save rows</button>
           </div>
-        </section>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead id="momCurrentMeetingHead"></thead>
+            <tbody id="momCurrentMeetingBody"></tbody>
+          </table>
+        </div>
       </section>
       </div>
       <dialog id="summaryReportDialog" class="summary-report-dialog" aria-labelledby="summaryReportDialogTitle">
@@ -477,6 +477,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v83"></script>
+    <script src="app.js?v=pwa-v88"></script>
   </body>
 </html>
