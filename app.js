@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v102",
-  "./styles.css?v=pwa-v44",
+  "./app.js?v=pwa-v109",
+  "./styles.css?v=pwa-v48",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -179,6 +179,9 @@ const state = {
   tardinessEditRowIndex: null,
   savingTardinessRow: false,
   savingTardinessEntry: false,
+  tardinessEmployeeLookupTimer: null,
+  tardinessEmployeeLookupRequest: 0,
+  tardinessSummaryRows: [],
   dataLoadId: 0,
   appUpdatePending: false,
   tableProgress: 0,
@@ -270,13 +273,21 @@ const els = {
   tardinessSummaryAction: document.querySelector("#tardinessSummaryAction"),
   tardinessSummaryButton: document.querySelector("#tardinessSummaryButton"),
   tardinessSummaryDialog: document.querySelector("#tardinessSummaryDialog"),
+  tardinessSummaryDialogTitle: document.querySelector("#tardinessSummaryDialogTitle"),
+  tableToolbar: document.querySelector(".table-toolbar"),
   closeTardinessSummaryButton: document.querySelector("#closeTardinessSummaryButton"),
   tardinessSummaryHead: document.querySelector("#tardinessSummaryHead"),
   tardinessSummaryBody: document.querySelector("#tardinessSummaryBody"),
   tardinessSummaryNotice: document.querySelector("#tardinessSummaryNotice"),
+  tardinessAreaFilter: document.querySelector("#tardinessAreaFilter"),
+  tardinessAreaDetailHead: document.querySelector("#tardinessAreaDetailHead"),
+  tardinessAreaDetailBody: document.querySelector("#tardinessAreaDetailBody"),
+  tardinessAreaDetailNotice: document.querySelector("#tardinessAreaDetailNotice"),
   tardinessAddEntryButton: document.querySelector("#tardinessAddEntryButton"),
   tardinessEntryDialog: document.querySelector("#tardinessEntryDialog"),
   tardinessEntryForm: document.querySelector("#tardinessEntryForm"),
+  tardinessEntryEyebrow: document.querySelector("#tardinessEntryEyebrow"),
+  tardinessEntryHelp: document.querySelector("#tardinessEntryHelp"),
   tardinessEntryFields: document.querySelector("#tardinessEntryFields"),
   tardinessEntryMessage: document.querySelector("#tardinessEntryMessage"),
   tardinessEntryCloseButton: document.querySelector("#tardinessEntryCloseButton"),
@@ -360,6 +371,9 @@ els.tardinessSummaryButton.addEventListener("click", () => {
   renderTardinessSummary(filteredRows());
   els.tardinessSummaryDialog.showModal();
 });
+els.tardinessAreaFilter.addEventListener("change", () =>
+  renderTardinessAreaDetails(state.tardinessSummaryRows)
+);
 els.closeTardinessSummaryButton.addEventListener("click", () =>
   els.tardinessSummaryDialog.close()
 );
@@ -376,7 +390,9 @@ els.tardinessEntryFields.addEventListener("input", (event) => {
   if (event.target.type !== "date") {
     event.target.value = event.target.value.toUpperCase();
   }
-  if (event.target.dataset.tardinessEntryField === "label") {
+  if (event.target.dataset.tardinessEntryField === "empcode") {
+    scheduleTardinessEmployeeLookup(event.target.value);
+  } else if (event.target.dataset.tardinessEntryField === "label") {
     updateTardinessEntryLateRange();
   }
 });
@@ -534,7 +550,7 @@ function updateMomWeekOptions() {
   weekEntries.forEach(({ date, weekNumber }, index) => {
     const parsedDate = parseDashboardDate(date, date);
     const dateLabel = parsedDate
-      ? `${DASHBOARD_MONTH_FORMATTER.format(parsedDate)} ${parsedDate.getUTCDate()}, ${parsedDate.getUTCFullYear()}`
+      ? formatDashboardDate(parsedDate)
       : date;
     const option = document.createElement("option");
     option.value = date;
@@ -1261,6 +1277,10 @@ function updateDashboardStats(visibleRows = filteredRows()) {
     dashboardKey(state.activeDashboard) === "reports";
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   const isTardinessDashboard = isTardinessSummaryDashboard();
+  els.tableToolbar.classList.toggle(
+    "tardiness-table-toolbar",
+    isTardinessDashboard,
+  );
   els.tableSearchWrap.classList.toggle(
     "hidden",
     isReportsMainFileReportSheet() || isMomDashboard,
@@ -1296,17 +1316,36 @@ function updateDashboardStats(visibleRows = filteredRows()) {
 }
 
 function renderTardinessSummary(rows) {
+  state.tardinessSummaryRows = rows;
+  const monitoringLabel = getMonitoringLabel();
+  els.tardinessSummaryDialogTitle.textContent =
+    `${monitoringLabel.toUpperCase()} MONITORING SUMMARY`;
+  els.tardinessSummaryDialog.querySelector(".summary-report-panel")
+    .setAttribute(
+      "aria-label",
+      `${monitoringLabel} summary by area and late range`,
+    );
   els.tardinessSummaryHead.replaceChildren();
   els.tardinessSummaryBody.replaceChildren();
+  els.tardinessAreaDetailBody.replaceChildren();
   els.tardinessSummaryNotice.textContent = "";
   els.tardinessSummaryNotice.classList.add("hidden");
 
-  const areaIndex = getTardinessColumnIndex(["SECTION BLDG", "SECTION/BLDG", "AREA"]);
+  const areaIndex = getTardinessColumnIndex([
+    "SECTION BLDG",
+    "SECTION/BLDG",
+    "AREA ASSIGNMENT/SECTION",
+    "AREA",
+  ]);
   const lateRangeIndex = getTardinessColumnIndex(["LATE RANGE"]);
   if (areaIndex < 0 || lateRangeIndex < 0) {
     els.tardinessSummaryNotice.textContent =
       "The summary needs unique SECTION BLDG and LATE RANGE columns.";
     els.tardinessSummaryNotice.classList.remove("hidden");
+    els.tardinessAreaFilter.replaceChildren(new Option("ALL AREAS", "__ALL__"));
+    els.tardinessAreaDetailNotice.textContent =
+      "Area details cannot load without a unique area column.";
+    els.tardinessAreaDetailNotice.classList.remove("hidden");
     return;
   }
 
@@ -1323,6 +1362,13 @@ function renderTardinessSummary(rows) {
     const rangeIndex = rangeIndexes.get(normalizeHeader(row[lateRangeIndex]));
     if (rangeIndex !== undefined) groups.get(area)[rangeIndex] += 1;
   });
+  const areas = [...new Set(rows.map((row) =>
+    String(row[areaIndex] ?? "").trim().toUpperCase() || "(NO AREA)"
+  ))].sort((a, b) => a.localeCompare(b));
+  els.tardinessAreaFilter.replaceChildren(new Option("ALL AREAS", "__ALL__"));
+  areas.forEach((area) => els.tardinessAreaFilter.add(new Option(area, area)));
+  els.tardinessAreaFilter.value = "__ALL__";
+  renderTardinessAreaDetails(rows);
 
   const headerRow = document.createElement("tr");
   ["AREA", ...ranges, "TOTAL"].forEach((label) => {
@@ -1377,12 +1423,84 @@ function renderTardinessSummary(rows) {
   els.tardinessSummaryBody.appendChild(totalRow);
 }
 
+function renderTardinessAreaDetails(rows) {
+  const fields = [
+    { label: "DATE", aliases: ["DATE"] },
+    { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
+    {
+      label: "FULLNAME",
+      aliases: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"],
+    },
+    {
+      label: "SECTION BLDG",
+      aliases: ["SECTION BLDG", "SECTION/BLDG", "AREA ASSIGNMENT/SECTION", "AREA"],
+    },
+    { label: "POSITION", aliases: ["POSITION"] },
+    { label: "TIME IN", aliases: ["TIME IN"] },
+    { label: "LATE PER MINUTE", aliases: ["LATE PER MINUTE"] },
+    { label: "LATE RANGE", aliases: ["LATE RANGE"] },
+  ].map((field) => ({
+    ...field,
+    index: getTardinessColumnIndex(field.aliases),
+  }));
+  const missingFields = fields
+    .filter((field) => field.index < 0)
+    .map((field) => field.label);
+  els.tardinessAreaDetailBody.replaceChildren();
+  els.tardinessAreaDetailNotice.textContent = "";
+  els.tardinessAreaDetailNotice.classList.add("hidden");
+  if (missingFields.length) {
+    els.tardinessAreaDetailNotice.textContent =
+      `The area detail table needs these columns: ${missingFields.join(", ")}.`;
+    els.tardinessAreaDetailNotice.classList.remove("hidden");
+    return;
+  }
+
+  const selectedArea = els.tardinessAreaFilter.value;
+  const areaIndex = getTardinessColumnIndex([
+    "SECTION BLDG",
+    "SECTION/BLDG",
+    "AREA ASSIGNMENT/SECTION",
+    "AREA",
+  ]);
+  const detailRows = rows.filter((row) => {
+    if (selectedArea === "__ALL__") return true;
+    const area = String(row[areaIndex] ?? "").trim().toUpperCase() || "(NO AREA)";
+    return area === selectedArea;
+  });
+  if (!detailRows.length) {
+    els.tardinessAreaDetailNotice.textContent =
+      "No tardiness entries for this area.";
+    els.tardinessAreaDetailNotice.classList.remove("hidden");
+    return;
+  }
+  detailRows.forEach((row) => {
+    const tableRow = document.createElement("tr");
+    const rowIndex = state.rows.indexOf(row);
+    const rawRow = rowIndex >= 0
+      ? state.rawRows[state.rowNumbers[rowIndex] - 1] || []
+      : [];
+    fields.forEach((field) => {
+      const cell = document.createElement("td");
+      cell.textContent = formatDashboardCell(
+        row[field.index],
+        rawRow[field.index],
+        field.label,
+      );
+      tableRow.appendChild(cell);
+    });
+    els.tardinessAreaDetailBody.appendChild(tableRow);
+  });
+}
+
 function openTardinessEntryDialog() {
   if (!isTardinessSummaryDashboard()) return;
   if (!state.headers.length) {
-    toast("Load the Tardiness Monitoring sheet before adding an entry.");
+    toast(`Load the ${getMonitoringLabel()} Monitoring sheet before adding an entry.`);
     return;
   }
+  clearTimeout(state.tardinessEmployeeLookupTimer);
+  state.tardinessEmployeeLookupRequest += 1;
   els.tardinessEntryForm.reset();
   const dateInput = els.tardinessEntryFields.querySelector(
     '[data-tardiness-entry-field="date"]',
@@ -1392,10 +1510,77 @@ function openTardinessEntryDialog() {
   dateInput.value = today.toISOString().slice(0, 10);
   els.tardinessEntryMessage.textContent = "";
   els.tardinessEntryMessage.classList.remove("error");
+  els.tardinessEntryEyebrow.textContent =
+    `${getMonitoringLabel()} monitoring`;
+  els.tardinessEntryHelp.textContent =
+    "MONTH is filled from DATE. LATE RANGE is calculated from LABEL.";
   els.tardinessEntrySaveButton.disabled = false;
   els.tardinessEntrySaveButton.textContent = "Add entry";
   updateTardinessEntryLateRange();
   els.tardinessEntryDialog.showModal();
+}
+
+function scheduleTardinessEmployeeLookup(empCode) {
+  clearTimeout(state.tardinessEmployeeLookupTimer);
+  const requestId = ++state.tardinessEmployeeLookupRequest;
+  for (const field of ["fullname", "sectionbldg", "position"]) {
+    els.tardinessEntryFields.querySelector(
+      `[data-tardiness-entry-field="${field}"]`,
+    ).value = "";
+  }
+  els.tardinessEntryMessage.textContent = "";
+  els.tardinessEntryMessage.classList.remove("error");
+  const normalizedEmpCode = empCode.trim().toUpperCase();
+  if (!normalizedEmpCode) return;
+  els.tardinessEntryMessage.textContent = "Looking up employee in Consolidated...";
+  state.tardinessEmployeeLookupTimer = setTimeout(
+    () => lookupTardinessEmployee(normalizedEmpCode, requestId),
+    450,
+  );
+}
+
+async function lookupTardinessEmployee(empCode, requestId) {
+  const sheetName = state.sheetName;
+  const spreadsheetId = state.spreadsheetId;
+  try {
+    const result = await api("tardinessEmployeeLookup", { sheetName, empCode });
+    const currentEmpCode = els.tardinessEntryFields.querySelector(
+      '[data-tardiness-entry-field="empcode"]',
+    ).value.trim().toUpperCase();
+    if (
+      requestId !== state.tardinessEmployeeLookupRequest ||
+      !els.tardinessEntryDialog.open ||
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      currentEmpCode !== empCode
+    ) return;
+    for (const field of ["fullname", "sectionbldg", "position"]) {
+      els.tardinessEntryFields.querySelector(
+        `[data-tardiness-entry-field="${field}"]`,
+      ).value = result.employee[field] || "";
+    }
+    els.tardinessEntryMessage.textContent = result.missingFields?.length
+      ? `FULLNAME filled. Consolidated has no value for ${result.missingFields.join(" and ")}.`
+      : "Employee details filled from Consolidated.";
+    els.tardinessEntryMessage.classList.toggle(
+      "error",
+      Boolean(result.missingFields?.length),
+    );
+  } catch (error) {
+    const currentEmpCode = els.tardinessEntryFields.querySelector(
+      '[data-tardiness-entry-field="empcode"]',
+    ).value.trim().toUpperCase();
+    if (
+      requestId !== state.tardinessEmployeeLookupRequest ||
+      !els.tardinessEntryDialog.open ||
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      currentEmpCode !== empCode
+    ) return;
+    els.tardinessEntryMessage.textContent =
+      error.message || "Could not look up this employee in Consolidated.";
+    els.tardinessEntryMessage.classList.add("error");
+  }
 }
 
 function updateTardinessEntryLateRange() {
@@ -1404,6 +1589,15 @@ function updateTardinessEntryLateRange() {
   );
   els.tardinessEntryLateRange.value =
     getTardinessLateRange(labelInput.value) || "—";
+}
+
+function formatTardinessTime(value) {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return value;
+  const hours = Number(match[1]);
+  const meridiem = hours >= 12 ? "PM" : "AM";
+  const displayHours = hours % 12 || 12;
+  return `${displayHours}:${match[2]} ${meridiem}`;
 }
 
 async function saveTardinessEntry(event) {
@@ -1415,6 +1609,8 @@ async function saveTardinessEntry(event) {
     field: control.dataset.tardinessEntryField,
     value: control.type === "date"
       ? control.value
+      : control.type === "time"
+      ? formatTardinessTime(control.value)
       : control.value.toUpperCase(),
   }));
   const spreadsheetId = state.spreadsheetId;
@@ -1432,12 +1628,13 @@ async function saveTardinessEntry(event) {
     await api("tardinessRowAppend", { sheetName, changes });
     const refreshed = await loadSheetData(dataLoadId);
     els.tardinessEntryDialog.close();
+    const monitoringLabel = getMonitoringLabel();
     toast(refreshed
-      ? "Tardiness entry added."
-      : "Tardiness entry saved, but the table could not refresh. Use Refresh to reload it.");
+      ? `${monitoringLabel} entry added.`
+      : `${monitoringLabel} entry saved, but the table could not refresh. Use Refresh to reload it.`);
   } catch (error) {
     els.tardinessEntryMessage.textContent =
-      error.message || "Could not add this tardiness entry.";
+      error.message || `Could not add this ${getMonitoringLabel().toLowerCase()} entry.`;
     els.tardinessEntryMessage.classList.add("error");
   } finally {
     state.savingTardinessEntry = false;
@@ -1906,9 +2103,10 @@ function renderTable() {
     });
   }
   const headRow = document.createElement("tr");
+  const rawHeaderRow = state.rawRows[state.headerRowNumber - 1] || [];
   visibleColumns.forEach(({ index, label }) => {
     const th = document.createElement("th");
-    th.textContent = label;
+    th.textContent = formatDashboardDateLabel(label, rawHeaderRow[index]);
     headRow.appendChild(th);
   });
   if (showActions) {
@@ -1946,7 +2144,10 @@ function renderTable() {
         const empCode = String(row[empCodeIndex] ?? "").trim();
         const isUniqueEmpCode = Boolean(empCode) &&
           attendanceEmpCodeCounts.get(empCode.toUpperCase()) === 1;
-        const dateLabel = label || state.headers[index];
+        const dateLabel = formatDashboardDateLabel(
+          label || state.headers[index],
+          rawHeaderRow[index],
+        );
         select.className = "attendance-category-select";
         select.disabled = !isUniqueEmpCode;
         td.classList.add("attendance-editable-cell");
@@ -2028,8 +2229,11 @@ function renderTable() {
         const editButton = document.createElement("button");
         editButton.className = "row-action";
         editButton.type = "button";
-        editButton.title = "Edit tardiness details";
-        editButton.setAttribute("aria-label", "Edit tardiness details");
+        editButton.title = `Edit ${getMonitoringLabel().toLowerCase()} details`;
+        editButton.setAttribute(
+          "aria-label",
+          `Edit ${getMonitoringLabel().toLowerCase()} details`,
+        );
         editButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`;
         editButton.addEventListener("click", () =>
           openTardinessEditDrawer(realIndex)
@@ -3175,7 +3379,16 @@ function formatDashboardCell(value, rawValue, header) {
 
   const date = parseDashboardDate(value, rawValue);
   if (!date) return text;
-  const month = DASHBOARD_MONTH_FORMATTER.format(date).toUpperCase();
+  return formatDashboardDate(date);
+}
+
+function formatDashboardDateLabel(value, rawValue) {
+  const date = parseDashboardDate(value, rawValue);
+  return date ? formatDashboardDate(date) : String(value ?? "");
+}
+
+function formatDashboardDate(date) {
+  const month = DASHBOARD_MONTH_FORMATTER.format(date).toLowerCase();
   return `${month} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
 }
 
@@ -3758,7 +3971,17 @@ function isEmployeeSummarySheet() {
 }
 
 function isTardinessSummaryDashboard() {
-  return dashboardKey(state.activeDashboard) === "dashboard 2";
+  return ["dashboard 2", "dashboard 3"].includes(
+    dashboardKey(state.activeDashboard),
+  );
+}
+
+function isAbsentMonitoringDashboard() {
+  return dashboardKey(state.activeDashboard) === "dashboard 3";
+}
+
+function getMonitoringLabel() {
+  return isAbsentMonitoringDashboard() ? "Absent" : "Tardiness";
 }
 
 function normalizeHeader(header) {
@@ -3792,7 +4015,9 @@ function openDetailsDrawer(rowIndex) {
       ?? state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
   const fullName = fullNameIndex >= 0 && row[fullNameIndex] ? String(row[fullNameIndex]) : "";
   els.detailsTitle.textContent = fullName ||
-    (isTardinessSummary ? "Tardiness record" : "Employee details");
+    (isTardinessSummary
+      ? `${getMonitoringLabel()} record`
+      : "Employee details");
   const initials = fullName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
   els.detailsAvatar.textContent = initials || "?";
   els.detailsSubtitle.textContent = employeeCodeIndex >= 0 && row[employeeCodeIndex]
@@ -3801,7 +4026,7 @@ function openDetailsDrawer(rowIndex) {
   document.querySelector("#detailsSectionTitle").textContent = isMasterlistDashboard()
     ? "View details"
     : isTardinessSummary
-    ? "Tardiness details"
+    ? `${getMonitoringLabel()} details`
     : "Personal details";
   els.detailsFields.innerHTML = "";
 
@@ -3840,6 +4065,7 @@ function getTardinessLateRange(label) {
 
 function openTardinessEditDrawer(rowIndex) {
   if (!isTardinessSummaryDashboard()) return;
+  const monitoringLabel = getMonitoringLabel();
   const row = state.rows[rowIndex];
   if (!row) return;
 
@@ -3873,7 +4099,7 @@ function openTardinessEditDrawer(rowIndex) {
   const employeeCode = String(row[employeeCodeIndex] ?? "").trim();
   const rowNumber = state.rowNumbers[rowIndex];
   if (!employeeCode || !Number.isInteger(rowNumber)) {
-    toast("This row is missing a valid EMPCODE or row number. Refresh and try again.");
+    toast(`This ${monitoringLabel.toLowerCase()} row is missing a valid EMPCODE or row number. Refresh and try again.`);
     return;
   }
 
@@ -3881,7 +4107,7 @@ function openTardinessEditDrawer(rowIndex) {
     ? String(row[fullNameIndex] ?? "").trim()
     : "";
   state.tardinessEditRowIndex = rowIndex;
-  els.detailsTitle.textContent = fullName || "Tardiness record";
+  els.detailsTitle.textContent = fullName || `${monitoringLabel} record`;
   els.detailsAvatar.textContent = fullName
     .split(/\s+/)
     .filter(Boolean)
@@ -3889,7 +4115,8 @@ function openTardinessEditDrawer(rowIndex) {
     .map((part) => part.charAt(0).toUpperCase())
     .join("") || "?";
   els.detailsSubtitle.textContent = `Employee code: ${employeeCode}`;
-  document.querySelector("#detailsSectionTitle").textContent = "Edit tardiness details";
+  document.querySelector("#detailsSectionTitle").textContent =
+    `Edit ${monitoringLabel.toLowerCase()} details`;
   els.detailsFields.replaceChildren();
 
   let labelInput = null;
@@ -3955,6 +4182,7 @@ function openTardinessEditDrawer(rowIndex) {
 
 async function saveTardinessRow() {
   if (state.savingTardinessRow) return;
+  const monitoringLabel = getMonitoringLabel();
   const rowIndex = state.tardinessEditRowIndex;
   const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
   const employeeCodeIndex = getTardinessColumnIndex([
@@ -3969,7 +4197,7 @@ async function saveTardinessRow() {
     ? state.rowNumbers[rowIndex]
     : null;
   if (!row || !employeeCode || !Number.isInteger(rowNumber)) {
-    toast("The selected tardiness row is no longer available. Refresh and try again.");
+    toast(`The selected ${monitoringLabel.toLowerCase()} row is no longer available. Refresh and try again.`);
     return;
   }
 
@@ -4005,16 +4233,16 @@ async function saveTardinessRow() {
       state.dataLoadId !== dataLoadId
     ) {
       els.detailsDrawer.close();
-      toast("Tardiness row saved.");
+      toast(`${monitoringLabel} row saved.`);
       return;
     }
     const refreshed = await loadSheetData(dataLoadId);
     els.detailsDrawer.close();
     toast(refreshed
-      ? "Tardiness row updated."
-      : "Tardiness row saved, but the table could not refresh. Use Refresh to reload it.");
+      ? `${monitoringLabel} row updated.`
+      : `${monitoringLabel} row saved, but the table could not refresh. Use Refresh to reload it.`);
   } catch (error) {
-    toast(error.message || "Could not save this tardiness row.");
+    toast(error.message || `Could not save this ${monitoringLabel.toLowerCase()} row.`);
   } finally {
     state.savingTardinessRow = false;
     els.saveDetailsEditButton.disabled = false;

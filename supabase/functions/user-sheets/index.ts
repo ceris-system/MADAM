@@ -112,7 +112,11 @@ const tardinessEntryColumnAliases: Record<string, string[]> = {
   date: ["DATE"],
   empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
   fullname: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"],
-  sectionbldg: ["SECTION BLDG", "SECTION/BLDG"],
+  sectionbldg: [
+    "SECTION BLDG",
+    "SECTION/BLDG",
+    "AREA ASSIGNMENT/SECTION",
+  ],
   position: ["POSITION"],
   timein: ["TIME IN"],
   lateperminute: ["LATE PER MINUTE"],
@@ -358,10 +362,91 @@ function findTardinessHeader(
   }
   throw new HttpError(
     400,
-    `The TARDINESS SUMMARY sheet needs unique ${
+    `The monitoring sheet needs unique ${
       Object.values(columnAliases).map((aliases) => aliases[0]).join(", ")
     } columns.`,
   );
+}
+
+function findConsolidatedEmployee(
+  values: unknown[][],
+  empCode: string,
+): {
+  employee: { fullname: string; sectionbldg: string; position: string };
+  missingFields: string[];
+} {
+  const columnAliases = {
+    empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+    fullname: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"],
+    sectionbldg: ["SECTION BLDG", "SECTION/BLDG"],
+    position: ["POSITION"],
+  };
+  const headerCandidates: Array<{
+    rowIndex: number;
+    columns: Record<string, number>;
+  }> = [];
+  for (let rowIndex = 0; rowIndex < Math.min(values.length, 50); rowIndex++) {
+    const row = values[rowIndex] || [];
+    const columns: Record<string, number> = {};
+    let hasRequiredColumns = true;
+    for (const field of ["empcode", "fullname"] as const) {
+      const aliases = columnAliases[field];
+      const normalizedAliases = new Set(aliases.map(normalizeHeader));
+      const matches = row.flatMap((header, index) =>
+        normalizedAliases.has(normalizeHeader(header)) ? [index] : []
+      );
+      if (matches.length !== 1) {
+        hasRequiredColumns = false;
+        break;
+      }
+      columns[field] = matches[0];
+    }
+    if (!hasRequiredColumns) continue;
+    for (const field of ["sectionbldg", "position"] as const) {
+      const aliases = columnAliases[field];
+      const normalizedAliases = new Set(aliases.map(normalizeHeader));
+      const matches = row.flatMap((header, index) =>
+        normalizedAliases.has(normalizeHeader(header)) ? [index] : []
+      );
+      if (matches.length === 1) columns[field] = matches[0];
+    }
+    headerCandidates.push({ rowIndex, columns });
+  }
+  if (headerCandidates.length !== 1) {
+    throw new HttpError(
+      400,
+      'Could not uniquely locate EMPCODE, FULLNAME, SECTION BLDG, and POSITION headers in the Consolidated sheet.',
+    );
+  }
+
+  const { rowIndex: headerRowIndex, columns } = headerCandidates[0];
+  const matches = values.slice(headerRowIndex + 1).filter((row) =>
+    String(row?.[columns.empcode] ?? "").trim().toUpperCase() === empCode
+  );
+  if (!matches.length) {
+    throw new HttpError(404, `Employee code "${empCode}" was not found in the Consolidated sheet.`);
+  }
+  if (matches.length > 1) {
+    throw new HttpError(409, `Employee code "${empCode}" appears more than once in the Consolidated sheet.`);
+  }
+  const [employee] = matches;
+  const sectionbldg = columns.sectionbldg === undefined
+    ? ""
+    : String(employee[columns.sectionbldg] ?? "").trim();
+  const position = columns.position === undefined
+    ? ""
+    : String(employee[columns.position] ?? "").trim();
+  const missingFields = [];
+  if (!sectionbldg) missingFields.push("SECTION BLDG");
+  if (!position) missingFields.push("POSITION");
+  return {
+    employee: {
+      fullname: String(employee[columns.fullname] ?? "").trim(),
+      sectionbldg,
+      position,
+    },
+    missingFields,
+  };
 }
 
 function getTardinessLateRange(label: string): string {
@@ -926,6 +1011,7 @@ Deno.serve(async (request: Request) => {
         "tardinessRowAppend",
         "momCellUpdate",
         "momAppend",
+        "tardinessEmployeeLookup",
       ]
         .includes(action)
     ) {
@@ -950,12 +1036,18 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      ["tardinessRowUpdate", "tardinessRowAppend"].includes(action) &&
-      normalizeHeader(assignment.category) !== "dashboard2"
+      [
+        "tardinessRowUpdate",
+        "tardinessRowAppend",
+        "tardinessEmployeeLookup",
+      ].includes(action) &&
+      !["dashboard2", "dashboard3"].includes(
+        normalizeHeader(assignment.category),
+      )
     ) {
       throw new HttpError(
         403,
-        "Tardiness entries can only be added or edited in the TARDINESS MONITORING dashboard.",
+        "Monitoring entries can only be added or edited in the TARDINESS or ABSENT MONITORING dashboards.",
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
@@ -1028,6 +1120,34 @@ Deno.serve(async (request: Request) => {
     }
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
+
+    if (action === "tardinessEmployeeLookup") {
+      const empCode = requireEmployeeCode(body.empCode);
+      const consolidatedSheets = (metadata.sheets || []).filter((item) =>
+        ["consolidated", "consolidatedsheet"].includes(
+          normalizeHeader(item.properties?.title),
+        )
+      );
+      if (consolidatedSheets.length !== 1) {
+        throw new HttpError(
+          404,
+          'Could not uniquely find the "Consolidated" tab in this assigned spreadsheet.',
+        );
+      }
+      const consolidatedSheetName = consolidatedSheets[0].properties?.title;
+      if (!consolidatedSheetName) {
+        throw new HttpError(500, "Could not read the Consolidated sheet name.");
+      }
+      const result = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(consolidatedSheetName, "A1:ZZ10000")
+        }`,
+      );
+      const values = Array.isArray(result.values)
+        ? result.values as unknown[][]
+        : [];
+      return jsonResponse(findConsolidatedEmployee(values, empCode));
+    }
 
     if (action === "attendanceCellUpdate") {
       const columnIndex = body.columnIndex;
@@ -1157,15 +1277,15 @@ Deno.serve(async (request: Request) => {
         typeof rowNumber !== "number" || !Number.isInteger(rowNumber) ||
         rowNumber < 1
       ) {
-        throw new HttpError(400, "Choose a valid tardiness data row.");
+        throw new HttpError(400, "Choose a valid monitoring data row.");
       }
       const changes = parseChanges(body.changes, tardinessEditableFields);
       const rowCount = sheet.gridProperties?.rowCount;
       if (typeof rowCount !== "number" || rowCount < 1) {
-        throw new HttpError(500, "Could not determine the tardiness sheet row count.");
+        throw new HttpError(500, "Could not determine the monitoring sheet row count.");
       }
       if (rowNumber > rowCount) {
-        throw new HttpError(400, "Choose a valid tardiness data row.");
+        throw new HttpError(400, "Choose a valid monitoring data row.");
       }
       const valuesResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
@@ -1180,7 +1300,7 @@ Deno.serve(async (request: Request) => {
         rowNumber <= tardinessTable.headerRowNumber ||
         rowNumber > values.length
       ) {
-        throw new HttpError(400, "Choose a valid tardiness data row.");
+        throw new HttpError(400, "Choose a valid monitoring data row.");
       }
       const empCode = requireEmployeeCode(body.empCode);
       const targetRow = values[rowNumber - 1] || [];
@@ -1190,7 +1310,7 @@ Deno.serve(async (request: Request) => {
       if (currentEmpCode !== empCode) {
         throw new HttpError(
           409,
-          "This tardiness row no longer matches the selected EMPCODE. Refresh the table and try again.",
+          "This monitoring row no longer matches the selected EMPCODE. Refresh the table and try again.",
         );
       }
       const changesByField = new Map(
@@ -1285,17 +1405,17 @@ Deno.serve(async (request: Request) => {
       );
       const rowIndex = values.length;
       if (rowIndex < tardinessTable.headerRowNumber) {
-        throw new HttpError(400, "Could not determine where to add the tardiness entry.");
+        throw new HttpError(400, "Could not determine where to add the monitoring entry.");
       }
       if (rowIndex >= 10000) {
         throw new HttpError(
           400,
-          "The TARDINESS sheet has reached the 10,000-row entry limit.",
+          "The monitoring sheet has reached the 10,000-row entry limit.",
         );
       }
       const rowCount = sheet.gridProperties?.rowCount;
       if (typeof rowCount !== "number" || rowCount < 1) {
-        throw new HttpError(500, "Could not determine the tardiness sheet row count.");
+        throw new HttpError(500, "Could not determine the monitoring sheet row count.");
       }
       const label = changesByField.get("label") || "";
       const updates = [

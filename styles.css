@@ -465,7 +465,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   padding: 12px 14px;
 }
 .summary-report-open-button { margin-right: auto; }
-.tardiness-summary-action { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.tardiness-summary-action { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .tardiness-summary-button { display: inline-flex; align-items: center; gap: 8px; }
 .tardiness-summary-button svg { width: 16px; height: 16px; fill: currentColor; }
 .tardiness-add-entry-button { display: inline-flex; align-items: center; gap: 8px; }
@@ -476,9 +476,19 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .tardiness-entry-fields label { min-width: 0; }
 .tardiness-entry-fields input,
 .tardiness-entry-fields select { margin-top: 6px; text-transform: uppercase; }
-.tardiness-entry-fields input[type="date"] { text-transform: none; }
+.tardiness-entry-fields input[type="date"],
+.tardiness-entry-fields input[type="time"] { text-transform: none; }
 .tardiness-entry-fields input[readonly] { background: #f6f7fa; }
 .tardiness-entry-help { margin: 0 0 4px; }
+#tardinessSummaryHead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #234a82;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
 .read-only-notice { margin: 0 auto 0 12px; color: var(--muted); font-size: 11px; }
 .search-wrap { position: relative; width: 280px; }
 .search-wrap svg { position: absolute; left: 12px; top: 20px; width: 15px; fill: #929bad; }
@@ -584,6 +594,50 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   white-space: normal;
 }
 .summary-report-table td { font-size: 12px; }
+.tardiness-summary-table-scroll { flex: 0 1 auto; max-height: 32vh; }
+.tardiness-area-detail {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+.tardiness-area-detail-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.tardiness-area-detail-toolbar h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+.tardiness-area-detail-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.tardiness-area-detail-toolbar select {
+  width: auto;
+  min-width: 180px;
+  margin: 0;
+}
+.tardiness-area-detail-scroll { flex: 1; }
+.tardiness-area-detail-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #234a82;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.tardiness-area-detail-table td { white-space: nowrap; }
 .summary-report-grand-total { background: #f2f5fb; font-weight: 700; }
 #tardinessSummaryBody .tardiness-summary-grand-total td {
   background: #ffc247;
@@ -1069,12 +1123,17 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .summary-report-dialog-header { min-height: 56px; padding: 9px 14px; }
   .summary-report-panel { padding: 10px 12px; }
   .summary-report-table th, .summary-report-table td { padding: 7px 8px; }
+  .tardiness-area-detail-toolbar { align-items: flex-start; flex-direction: column; }
+  .tardiness-area-detail-toolbar select { width: 100%; }
   dialog.side-drawer { width: 100vw; border-radius: 0; }
   .drawer-panel { gap: 16px; padding: 22px 16px; }
   .drawer-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
   .drawer-section-heading span { text-align: left; }
   .detail-item { grid-template-columns: minmax(100px, .75fr) minmax(0, 1.25fr); gap: 12px; }
   .tardiness-entry-fields { grid-template-columns: minmax(0, 1fr); max-height: 58dvh; }
+  .table-toolbar.tardiness-table-toolbar { height: auto; min-height: 68px; flex-wrap: wrap; justify-content: flex-start; row-gap: 8px; }
+  .table-toolbar.tardiness-table-toolbar .search-wrap { flex: 1 1 100%; width: auto; }
+  .table-toolbar.tardiness-table-toolbar .tardiness-summary-action { margin-left: auto; }
   .policy-main { padding-top: 20px; }
   .policy-content section { padding: 15px; }
   body.auth-page { padding: 16px; }
