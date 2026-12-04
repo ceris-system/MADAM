@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v38" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v41" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -49,13 +49,13 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
           <span>M.O.M</span>
         </button>
-        <button class="nav-item" type="button" data-dashboard="dashboard 2" aria-label="Tardiness Summary dashboard">
+        <button class="nav-item" type="button" data-dashboard="dashboard 2" aria-label="Tardiness Monitoring dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
-          <span>TARDINESS SUMMARY</span>
+          <span>TARDINESS MONITORING</span>
         </button>
-        <button class="nav-item" type="button" data-dashboard="dashboard 3" aria-label="Absent Summary dashboard">
+        <button class="nav-item" type="button" data-dashboard="dashboard 3" aria-label="Absent Monitoring dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
-          <span>ABSENT SUMMARY</span>
+          <span>ABSENT MONITORING</span>
         </button>
         <button class="nav-item" type="button" data-dashboard="dashboard 4" aria-label="IDR Summary dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
@@ -475,6 +475,10 @@
           <span></span>
         </div>
         <dl id="detailsFields" class="details-fields"></dl>
+        <div id="detailsEditActions" class="drawer-edit-actions hidden">
+          <button id="cancelDetailsEditButton" class="secondary-button" type="button">Cancel</button>
+          <button id="saveDetailsEditButton" class="primary-button" type="button">Save changes</button>
+        </div>
       </div>
     </dialog>
 
@@ -509,6 +513,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v96"></script>
+    <script src="app.js?v=pwa-v99"></script>
   </body>
 </html>

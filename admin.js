@@ -24,8 +24,8 @@ function dashboardCategoryLabel(category) {
   const normalized = label.toUpperCase();
   if (normalized === "OTHERS") return "REPORTS";
   if (normalized === "DASHBOARD 1") return "M.O.M";
-  if (normalized === "DASHBOARD 2") return "TARDINESS SUMMARY";
-  if (normalized === "DASHBOARD 3") return "ABSENT SUMMARY";
+  if (normalized === "DASHBOARD 2") return "TARDINESS MONITORING";
+  if (normalized === "DASHBOARD 3") return "ABSENT MONITORING";
   if (normalized === "DASHBOARD 4") return "IDR SUMMARY";
   if (normalized === "DASHBOARD 5") return "INCIDENT DEVIATION REPORT";
   return label;

@@ -70,6 +70,37 @@ const appendFields = new Set([
   "position",
 ]);
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
+const tardinessEditableFields = new Set([
+  "timein",
+  "lateperminute",
+  "label",
+  "occurrence",
+  "statusidr",
+  "transfertoidr",
+]);
+const tardinessFieldValues: Record<string, Set<string>> = {
+  statusidr: new Set(["", "TRANSFER"]),
+  transfertoidr: new Set(["YES", "NO"]),
+};
+const tardinessColumnAliases: Record<string, string[]> = {
+  empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+  timein: ["TIME IN"],
+  lateperminute: ["LATE PER MINUTE"],
+  label: ["LABEL"],
+  occurrence: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
+  statusidr: ["STATUS / IDR", "STATUS IDR"],
+  transfertoidr: ["TRANSFER TO IDR"],
+  laterange: ["LATE RANGE"],
+};
+const tardinessLateRanges: Record<string, string> = {
+  "0": "1-10",
+  "1": "11-20",
+  "2": "21-30",
+  "3": "31-40",
+  "4": "41-50",
+  "5": "51-60",
+  "6": "60 ONWARDS",
+};
 const attendanceCellCategories = new Set([
   "√",
   "AB",
@@ -240,9 +271,53 @@ function parseChanges(
     if (typeof change.value !== "string" || change.value.length > 5000) {
       throw new HttpError(400, "Field values must be text up to 5000 characters.");
     }
+    const normalizedValue = change.value.toUpperCase();
+    const allowedValues = tardinessFieldValues[field];
+    if (allowedValues && !allowedValues.has(normalizedValue)) {
+      throw new HttpError(
+        400,
+        field === "statusidr"
+          ? "Choose Transfer or leave Status / IDR empty."
+          : "Choose Yes or No for Transfer to IDR.",
+      );
+    }
     seenFields.add(field);
-    return { field, value: change.value.toUpperCase() };
+    return { field, value: normalizedValue };
   });
+}
+
+function findTardinessHeader(values: unknown[][]): {
+  headerRowNumber: number;
+  columnIndexes: Record<string, number>;
+} {
+  for (let rowIndex = 0; rowIndex < Math.min(values.length, 50); rowIndex++) {
+    const row = values[rowIndex] || [];
+    const columnIndexes: Record<string, number> = {};
+    let hasAllColumns = true;
+    for (const [field, aliases] of Object.entries(tardinessColumnAliases)) {
+      const normalizedAliases = new Set(aliases.map(normalizeHeader));
+      const matches = row.flatMap((header, index) =>
+        normalizedAliases.has(normalizeHeader(header)) ? [index] : []
+      );
+      if (matches.length !== 1) {
+        hasAllColumns = false;
+        break;
+      }
+      columnIndexes[field] = matches[0];
+    }
+    if (hasAllColumns) {
+      return { headerRowNumber: rowIndex + 1, columnIndexes };
+    }
+  }
+  throw new HttpError(
+    400,
+    "The TARDINESS SUMMARY sheet needs unique EMPCODE, TIME IN, LATE PER MINUTE, LABEL, OCCURRENCE, STATUS / IDR, TRANSFER TO IDR, and LATE RANGE columns.",
+  );
+}
+
+function getTardinessLateRange(label: string): string {
+  const match = /(?:^|\D)([0-6])(?=\D|$)/.exec(label);
+  return match ? tardinessLateRanges[match[1]] : "";
 }
 
 function googleDateSerial(value: string): number {
@@ -795,6 +870,7 @@ Deno.serve(async (request: Request) => {
         "update",
         "delete",
         "attendanceCellUpdate",
+        "tardinessRowUpdate",
         "momCellUpdate",
         "momAppend",
       ]
@@ -818,6 +894,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "M.O.M editing is only available in the DASHBOARD 1 assignment.",
+      );
+    }
+    if (
+      action === "tardinessRowUpdate" &&
+      normalizeHeader(assignment.category) !== "dashboard2"
+    ) {
+      throw new HttpError(
+        403,
+        "Tardiness editing is only available in the TARDINESS MONITORING dashboard.",
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
@@ -1011,6 +1096,92 @@ Deno.serve(async (request: Request) => {
         },
       );
       return jsonResponse({ updated: true, rowNumber });
+    }
+
+    if (action === "tardinessRowUpdate") {
+      const rowNumber = body.rowNumber;
+      if (
+        typeof rowNumber !== "number" || !Number.isInteger(rowNumber) ||
+        rowNumber < 1
+      ) {
+        throw new HttpError(400, "Choose a valid tardiness data row.");
+      }
+      const changes = parseChanges(body.changes, tardinessEditableFields);
+      const rowCount = sheet.gridProperties?.rowCount;
+      if (typeof rowCount !== "number" || rowCount < 1) {
+        throw new HttpError(500, "Could not determine the tardiness sheet row count.");
+      }
+      if (rowNumber > rowCount) {
+        throw new HttpError(400, "Choose a valid tardiness data row.");
+      }
+      const valuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(sheetName, "A1:ZZ10000")
+        }`,
+      );
+      const values = Array.isArray(valuesResult.values)
+        ? valuesResult.values as unknown[][]
+        : [];
+      const tardinessTable = findTardinessHeader(values);
+      if (
+        rowNumber <= tardinessTable.headerRowNumber ||
+        rowNumber > values.length
+      ) {
+        throw new HttpError(400, "Choose a valid tardiness data row.");
+      }
+      const empCode = requireEmployeeCode(body.empCode);
+      const targetRow = values[rowNumber - 1] || [];
+      const currentEmpCode = String(
+        targetRow[tardinessTable.columnIndexes.empcode] ?? "",
+      ).trim().toUpperCase();
+      if (currentEmpCode !== empCode) {
+        throw new HttpError(
+          409,
+          "This tardiness row no longer matches the selected EMPCODE. Refresh the table and try again.",
+        );
+      }
+      const changesByField = new Map(
+        changes.map(({ field, value }) => [field, value]),
+      );
+      const label = changesByField.get("label") ??
+        String(targetRow[tardinessTable.columnIndexes.label] ?? "").toUpperCase();
+      const lateRange = getTardinessLateRange(label);
+      if (
+        changes.length === 0 &&
+        String(targetRow[tardinessTable.columnIndexes.laterange] ?? "")
+          .trim().toUpperCase() === lateRange
+      ) {
+        return jsonResponse({ unchanged: true, lateRange });
+      }
+      const updates = [
+        ...changes,
+        { field: "laterange", value: lateRange },
+      ];
+      const requests = updates.map(({ field, value }) => ({
+        updateCells: {
+          range: {
+            sheetId: sheet.sheetId,
+            startRowIndex: rowNumber - 1,
+            endRowIndex: rowNumber,
+            startColumnIndex: tardinessTable.columnIndexes[field],
+            endColumnIndex: tardinessTable.columnIndexes[field] + 1,
+          },
+          rows: [{
+            values: [value
+              ? { userEnteredValue: { stringValue: value } }
+              : {}],
+          }],
+          fields: "userEnteredValue",
+        },
+      }));
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({ updated: true, rowNumber, lateRange });
     }
 
     if (action === "momCellUpdate" || action === "momAppend") {

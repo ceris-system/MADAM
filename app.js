@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v96",
-  "./styles.css?v=pwa-v38",
+  "./app.js?v=pwa-v99",
+  "./styles.css?v=pwa-v41",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v11",
+  "./admin.js?v=admin-v12",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -61,6 +61,53 @@ const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "AREA", aliases: ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"] },
   { label: "SHIFT", aliases: ["SHIFT"] }
 ];
+const TARDINESS_SUMMARY_COLUMNS = [
+  { label: "MONTH", aliases: ["MONTH"] },
+  { label: "WEEK", aliases: ["WEEK"] },
+  { label: "DATE", aliases: ["DATE"] },
+  { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
+  { label: "FULLNAME", aliases: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"] },
+  { label: "SECTION BLDG", aliases: ["SECTION BLDG", "SECTION/BLDG"] },
+  { label: "POSITION", aliases: ["POSITION"] }
+];
+const TARDINESS_EDITABLE_FIELDS = [
+  { field: "timein", label: "TIME IN", aliases: ["TIME IN"] },
+  { field: "lateperminute", label: "LATE PER MINUTE", aliases: ["LATE PER MINUTE"] },
+  { field: "label", label: "LABEL", aliases: ["LABEL"] },
+  {
+    field: "occurrence",
+    label: "OCCURRENCE",
+    aliases: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
+  },
+  {
+    field: "statusidr",
+    label: "STATUS / IDR",
+    aliases: ["STATUS / IDR", "STATUS IDR"],
+    options: [
+      { value: "", label: "(EMPTY)" },
+      { value: "TRANSFER", label: "TRANSFER" }
+    ]
+  },
+  {
+    field: "transfertoidr",
+    label: "TRANSFER TO IDR",
+    aliases: ["TRANSFER TO IDR"],
+    options: [
+      { value: "", label: "SELECT YES OR NO", disabled: true },
+      { value: "YES", label: "YES" },
+      { value: "NO", label: "NO" }
+    ]
+  }
+];
+const TARDINESS_LATE_RANGES = {
+  "0": "1-10",
+  "1": "11-20",
+  "2": "21-30",
+  "3": "31-40",
+  "4": "41-50",
+  "5": "51-60",
+  "6": "60 ONWARDS"
+};
 const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "SL", "EL", "NS", "RDOD"];
 const ATTENDANCE_SHIFT_OPTIONS = ["AM", "PM"];
 const REPORT_STATUS_LEGEND = [
@@ -91,8 +138,8 @@ const BUILT_IN_DASHBOARD_TITLES = {
   attendance: "ATTENDANCE",
   others: "REPORTS",
   "dashboard 1": "M.O.M",
-  "dashboard 2": "TARDINESS SUMMARY",
-  "dashboard 3": "ABSENT SUMMARY",
+  "dashboard 2": "TARDINESS MONITORING",
+  "dashboard 3": "ABSENT MONITORING",
   "dashboard 4": "IDR SUMMARY",
   "dashboard 5": "INCIDENT DEVIATION REPORT"
 };
@@ -127,6 +174,8 @@ const state = {
   savingRow: false,
   deletingRow: false,
   isRefreshing: false,
+  tardinessEditRowIndex: null,
+  savingTardinessRow: false,
   dataLoadId: 0,
   appUpdatePending: false,
   tableProgress: 0,
@@ -249,6 +298,9 @@ const els = {
   detailsTitle: document.querySelector("#detailsTitle"),
   detailsSubtitle: document.querySelector("#detailsSubtitle"),
   detailsFields: document.querySelector("#detailsFields"),
+  detailsEditActions: document.querySelector("#detailsEditActions"),
+  cancelDetailsEditButton: document.querySelector("#cancelDetailsEditButton"),
+  saveDetailsEditButton: document.querySelector("#saveDetailsEditButton"),
   closeDetailsDrawerButton: document.querySelector("#closeDetailsDrawerButton"),
   noticeDialog: document.querySelector("#noticeDialog"),
   noticeTitle: document.querySelector("#noticeTitle"),
@@ -268,6 +320,10 @@ document.addEventListener("visibilitychange", () => {
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
 els.rowDialog.addEventListener("close", applyPendingAppUpdate);
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
+els.detailsDrawer.addEventListener("close", () => {
+  state.tardinessEditRowIndex = null;
+  if (!state.savingTardinessRow) applyPendingAppUpdate();
+});
 els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
 els.summaryReportButton.addEventListener("click", () => {
   renderSummaryReport(filteredRows());
@@ -314,6 +370,8 @@ document.querySelector("#cancelRowButton").addEventListener("click", () => els.r
 document.querySelector("#closeRowDialogButton").addEventListener("click", () => els.rowDialog.close());
 document.querySelector("#closeRowEditDialogButton").addEventListener("click", () => els.rowDialog.close());
 els.closeDetailsDrawerButton.addEventListener("click", () => els.detailsDrawer.close());
+els.cancelDetailsEditButton.addEventListener("click", () => els.detailsDrawer.close());
+els.saveDetailsEditButton.addEventListener("click", saveTardinessRow);
 els.logoutButton.addEventListener("click", signOut);
 
 window.MADAM_AUTH_READY.then(async (auth) => {
@@ -519,7 +577,8 @@ function updateCrudControls() {
   els.tableAddButton.disabled = !canEdit || !state.headers.length || state.openingRow;
   els.readOnlyNotice.classList.toggle(
     "hidden",
-    canEdit || isAttendanceDashboard() || isMom,
+    canEdit || isAttendanceDashboard() || isMom ||
+      isTardinessSummaryDashboard(),
   );
   els.momCurrentMeetingSection.classList.toggle(
     "hidden",
@@ -1597,7 +1656,7 @@ function renderTable() {
   els.searchInput.disabled = false;
   updateCrudControls();
   const canEdit = isManningSheet();
-  const showDetails = isEmployeeSummarySheet();
+  const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard();
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
   const attendanceColumns = new Set(
@@ -1635,7 +1694,11 @@ function renderTable() {
   });
   if (showActions) {
     const actionHead = document.createElement("th");
-    actionHead.textContent = isMasterlistDashboard() ? "VIEW DETAILS" : "Actions";
+    actionHead.textContent = isMasterlistDashboard()
+      ? "VIEW DETAILS"
+      : isTardinessSummaryDashboard()
+      ? "ACTIONS"
+      : "Actions";
     actionHead.className = "actions";
     headRow.appendChild(actionHead);
   }
@@ -1741,6 +1804,18 @@ function renderTable() {
         detailsButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>`;
         detailsButton.addEventListener("click", () => openDetailsDrawer(realIndex));
         actions.appendChild(detailsButton);
+      }
+      if (isTardinessSummaryDashboard()) {
+        const editButton = document.createElement("button");
+        editButton.className = "row-action";
+        editButton.type = "button";
+        editButton.title = "Edit tardiness details";
+        editButton.setAttribute("aria-label", "Edit tardiness details");
+        editButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`;
+        editButton.addEventListener("click", () =>
+          openTardinessEditDrawer(realIndex)
+        );
+        actions.appendChild(editButton);
       }
       if (canEdit) {
         const editButton = document.createElement("button");
@@ -3077,6 +3152,18 @@ function getMasterlistColumns() {
   return getMappedColumns(MASTERLIST_SUMMARY_COLUMNS);
 }
 
+function getTardinessSummaryColumns() {
+  return getMappedColumns(TARDINESS_SUMMARY_COLUMNS);
+}
+
+function getTardinessColumnIndex(aliases) {
+  const normalizedAliases = new Set(aliases.map(normalizeHeader));
+  const indexes = state.headers.flatMap((header, index) =>
+    normalizedAliases.has(normalizeHeader(header)) ? [index] : []
+  );
+  return indexes.length === 1 ? indexes[0] : -1;
+}
+
 function getAttendanceMasterlistColumns() {
   const columns = getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS);
   const dateColumns = getAttendanceDateColumns();
@@ -3248,6 +3335,9 @@ function getVisibleColumns() {
   }
   if (isReportsMainFileReportSheet()) {
     return getReportsVisibleColumns();
+  }
+  if (isTardinessSummaryDashboard()) {
+    return getTardinessSummaryColumns().filter((column) => column.index >= 0);
   }
   if (isAttendanceDashboard()) {
     return getAttendanceMasterlistColumns().filter((column) => column.index >= 0);
@@ -3448,6 +3538,10 @@ function isEmployeeSummarySheet() {
   return isManningSheet() || isMasterlistDashboard() || isConsolidatedSheet();
 }
 
+function isTardinessSummaryDashboard() {
+  return dashboardKey(state.activeDashboard) === "dashboard 2";
+}
+
 function normalizeHeader(header) {
   return String(header).toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -3458,17 +3552,28 @@ function editableFieldName(header) {
 }
 
 function openDetailsDrawer(rowIndex) {
-  if (!isEmployeeSummarySheet()) return;
+  const isTardinessSummary = isTardinessSummaryDashboard();
+  if (!isEmployeeSummarySheet() && !isTardinessSummary) return;
   const row = state.rows[rowIndex];
   if (!row) return;
 
+  state.tardinessEditRowIndex = null;
+  els.detailsEditActions.classList.add("hidden");
   const masterlistColumns = isMasterlistDashboard() ? getMasterlistColumns() : [];
-  const fullNameIndex = masterlistColumns.find((column) => column.label === "FULL NAME")?.index
-    ?? state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
-  const employeeCodeIndex = masterlistColumns.find((column) => column.label === "EMPCODE")?.index
-    ?? state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
+  const tardinessColumns = isTardinessSummary
+    ? getTardinessSummaryColumns()
+    : [];
+  const fullNameIndex = isTardinessSummary
+    ? tardinessColumns.find((column) => column.label === "FULLNAME")?.index ?? -1
+    : masterlistColumns.find((column) => column.label === "FULL NAME")?.index
+      ?? state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
+  const employeeCodeIndex = isTardinessSummary
+    ? tardinessColumns.find((column) => column.label === "EMPCODE")?.index ?? -1
+    : masterlistColumns.find((column) => column.label === "EMPCODE")?.index
+      ?? state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
   const fullName = fullNameIndex >= 0 && row[fullNameIndex] ? String(row[fullNameIndex]) : "";
-  els.detailsTitle.textContent = fullName || "Employee details";
+  els.detailsTitle.textContent = fullName ||
+    (isTardinessSummary ? "Tardiness record" : "Employee details");
   const initials = fullName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
   els.detailsAvatar.textContent = initials || "?";
   els.detailsSubtitle.textContent = employeeCodeIndex >= 0 && row[employeeCodeIndex]
@@ -3476,11 +3581,15 @@ function openDetailsDrawer(rowIndex) {
     : "";
   document.querySelector("#detailsSectionTitle").textContent = isMasterlistDashboard()
     ? "View details"
+    : isTardinessSummary
+    ? "Tardiness details"
     : "Personal details";
   els.detailsFields.innerHTML = "";
 
   const hiddenColumns = isMasterlistDashboard()
     ? new Set(MASTERLIST_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
+    : isTardinessSummary
+    ? new Set(TARDINESS_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
     : new Set(["empcode", "fullname", "lastday", "transferstatus"]);
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
   state.headers.forEach((header, index) => {
@@ -3503,6 +3612,196 @@ function openDetailsDrawer(rowIndex) {
     els.detailsFields.appendChild(emptyMessage);
   }
   els.detailsDrawer.showModal();
+}
+
+function getTardinessLateRange(label) {
+  const match = /(?:^|\D)([0-6])(?=\D|$)/.exec(String(label ?? ""));
+  return match ? TARDINESS_LATE_RANGES[match[1]] : "";
+}
+
+function openTardinessEditDrawer(rowIndex) {
+  if (!isTardinessSummaryDashboard()) return;
+  const row = state.rows[rowIndex];
+  if (!row) return;
+
+  const editColumns = TARDINESS_EDITABLE_FIELDS.map((field) => ({
+    ...field,
+    index: getTardinessColumnIndex(field.aliases),
+  }));
+  const missingColumns = editColumns
+    .filter((field) => field.index < 0)
+    .map((field) => field.label);
+  const employeeCodeIndex = getTardinessColumnIndex([
+    "EMPCODE",
+    "EMPLOYEE CODE",
+    "EMP CODE",
+  ]);
+  const fullNameIndex = getTardinessColumnIndex([
+    "FULLNAME",
+    "FULL NAME",
+    "EMPLOYEE NAME",
+    "NAME",
+  ]);
+  if (employeeCodeIndex < 0) missingColumns.push("EMPCODE");
+  if (getTardinessColumnIndex(["LATE RANGE"]) < 0) {
+    missingColumns.push("LATE RANGE");
+  }
+  if (missingColumns.length) {
+    toast(`Cannot edit this row. Missing or duplicate columns: ${missingColumns.join(", ")}.`);
+    return;
+  }
+
+  const employeeCode = String(row[employeeCodeIndex] ?? "").trim();
+  const rowNumber = state.rowNumbers[rowIndex];
+  if (!employeeCode || !Number.isInteger(rowNumber)) {
+    toast("This row is missing a valid EMPCODE or row number. Refresh and try again.");
+    return;
+  }
+
+  const fullName = fullNameIndex >= 0
+    ? String(row[fullNameIndex] ?? "").trim()
+    : "";
+  state.tardinessEditRowIndex = rowIndex;
+  els.detailsTitle.textContent = fullName || "Tardiness record";
+  els.detailsAvatar.textContent = fullName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("") || "?";
+  els.detailsSubtitle.textContent = `Employee code: ${employeeCode}`;
+  document.querySelector("#detailsSectionTitle").textContent = "Edit tardiness details";
+  els.detailsFields.replaceChildren();
+
+  let labelInput = null;
+  editColumns.forEach(({ field, label, index, options }) => {
+    const item = document.createElement("div");
+    item.className = "detail-item";
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const description = document.createElement("dd");
+    const input = document.createElement(options ? "select" : "input");
+    input.className = "detail-edit-input";
+    const originalValue = String(row[index] ?? "").toUpperCase();
+    if (options) {
+      options.forEach(({ value, label: optionLabel, disabled }) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = optionLabel;
+        option.disabled = Boolean(disabled);
+        input.appendChild(option);
+      });
+      input.value = originalValue;
+    } else {
+      input.type = "text";
+      input.maxLength = 5000;
+      input.autocomplete = "off";
+      input.value = originalValue;
+      input.addEventListener("input", () => {
+        input.value = input.value.toUpperCase();
+      });
+    }
+    input.dataset.tardinessField = field;
+    input.dataset.originalValue = originalValue;
+    if (field === "label") labelInput = input;
+    description.appendChild(input);
+    item.append(term, description);
+    els.detailsFields.appendChild(item);
+  });
+
+  const rangeItem = document.createElement("div");
+  rangeItem.className = "detail-item";
+  const rangeTerm = document.createElement("dt");
+  rangeTerm.textContent = "LATE RANGE (AUTO)";
+  const rangeDescription = document.createElement("dd");
+  const rangeInput = document.createElement("input");
+  rangeInput.className = "detail-edit-input";
+  rangeInput.type = "text";
+  rangeInput.readOnly = true;
+  rangeInput.setAttribute("aria-label", "Calculated late range");
+  const updateLateRangePreview = () => {
+    rangeInput.value = getTardinessLateRange(labelInput?.value || "") || "—";
+  };
+  updateLateRangePreview();
+  labelInput?.addEventListener("input", updateLateRangePreview);
+  rangeDescription.appendChild(rangeInput);
+  rangeItem.append(rangeTerm, rangeDescription);
+  els.detailsFields.appendChild(rangeItem);
+
+  els.detailsEditActions.classList.remove("hidden");
+  els.saveDetailsEditButton.disabled = false;
+  els.saveDetailsEditButton.textContent = "Save changes";
+  els.detailsDrawer.showModal();
+}
+
+async function saveTardinessRow() {
+  if (state.savingTardinessRow) return;
+  const rowIndex = state.tardinessEditRowIndex;
+  const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
+  const employeeCodeIndex = getTardinessColumnIndex([
+    "EMPCODE",
+    "EMPLOYEE CODE",
+    "EMP CODE",
+  ]);
+  const employeeCode = row && employeeCodeIndex >= 0
+    ? String(row[employeeCodeIndex] ?? "").trim()
+    : "";
+  const rowNumber = Number.isInteger(rowIndex)
+    ? state.rowNumbers[rowIndex]
+    : null;
+  if (!row || !employeeCode || !Number.isInteger(rowNumber)) {
+    toast("The selected tardiness row is no longer available. Refresh and try again.");
+    return;
+  }
+
+  const changes = Array.from(
+    els.detailsFields.querySelectorAll("[data-tardiness-field]"),
+  ).flatMap((input) => {
+    const value = input.value.toUpperCase();
+    return value !== input.dataset.originalValue
+      ? [{ field: input.dataset.tardinessField, value }]
+      : [];
+  });
+  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  const dataLoadId = state.dataLoadId;
+  state.savingTardinessRow = true;
+  els.saveDetailsEditButton.disabled = true;
+  els.saveDetailsEditButton.textContent = "Saving...";
+  try {
+    const result = await api("tardinessRowUpdate", {
+      sheetName,
+      rowNumber,
+      empCode: employeeCode,
+      changes,
+    });
+    if (result?.unchanged) {
+      els.detailsDrawer.close();
+      toast("No changes to save.");
+      return;
+    }
+    if (
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      state.dataLoadId !== dataLoadId
+    ) {
+      els.detailsDrawer.close();
+      toast("Tardiness row saved.");
+      return;
+    }
+    const refreshed = await loadSheetData(dataLoadId);
+    els.detailsDrawer.close();
+    toast(refreshed
+      ? "Tardiness row updated."
+      : "Tardiness row saved, but the table could not refresh. Use Refresh to reload it.");
+  } catch (error) {
+    toast(error.message || "Could not save this tardiness row.");
+  } finally {
+    state.savingTardinessRow = false;
+    els.saveDetailsEditButton.disabled = false;
+    els.saveDetailsEditButton.textContent = "Save changes";
+    applyPendingAppUpdate();
+  }
 }
 
 function formatDetailLabel(header) {
