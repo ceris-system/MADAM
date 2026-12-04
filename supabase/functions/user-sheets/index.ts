@@ -92,9 +92,41 @@ const tardinessEntryFields = new Set([
   "statusidr",
   "transfertoidr",
 ]);
-const tardinessFieldValues: Record<string, Set<string>> = {
+const absentEntryFields = new Set([
+  "week",
+  "date",
+  "empcode",
+  "fullname",
+  "sectionbldg",
+  "position",
+  "relievers",
+  "specificreasonofabsent",
+  "typeofleave",
+  "withinformtocoordinator",
+  "withleaveform",
+  "occurrence",
+  "remarks",
+  "transfertoidr",
+]);
+const monitoringFieldValues: Record<string, Set<string>> = {
   statusidr: new Set(["", "TRANSFER"]),
   transfertoidr: new Set(["YES", "NO"]),
+  typeofleave: new Set([
+    "PERSONAL LEAVE/UNAUTHORIZED",
+    "EMERGENCY LEAVE",
+    "FUNERAL LEAVE",
+    "N/A",
+    "OTHER/SUSPENDED",
+    "PATERNITY LEAVE",
+    "PERSONAL LEAVE/AUTHORIZED",
+    "SICK LEAVE",
+    "VACANT",
+    "PENDING/REPEAT APE",
+    "RESIGNED",
+    "RD 24/7",
+  ]),
+  withinformtocoordinator: new Set(["YES", "NO"]),
+  withleaveform: new Set(["YES", "NO"]),
 };
 const tardinessColumnAliases: Record<string, string[]> = {
   empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
@@ -125,6 +157,28 @@ const tardinessEntryColumnAliases: Record<string, string[]> = {
   statusidr: ["STATUS / IDR", "STATUS IDR"],
   transfertoidr: ["TRANSFER TO IDR"],
   laterange: ["LATE RANGE"],
+};
+const absentEntryColumnAliases: Record<string, string[]> = {
+  month: ["MONTH"],
+  week: ["WEEK"],
+  date: ["DATE"],
+  empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+  fullname: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"],
+  sectionbldg: [
+    "SECTION BLDG",
+    "SECTION/BLDG",
+    "SECTION-BLDG",
+    "AREA ASSIGNMENT/SECTION",
+  ],
+  position: ["POSITION"],
+  relievers: ["RELIEVERS"],
+  specificreasonofabsent: ["SPECIFIC REASON OF ABSENT"],
+  typeofleave: ["TYPE OF LEAVE"],
+  withinformtocoordinator: ["WITH INFORM TO COOR", "WITH INFORM TO COORDINATOR"],
+  withleaveform: ["WITH LEAVE FORM", "WITH LEAVE FORM YES OR NO"],
+  occurrence: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
+  remarks: ["REMARKS"],
+  transfertoidr: ["TRANSFER TO IDR", "TRANSFER TO IDR YES OR NO"],
 };
 const tardinessLateRanges: Record<string, string> = {
   "0": "1-10",
@@ -320,13 +374,19 @@ function parseChanges(
       throw new HttpError(400, "Field values must be text up to 5000 characters.");
     }
     const normalizedValue = change.value.toUpperCase();
-    const allowedValues = tardinessFieldValues[field];
+    const allowedValues = monitoringFieldValues[field];
     if (allowedValues && !allowedValues.has(normalizedValue)) {
       throw new HttpError(
         400,
         field === "statusidr"
           ? "Choose Transfer or leave Status / IDR empty."
-          : "Choose Yes or No for Transfer to IDR.",
+          : field === "transfertoidr"
+          ? "Choose Yes or No for Transfer to IDR."
+          : field === "withinformtocoordinator"
+          ? "Choose Yes or No for With Inform to Coor."
+          : field === "withleaveform"
+          ? "Choose Yes or No for With Leave Form."
+          : "Choose a valid Type of Leave option.",
       );
     }
     seenFields.add(field);
@@ -1009,6 +1069,7 @@ Deno.serve(async (request: Request) => {
         "attendanceCellUpdate",
         "tardinessRowUpdate",
         "tardinessRowAppend",
+        "absentRowAppend",
         "momCellUpdate",
         "momAppend",
         "tardinessEmployeeLookup",
@@ -1039,6 +1100,7 @@ Deno.serve(async (request: Request) => {
       [
         "tardinessRowUpdate",
         "tardinessRowAppend",
+        "absentRowAppend",
         "tardinessEmployeeLookup",
       ].includes(action) &&
       !["dashboard2", "dashboard3"].includes(
@@ -1048,6 +1110,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Monitoring entries can only be added or edited in the TARDINESS or ABSENT MONITORING dashboards.",
+      );
+    }
+    if (
+      action === "absentRowAppend" &&
+      normalizeHeader(assignment.category) !== "dashboard3"
+    ) {
+      throw new HttpError(
+        403,
+        "Absent entries can only be added in the ABSENT MONITORING dashboard.",
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
@@ -1357,12 +1428,16 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ updated: true, rowNumber, lateRange });
     }
 
-    if (action === "tardinessRowAppend") {
-      const changes = parseChanges(body.changes, tardinessEntryFields);
+    if (action === "tardinessRowAppend" || action === "absentRowAppend") {
+      const isAbsentEntry = action === "absentRowAppend";
+      const changes = parseChanges(
+        body.changes,
+        isAbsentEntry ? absentEntryFields : tardinessEntryFields,
+      );
       const changesByField = new Map(
         changes.map(({ field, value }) => [field, value]),
       );
-      const requiredFields: Record<string, string> = {
+      const tardinessRequiredFields: Record<string, string> = {
         week: "WEEK",
         date: "DATE",
         empcode: "EMPCODE",
@@ -1375,6 +1450,21 @@ Deno.serve(async (request: Request) => {
         occurrence: "OCCURRENCE",
         transfertoidr: "TRANSFER TO IDR",
       };
+      const absentRequiredFields: Record<string, string> = {
+        week: "WEEK",
+        date: "DATE",
+        empcode: "EMPCODE",
+        fullname: "FULL NAME",
+        sectionbldg: "SECTION-BLDG",
+        position: "POSITION",
+        typeofleave: "TYPE OF LEAVE",
+        withinformtocoordinator: "WITH INFORM TO COOR",
+        withleaveform: "WITH LEAVE FORM",
+        transfertoidr: "TRANSFER TO IDR",
+      };
+      const requiredFields = isAbsentEntry
+        ? absentRequiredFields
+        : tardinessRequiredFields;
       const missingFields = Object.entries(requiredFields)
         .filter(([field]) => !changesByField.get(field)?.trim())
         .map(([, label]) => label);
@@ -1399,12 +1489,12 @@ Deno.serve(async (request: Request) => {
       const values = Array.isArray(valuesResult.values)
         ? valuesResult.values as unknown[][]
         : [];
-      const tardinessTable = findTardinessHeader(
+      const monitoringTable = findTardinessHeader(
         values,
-        tardinessEntryColumnAliases,
+        isAbsentEntry ? absentEntryColumnAliases : tardinessEntryColumnAliases,
       );
       const rowIndex = values.length;
-      if (rowIndex < tardinessTable.headerRowNumber) {
+      if (rowIndex < monitoringTable.headerRowNumber) {
         throw new HttpError(400, "Could not determine where to add the monitoring entry.");
       }
       if (rowIndex >= 10000) {
@@ -1417,12 +1507,16 @@ Deno.serve(async (request: Request) => {
       if (typeof rowCount !== "number" || rowCount < 1) {
         throw new HttpError(500, "Could not determine the monitoring sheet row count.");
       }
-      const label = changesByField.get("label") || "";
-      const updates = [
-        ...changes,
-        { field: "month", value: monthName },
-        { field: "laterange", value: getTardinessLateRange(label) },
-      ];
+      const updates = isAbsentEntry
+        ? [...changes, { field: "month", value: monthName }]
+        : [
+          ...changes,
+          { field: "month", value: monthName },
+          {
+            field: "laterange",
+            value: getTardinessLateRange(changesByField.get("label") || ""),
+          },
+        ];
       const requests: Record<string, unknown>[] = [];
       if (rowIndex >= rowCount) {
         requests.push({
@@ -1451,8 +1545,8 @@ Deno.serve(async (request: Request) => {
               sheetId: sheet.sheetId,
               startRowIndex: rowIndex,
               endRowIndex: rowIndex + 1,
-              startColumnIndex: tardinessTable.columnIndexes[field],
-              endColumnIndex: tardinessTable.columnIndexes[field] + 1,
+              startColumnIndex: monitoringTable.columnIndexes[field],
+              endColumnIndex: monitoringTable.columnIndexes[field] + 1,
             },
             rows: [{ values: [cellData] }],
             fields: isDate

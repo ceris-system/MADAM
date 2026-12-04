@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v48" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v50" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -441,7 +441,20 @@
           <section class="tardiness-area-detail" aria-labelledby="tardinessAreaDetailTitle">
             <div class="tardiness-area-detail-toolbar">
               <h3 id="tardinessAreaDetailTitle">DETAILS BY AREA</h3>
-              <label for="tardinessAreaFilter">AREA
+              <label id="absentEntryFilterByControl" class="hidden" for="absentEntryFilterBy">
+                FILTER BY
+                <select id="absentEntryFilterBy">
+                  <option value="sectionbldg">SECTION-BLDG</option>
+                  <option value="typeofleave">TYPE OF LEAVE</option>
+                </select>
+              </label>
+              <label id="absentEntryFilterValueControl" class="hidden" for="absentEntryFilterValue">
+                <span id="absentEntryFilterValueTitle">SECTION-BLDG</span>
+                <select id="absentEntryFilterValue">
+                  <option value="__ALL__">ALL SECTION-BLDG</option>
+                </select>
+              </label>
+              <label id="tardinessAreaFilterControl" for="tardinessAreaFilter">AREA
                 <select id="tardinessAreaFilter">
                   <option value="__ALL__">ALL AREAS</option>
                 </select>
@@ -479,52 +492,124 @@
           </div>
           <p id="tardinessEntryHelp" class="field-help tardiness-entry-help">MONTH is filled from DATE. LATE RANGE is calculated from LABEL.</p>
           <div id="tardinessEntryFields" class="tardiness-entry-fields">
-            <label>WEEK
-              <input type="text" data-tardiness-entry-field="week" maxlength="100" required />
-            </label>
-            <label>DATE
-              <input type="date" data-tardiness-entry-field="date" required />
-            </label>
-            <label>EMPCODE
-              <input type="text" data-tardiness-entry-field="empcode" maxlength="100" required />
-            </label>
-            <label>FULLNAME
-              <input type="text" data-tardiness-entry-field="fullname" maxlength="5000" required />
-            </label>
-            <label>SECTION BLDG
-              <input type="text" data-tardiness-entry-field="sectionbldg" maxlength="5000" required />
-            </label>
-            <label>POSITION
-              <input type="text" data-tardiness-entry-field="position" maxlength="5000" required />
-            </label>
-            <label>TIME IN
-              <input type="time" lang="en-US" step="60" data-tardiness-entry-field="timein" required />
-            </label>
-            <label>LATE PER MINUTE
-              <input type="text" data-tardiness-entry-field="lateperminute" maxlength="5000" required />
-            </label>
-            <label>LABEL
-              <input type="text" data-tardiness-entry-field="label" maxlength="5000" required />
-            </label>
-            <label>OCCURRENCE
-              <input type="text" data-tardiness-entry-field="occurrence" maxlength="5000" required />
-            </label>
-            <label>STATUS / IDR
-              <select data-tardiness-entry-field="statusidr">
-                <option value="">(EMPTY)</option>
-                <option value="TRANSFER">TRANSFER</option>
-              </select>
-            </label>
-            <label>TRANSFER TO IDR
-              <select data-tardiness-entry-field="transfertoidr" required>
-                <option value="" selected disabled>SELECT YES OR NO</option>
-                <option value="YES">YES</option>
-                <option value="NO">NO</option>
-              </select>
-            </label>
-            <label>LATE RANGE
-              <input id="tardinessEntryLateRange" type="text" value="—" readonly />
-            </label>
+            <div class="tardiness-entry-group" data-monitoring-entry-group="tardiness">
+              <label>WEEK
+                <input type="text" data-monitoring-entry-field="week" maxlength="100" required />
+              </label>
+              <label>DATE
+                <input type="date" data-monitoring-entry-field="date" required />
+              </label>
+              <label>EMPCODE
+                <input type="text" data-monitoring-entry-field="empcode" maxlength="100" required />
+              </label>
+              <label>FULLNAME
+                <input type="text" data-monitoring-entry-field="fullname" maxlength="5000" required />
+              </label>
+              <label>SECTION BLDG
+                <input type="text" data-monitoring-entry-field="sectionbldg" maxlength="5000" required />
+              </label>
+              <label>POSITION
+                <input type="text" data-monitoring-entry-field="position" maxlength="5000" required />
+              </label>
+              <label>TIME IN
+                <input type="time" lang="en-US" step="60" data-monitoring-entry-field="timein" required />
+              </label>
+              <label>LATE PER MINUTE
+                <input type="text" data-monitoring-entry-field="lateperminute" maxlength="5000" required />
+              </label>
+              <label>LABEL
+                <input type="text" data-monitoring-entry-field="label" maxlength="5000" required />
+              </label>
+              <label>OCCURRENCE
+                <input type="text" data-monitoring-entry-field="occurrence" maxlength="5000" required />
+              </label>
+              <label>STATUS / IDR
+                <select data-monitoring-entry-field="statusidr">
+                  <option value="">(EMPTY)</option>
+                  <option value="TRANSFER">TRANSFER</option>
+                </select>
+              </label>
+              <label>TRANSFER TO IDR
+                <select data-monitoring-entry-field="transfertoidr" required>
+                  <option value="" selected disabled>SELECT YES OR NO</option>
+                  <option value="YES">YES</option>
+                  <option value="NO">NO</option>
+                </select>
+              </label>
+              <label>LATE RANGE
+                <input id="tardinessEntryLateRange" type="text" value="—" readonly />
+              </label>
+            </div>
+            <div class="tardiness-entry-group hidden" data-monitoring-entry-group="absent">
+              <label>WEEK
+                <input type="text" data-monitoring-entry-field="week" maxlength="100" required />
+              </label>
+              <label>DATE
+                <input type="date" data-monitoring-entry-field="date" required />
+              </label>
+              <label>EMPCODE
+                <input type="text" data-monitoring-entry-field="empcode" maxlength="100" required />
+              </label>
+              <label>FULL NAME
+                <input type="text" data-monitoring-entry-field="fullname" maxlength="5000" required />
+              </label>
+              <label>SECTION-BLDG
+                <input type="text" data-monitoring-entry-field="sectionbldg" maxlength="5000" required />
+              </label>
+              <label>POSITION
+                <input type="text" data-monitoring-entry-field="position" maxlength="5000" required />
+              </label>
+              <label>RELIEVERS
+                <input type="text" data-monitoring-entry-field="relievers" maxlength="5000" />
+              </label>
+              <label>SPECIFIC REASON OF ABSENT
+                <input type="text" data-monitoring-entry-field="specificreasonofabsent" maxlength="5000" />
+              </label>
+              <label>TYPE OF LEAVE
+                <select data-monitoring-entry-field="typeofleave" required>
+                  <option value="" selected disabled>SELECT TYPE OF LEAVE</option>
+                  <option value="PERSONAL LEAVE/UNAUTHORIZED">Personal Leave/Unauthorized</option>
+                  <option value="EMERGENCY LEAVE">Emergency Leave</option>
+                  <option value="FUNERAL LEAVE">Funeral Leave</option>
+                  <option value="N/A">N/A</option>
+                  <option value="OTHER/SUSPENDED">Other/Suspended</option>
+                  <option value="PATERNITY LEAVE">Paternity Leave</option>
+                  <option value="PERSONAL LEAVE/AUTHORIZED">Personal Leave/Authorized</option>
+                  <option value="SICK LEAVE">Sick Leave</option>
+                  <option value="VACANT">Vacant</option>
+                  <option value="PENDING/REPEAT APE">Pending/Repeat APE</option>
+                  <option value="RESIGNED">Resigned</option>
+                  <option value="RD 24/7">RD 24/7</option>
+                </select>
+              </label>
+              <label>WITH INFORM TO COOR
+                <select data-monitoring-entry-field="withinformtocoordinator" required>
+                  <option value="" selected disabled>SELECT YES OR NO</option>
+                  <option value="YES">YES</option>
+                  <option value="NO">NO</option>
+                </select>
+              </label>
+              <label>WITH LEAVE FORM
+                <select data-monitoring-entry-field="withleaveform" required>
+                  <option value="" selected disabled>SELECT YES OR NO</option>
+                  <option value="YES">YES</option>
+                  <option value="NO">NO</option>
+                </select>
+              </label>
+              <label>OCCURENCE
+                <input type="text" data-monitoring-entry-field="occurrence" maxlength="5000" />
+              </label>
+              <label>REMARKS
+                <input type="text" data-monitoring-entry-field="remarks" maxlength="5000" />
+              </label>
+              <label>TRANSFER TO IDR
+                <select data-monitoring-entry-field="transfertoidr" required>
+                  <option value="" selected disabled>SELECT YES OR NO</option>
+                  <option value="YES">YES</option>
+                  <option value="NO">NO</option>
+                </select>
+              </label>
+            </div>
           </div>
           <p id="tardinessEntryMessage" class="form-message" role="status" aria-live="polite"></p>
           <div class="dialog-actions">
@@ -630,6 +715,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v109"></script>
+    <script src="app.js?v=pwa-v113"></script>
   </body>
 </html>
