@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v99",
-  "./styles.css?v=pwa-v41",
+  "./app.js?v=pwa-v102",
+  "./styles.css?v=pwa-v44",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -108,6 +108,8 @@ const TARDINESS_LATE_RANGES = {
   "5": "51-60",
   "6": "60 ONWARDS"
 };
+const TARDINESS_SUMMARY_RANGES = ["0", "1", "2", "3", "4", "5", "6"]
+  .map((label) => TARDINESS_LATE_RANGES[label]);
 const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "SL", "EL", "NS", "RDOD"];
 const ATTENDANCE_SHIFT_OPTIONS = ["AM", "PM"];
 const REPORT_STATUS_LEGEND = [
@@ -176,6 +178,7 @@ const state = {
   isRefreshing: false,
   tardinessEditRowIndex: null,
   savingTardinessRow: false,
+  savingTardinessEntry: false,
   dataLoadId: 0,
   appUpdatePending: false,
   tableProgress: 0,
@@ -264,6 +267,22 @@ const els = {
   visibleCountLabel: document.querySelector("#visibleCountLabel"),
   lastUpdated: document.querySelector("#lastUpdated"),
   statsGrid: document.querySelector(".stats-grid"),
+  tardinessSummaryAction: document.querySelector("#tardinessSummaryAction"),
+  tardinessSummaryButton: document.querySelector("#tardinessSummaryButton"),
+  tardinessSummaryDialog: document.querySelector("#tardinessSummaryDialog"),
+  closeTardinessSummaryButton: document.querySelector("#closeTardinessSummaryButton"),
+  tardinessSummaryHead: document.querySelector("#tardinessSummaryHead"),
+  tardinessSummaryBody: document.querySelector("#tardinessSummaryBody"),
+  tardinessSummaryNotice: document.querySelector("#tardinessSummaryNotice"),
+  tardinessAddEntryButton: document.querySelector("#tardinessAddEntryButton"),
+  tardinessEntryDialog: document.querySelector("#tardinessEntryDialog"),
+  tardinessEntryForm: document.querySelector("#tardinessEntryForm"),
+  tardinessEntryFields: document.querySelector("#tardinessEntryFields"),
+  tardinessEntryMessage: document.querySelector("#tardinessEntryMessage"),
+  tardinessEntryCloseButton: document.querySelector("#tardinessEntryCloseButton"),
+  tardinessEntryCancelButton: document.querySelector("#tardinessEntryCancelButton"),
+  tardinessEntrySaveButton: document.querySelector("#tardinessEntrySaveButton"),
+  tardinessEntryLateRange: document.querySelector("#tardinessEntryLateRange"),
   silReportPanel: document.querySelector("#silReportPanel"),
   silMonthSelect: document.querySelector("#silMonthSelect"),
   silYearSelect: document.querySelector("#silYearSelect"),
@@ -320,6 +339,11 @@ document.addEventListener("visibilitychange", () => {
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
 els.rowDialog.addEventListener("close", applyPendingAppUpdate);
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
+els.tardinessSummaryDialog.addEventListener("close", applyPendingAppUpdate);
+els.tardinessEntryDialog.addEventListener("close", applyPendingAppUpdate);
+els.tardinessEntryDialog.addEventListener("cancel", (event) => {
+  if (state.savingTardinessEntry) event.preventDefault();
+});
 els.detailsDrawer.addEventListener("close", () => {
   state.tardinessEditRowIndex = null;
   if (!state.savingTardinessRow) applyPendingAppUpdate();
@@ -332,6 +356,38 @@ els.summaryReportButton.addEventListener("click", () => {
 els.closeSummaryReportButton.addEventListener("click", () =>
   els.summaryReportDialog.close()
 );
+els.tardinessSummaryButton.addEventListener("click", () => {
+  renderTardinessSummary(filteredRows());
+  els.tardinessSummaryDialog.showModal();
+});
+els.closeTardinessSummaryButton.addEventListener("click", () =>
+  els.tardinessSummaryDialog.close()
+);
+els.tardinessAddEntryButton.addEventListener("click", openTardinessEntryDialog);
+els.tardinessEntryForm.addEventListener("submit", saveTardinessEntry);
+els.tardinessEntryCloseButton.addEventListener("click", () =>
+  els.tardinessEntryDialog.close()
+);
+els.tardinessEntryCancelButton.addEventListener("click", () =>
+  els.tardinessEntryDialog.close()
+);
+els.tardinessEntryFields.addEventListener("input", (event) => {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  if (event.target.type !== "date") {
+    event.target.value = event.target.value.toUpperCase();
+  }
+  if (event.target.dataset.tardinessEntryField === "label") {
+    updateTardinessEntryLateRange();
+  }
+});
+els.tardinessEntryFields.addEventListener("change", (event) => {
+  if (
+    event.target instanceof HTMLSelectElement &&
+    event.target.dataset.tardinessEntryField
+  ) {
+    event.target.value = event.target.value.toUpperCase();
+  }
+});
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
 els.attendanceFromDate.addEventListener("change", renderTable);
@@ -1115,7 +1171,8 @@ function clearTableData() {
 
 function updateRefreshButton() {
   els.refreshButton.disabled = state.isRefreshing || state.savingMomRows ||
-    state.savingMomCells > 0 || !getActiveSource();
+    state.savingMomCells > 0 || state.savingTardinessEntry ||
+    !getActiveSource();
   els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : "Refresh";
 }
 
@@ -1148,9 +1205,11 @@ async function checkForAppAssetUpdates() {
 function reloadForAppUpdate() {
   if (
     els.rowDialog.open || els.summaryReportDialog.open ||
+    els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.confirmDialog.open ||
     state.isRefreshing || state.savingRow || state.deletingRow ||
-    state.savingMomRows || state.savingMomCells > 0
+    state.savingMomRows || state.savingMomCells > 0 ||
+    state.savingTardinessEntry
   ) {
     state.appUpdatePending = true;
     toast("An update is ready and will apply after you finish this task.");
@@ -1163,9 +1222,11 @@ function applyPendingAppUpdate() {
   if (
     !state.appUpdatePending || state.isRefreshing || state.savingRow ||
     state.deletingRow || state.savingMomRows || state.savingMomCells > 0
+    || state.savingTardinessEntry
   ) return;
   if (
     els.rowDialog.open || els.summaryReportDialog.open ||
+    els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.confirmDialog.open
   ) return;
   state.appUpdatePending = false;
@@ -1199,15 +1260,18 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   const isReportsDashboard = state.activeDashboard === "others" ||
     dashboardKey(state.activeDashboard) === "reports";
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
+  const isTardinessDashboard = isTardinessSummaryDashboard();
   els.tableSearchWrap.classList.toggle(
     "hidden",
     isReportsMainFileReportSheet() || isMomDashboard,
   );
   els.momSummaryStats.classList.toggle("hidden", !isMomDashboard);
+  els.tardinessSummaryAction.classList.toggle("hidden", !isTardinessDashboard);
   if (isMomDashboard) updateMomSummary(visibleRows);
   els.statsGrid.classList.toggle(
     "hidden",
-    isSilReport || isReportsDashboard || isAttendance || isMomDashboard,
+    isSilReport || isReportsDashboard || isAttendance || isMomDashboard ||
+      isTardinessDashboard,
   );
   els.tableCard.classList.toggle("attendance-table", isAttendance);
   els.tableCard.classList.toggle("mom-table", isMomDashboard);
@@ -1229,6 +1293,161 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   els.visibleCountLabel.textContent = "Visible rows";
   els.totalCount.textContent = String(state.rows.length);
   els.visibleCount.textContent = String(visibleRows.length);
+}
+
+function renderTardinessSummary(rows) {
+  els.tardinessSummaryHead.replaceChildren();
+  els.tardinessSummaryBody.replaceChildren();
+  els.tardinessSummaryNotice.textContent = "";
+  els.tardinessSummaryNotice.classList.add("hidden");
+
+  const areaIndex = getTardinessColumnIndex(["SECTION BLDG", "SECTION/BLDG", "AREA"]);
+  const lateRangeIndex = getTardinessColumnIndex(["LATE RANGE"]);
+  if (areaIndex < 0 || lateRangeIndex < 0) {
+    els.tardinessSummaryNotice.textContent =
+      "The summary needs unique SECTION BLDG and LATE RANGE columns.";
+    els.tardinessSummaryNotice.classList.remove("hidden");
+    return;
+  }
+
+  const ranges = TARDINESS_SUMMARY_RANGES;
+  const rangeIndexes = new Map(
+    ranges.map((range, index) => [normalizeHeader(range), index]),
+  );
+  const groups = new Map();
+  rows.forEach((row) => {
+    const area = String(row[areaIndex] ?? "").trim().toUpperCase() || "(NO AREA)";
+    if (!groups.has(area)) {
+      groups.set(area, new Array(ranges.length).fill(0));
+    }
+    const rangeIndex = rangeIndexes.get(normalizeHeader(row[lateRangeIndex]));
+    if (rangeIndex !== undefined) groups.get(area)[rangeIndex] += 1;
+  });
+
+  const headerRow = document.createElement("tr");
+  ["AREA", ...ranges, "TOTAL"].forEach((label) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    headerRow.appendChild(cell);
+  });
+  els.tardinessSummaryHead.appendChild(headerRow);
+
+  if (!groups.size) {
+    els.tardinessSummaryNotice.textContent = "No tardiness records to summarize.";
+    els.tardinessSummaryNotice.classList.remove("hidden");
+    return;
+  }
+
+  const totals = new Array(ranges.length).fill(0);
+  groups.forEach((counts, area) => {
+    const row = document.createElement("tr");
+    const areaCell = document.createElement("td");
+    areaCell.textContent = area;
+    row.appendChild(areaCell);
+    let areaTotal = 0;
+    counts.forEach((count, index) => {
+      totals[index] += count;
+      areaTotal += count;
+      const cell = document.createElement("td");
+      cell.textContent = String(count);
+      row.appendChild(cell);
+    });
+    const totalCell = document.createElement("td");
+    totalCell.textContent = String(areaTotal);
+    row.appendChild(totalCell);
+    els.tardinessSummaryBody.appendChild(row);
+  });
+
+  const totalRow = document.createElement("tr");
+  totalRow.className = "summary-report-grand-total tardiness-summary-grand-total";
+  const totalLabel = document.createElement("td");
+  totalLabel.textContent = "TOTAL";
+  totalRow.appendChild(totalLabel);
+  let grandTotal = 0;
+  totals.forEach((count) => {
+    grandTotal += count;
+    const cell = document.createElement("td");
+    cell.textContent = String(count);
+    totalRow.appendChild(cell);
+  });
+  const grandTotalCell = document.createElement("td");
+  grandTotalCell.textContent = String(grandTotal);
+  totalRow.appendChild(grandTotalCell);
+  els.tardinessSummaryBody.appendChild(totalRow);
+}
+
+function openTardinessEntryDialog() {
+  if (!isTardinessSummaryDashboard()) return;
+  if (!state.headers.length) {
+    toast("Load the Tardiness Monitoring sheet before adding an entry.");
+    return;
+  }
+  els.tardinessEntryForm.reset();
+  const dateInput = els.tardinessEntryFields.querySelector(
+    '[data-tardiness-entry-field="date"]',
+  );
+  const today = new Date();
+  today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+  dateInput.value = today.toISOString().slice(0, 10);
+  els.tardinessEntryMessage.textContent = "";
+  els.tardinessEntryMessage.classList.remove("error");
+  els.tardinessEntrySaveButton.disabled = false;
+  els.tardinessEntrySaveButton.textContent = "Add entry";
+  updateTardinessEntryLateRange();
+  els.tardinessEntryDialog.showModal();
+}
+
+function updateTardinessEntryLateRange() {
+  const labelInput = els.tardinessEntryFields.querySelector(
+    '[data-tardiness-entry-field="label"]',
+  );
+  els.tardinessEntryLateRange.value =
+    getTardinessLateRange(labelInput.value) || "—";
+}
+
+async function saveTardinessEntry(event) {
+  event.preventDefault();
+  if (state.savingTardinessEntry) return;
+  const changes = Array.from(
+    els.tardinessEntryFields.querySelectorAll("[data-tardiness-entry-field]"),
+  ).map((control) => ({
+    field: control.dataset.tardinessEntryField,
+    value: control.type === "date"
+      ? control.value
+      : control.value.toUpperCase(),
+  }));
+  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  const dataLoadId = state.dataLoadId;
+  state.savingTardinessEntry = true;
+  els.tardinessEntrySaveButton.disabled = true;
+  els.tardinessEntryCancelButton.disabled = true;
+  els.tardinessEntryCloseButton.disabled = true;
+  els.tardinessEntrySaveButton.textContent = "Saving...";
+  els.tardinessEntryMessage.textContent = "";
+  els.tardinessEntryMessage.classList.remove("error");
+  updateRefreshButton();
+  try {
+    await api("tardinessRowAppend", { sheetName, changes });
+    const refreshed = await loadSheetData(dataLoadId);
+    els.tardinessEntryDialog.close();
+    toast(refreshed
+      ? "Tardiness entry added."
+      : "Tardiness entry saved, but the table could not refresh. Use Refresh to reload it.");
+  } catch (error) {
+    els.tardinessEntryMessage.textContent =
+      error.message || "Could not add this tardiness entry.";
+    els.tardinessEntryMessage.classList.add("error");
+  } finally {
+    state.savingTardinessEntry = false;
+    els.tardinessEntrySaveButton.disabled = false;
+    els.tardinessEntryCancelButton.disabled = false;
+    els.tardinessEntryCloseButton.disabled = false;
+    els.tardinessEntrySaveButton.textContent = "Add entry";
+    updateRefreshButton();
+    applyPendingAppUpdate();
+  }
 }
 
 function updateMomSummary(rows) {

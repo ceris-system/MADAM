@@ -465,6 +465,20 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   padding: 12px 14px;
 }
 .summary-report-open-button { margin-right: auto; }
+.tardiness-summary-action { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.tardiness-summary-button { display: inline-flex; align-items: center; gap: 8px; }
+.tardiness-summary-button svg { width: 16px; height: 16px; fill: currentColor; }
+.tardiness-add-entry-button { display: inline-flex; align-items: center; gap: 8px; }
+.tardiness-add-entry-button svg { width: 16px; height: 16px; fill: currentColor; }
+.tardiness-entry-dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.tardiness-entry-dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.tardiness-entry-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; max-height: 60dvh; overflow-y: auto; padding-right: 4px; }
+.tardiness-entry-fields label { min-width: 0; }
+.tardiness-entry-fields input,
+.tardiness-entry-fields select { margin-top: 6px; text-transform: uppercase; }
+.tardiness-entry-fields input[type="date"] { text-transform: none; }
+.tardiness-entry-fields input[readonly] { background: #f6f7fa; }
+.tardiness-entry-help { margin: 0 0 4px; }
 .read-only-notice { margin: 0 auto 0 12px; color: var(--muted); font-size: 11px; }
 .search-wrap { position: relative; width: 280px; }
 .search-wrap svg { position: absolute; left: 12px; top: 20px; width: 15px; fill: #929bad; }
@@ -571,6 +585,11 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .summary-report-table td { font-size: 12px; }
 .summary-report-grand-total { background: #f2f5fb; font-weight: 700; }
+#tardinessSummaryBody .tardiness-summary-grand-total td {
+  background: #ffc247;
+  color: #17233c;
+  font-weight: 700;
+}
 .summary-report-legend { margin-top: 12px; }
 .summary-report-legend h3 {
   margin: 0 0 7px;
@@ -1055,6 +1074,7 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .drawer-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
   .drawer-section-heading span { text-align: left; }
   .detail-item { grid-template-columns: minmax(100px, .75fr) minmax(0, 1.25fr); gap: 12px; }
+  .tardiness-entry-fields { grid-template-columns: minmax(0, 1fr); max-height: 58dvh; }
   .policy-main { padding-top: 20px; }
   .policy-content section { padding: 15px; }
   body.auth-page { padding: 16px; }

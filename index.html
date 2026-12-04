@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v41" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v44" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -146,6 +146,16 @@
           <span>Last updated</span>
           <strong id="lastUpdated">—</strong>
         </article>
+      </section>
+      <section id="tardinessSummaryAction" class="tardiness-summary-action hidden">
+        <button id="tardinessSummaryButton" class="primary-button compact tardiness-summary-button" type="button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h16v2H4z" /></svg>
+          <span>SUMMARY</span>
+        </button>
+        <button id="tardinessAddEntryButton" class="secondary-button compact tardiness-add-entry-button" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z" /></svg>
+          <span>ADD NEW ENTRY</span>
+        </button>
       </section>
 
       <section id="silReportPanel" class="sil-report-panel hidden" aria-label="SIL report controls">
@@ -416,6 +426,86 @@
           </div>
         </section>
       </dialog>
+      <dialog id="tardinessSummaryDialog" class="summary-report-dialog" aria-labelledby="tardinessSummaryDialogTitle">
+        <header class="summary-report-dialog-header">
+          <h2 id="tardinessSummaryDialogTitle">TARDINESS MONITORING SUMMARY</h2>
+          <button id="closeTardinessSummaryButton" class="secondary-button compact" type="button">Close</button>
+        </header>
+        <section class="summary-report-panel" aria-label="Tardiness summary by area and late range">
+          <p id="tardinessSummaryNotice" class="summary-report-notice hidden" role="status"></p>
+          <div class="summary-report-table-scroll">
+            <table class="summary-report-table">
+              <thead id="tardinessSummaryHead"></thead>
+              <tbody id="tardinessSummaryBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </dialog>
+      <dialog id="tardinessEntryDialog" class="tardiness-entry-dialog" aria-labelledby="tardinessEntryTitle">
+        <form id="tardinessEntryForm">
+          <div class="dialog-header">
+            <div>
+              <p class="eyebrow">Tardiness monitoring</p>
+              <h2 id="tardinessEntryTitle">Add new entry</h2>
+            </div>
+            <button id="tardinessEntryCloseButton" class="close-button" type="button" aria-label="Close">×</button>
+          </div>
+          <p class="field-help tardiness-entry-help">MONTH is filled from DATE. LATE RANGE is calculated from LABEL.</p>
+          <div id="tardinessEntryFields" class="tardiness-entry-fields">
+            <label>WEEK
+              <input type="text" data-tardiness-entry-field="week" maxlength="100" required />
+            </label>
+            <label>DATE
+              <input type="date" data-tardiness-entry-field="date" required />
+            </label>
+            <label>EMPCODE
+              <input type="text" data-tardiness-entry-field="empcode" maxlength="100" required />
+            </label>
+            <label>FULLNAME
+              <input type="text" data-tardiness-entry-field="fullname" maxlength="5000" required />
+            </label>
+            <label>SECTION BLDG
+              <input type="text" data-tardiness-entry-field="sectionbldg" maxlength="5000" required />
+            </label>
+            <label>POSITION
+              <input type="text" data-tardiness-entry-field="position" maxlength="5000" required />
+            </label>
+            <label>TIME IN
+              <input type="text" data-tardiness-entry-field="timein" maxlength="5000" required />
+            </label>
+            <label>LATE PER MINUTE
+              <input type="text" data-tardiness-entry-field="lateperminute" maxlength="5000" required />
+            </label>
+            <label>LABEL
+              <input type="text" data-tardiness-entry-field="label" maxlength="5000" required />
+            </label>
+            <label>OCCURRENCE
+              <input type="text" data-tardiness-entry-field="occurrence" maxlength="5000" required />
+            </label>
+            <label>STATUS / IDR
+              <select data-tardiness-entry-field="statusidr">
+                <option value="">(EMPTY)</option>
+                <option value="TRANSFER">TRANSFER</option>
+              </select>
+            </label>
+            <label>TRANSFER TO IDR
+              <select data-tardiness-entry-field="transfertoidr" required>
+                <option value="" selected disabled>SELECT YES OR NO</option>
+                <option value="YES">YES</option>
+                <option value="NO">NO</option>
+              </select>
+            </label>
+            <label>LATE RANGE
+              <input id="tardinessEntryLateRange" type="text" value="—" readonly />
+            </label>
+          </div>
+          <p id="tardinessEntryMessage" class="form-message" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button id="tardinessEntryCancelButton" class="secondary-button" type="button">Cancel</button>
+            <button id="tardinessEntrySaveButton" class="primary-button" type="submit">Add entry</button>
+          </div>
+        </form>
+      </dialog>
       <section id="comingSoonView" class="coming-soon-view hidden" aria-labelledby="comingSoonTitle">
         <div class="coming-soon-panel">
           <div class="empty-icon" aria-hidden="true">
@@ -513,6 +603,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v99"></script>
+    <script src="app.js?v=pwa-v102"></script>
   </body>
 </html>

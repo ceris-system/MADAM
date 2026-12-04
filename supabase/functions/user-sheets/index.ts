@@ -78,12 +78,42 @@ const tardinessEditableFields = new Set([
   "statusidr",
   "transfertoidr",
 ]);
+const tardinessEntryFields = new Set([
+  "week",
+  "date",
+  "empcode",
+  "fullname",
+  "sectionbldg",
+  "position",
+  "timein",
+  "lateperminute",
+  "label",
+  "occurrence",
+  "statusidr",
+  "transfertoidr",
+]);
 const tardinessFieldValues: Record<string, Set<string>> = {
   statusidr: new Set(["", "TRANSFER"]),
   transfertoidr: new Set(["YES", "NO"]),
 };
 const tardinessColumnAliases: Record<string, string[]> = {
   empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+  timein: ["TIME IN"],
+  lateperminute: ["LATE PER MINUTE"],
+  label: ["LABEL"],
+  occurrence: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
+  statusidr: ["STATUS / IDR", "STATUS IDR"],
+  transfertoidr: ["TRANSFER TO IDR"],
+  laterange: ["LATE RANGE"],
+};
+const tardinessEntryColumnAliases: Record<string, string[]> = {
+  month: ["MONTH"],
+  week: ["WEEK"],
+  date: ["DATE"],
+  empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+  fullname: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"],
+  sectionbldg: ["SECTION BLDG", "SECTION/BLDG"],
+  position: ["POSITION"],
   timein: ["TIME IN"],
   lateperminute: ["LATE PER MINUTE"],
   label: ["LABEL"],
@@ -101,6 +131,20 @@ const tardinessLateRanges: Record<string, string> = {
   "5": "51-60",
   "6": "60 ONWARDS",
 };
+const tardinessMonthNames = [
+  "JANUARY",
+  "FEBRUARY",
+  "MARCH",
+  "APRIL",
+  "MAY",
+  "JUNE",
+  "JULY",
+  "AUGUST",
+  "SEPTEMBER",
+  "OCTOBER",
+  "NOVEMBER",
+  "DECEMBER",
+];
 const attendanceCellCategories = new Set([
   "√",
   "AB",
@@ -286,7 +330,10 @@ function parseChanges(
   });
 }
 
-function findTardinessHeader(values: unknown[][]): {
+function findTardinessHeader(
+  values: unknown[][],
+  columnAliases: Record<string, string[]> = tardinessColumnAliases,
+): {
   headerRowNumber: number;
   columnIndexes: Record<string, number>;
 } {
@@ -294,7 +341,7 @@ function findTardinessHeader(values: unknown[][]): {
     const row = values[rowIndex] || [];
     const columnIndexes: Record<string, number> = {};
     let hasAllColumns = true;
-    for (const [field, aliases] of Object.entries(tardinessColumnAliases)) {
+    for (const [field, aliases] of Object.entries(columnAliases)) {
       const normalizedAliases = new Set(aliases.map(normalizeHeader));
       const matches = row.flatMap((header, index) =>
         normalizedAliases.has(normalizeHeader(header)) ? [index] : []
@@ -311,7 +358,9 @@ function findTardinessHeader(values: unknown[][]): {
   }
   throw new HttpError(
     400,
-    "The TARDINESS SUMMARY sheet needs unique EMPCODE, TIME IN, LATE PER MINUTE, LABEL, OCCURRENCE, STATUS / IDR, TRANSFER TO IDR, and LATE RANGE columns.",
+    `The TARDINESS SUMMARY sheet needs unique ${
+      Object.values(columnAliases).map((aliases) => aliases[0]).join(", ")
+    } columns.`,
   );
 }
 
@@ -320,9 +369,12 @@ function getTardinessLateRange(label: string): string {
   return match ? tardinessLateRanges[match[1]] : "";
 }
 
-function googleDateSerial(value: string): number {
+function googleDateSerial(
+  value: string,
+  errorMessage = "Enter a valid last-day date.",
+): number {
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) throw new HttpError(400, "Enter a valid last-day date.");
+  if (!match) throw new HttpError(400, errorMessage);
   const [, yearText, monthText, dayText] = match;
   const year = Number(yearText);
   const month = Number(monthText);
@@ -333,7 +385,7 @@ function googleDateSerial(value: string): number {
     date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 ||
     date.getUTCDate() !== day
   ) {
-    throw new HttpError(400, "Enter a valid last-day date.");
+    throw new HttpError(400, errorMessage);
   }
   return (timestamp - Date.UTC(1899, 11, 30)) / 86_400_000;
 }
@@ -871,6 +923,7 @@ Deno.serve(async (request: Request) => {
         "delete",
         "attendanceCellUpdate",
         "tardinessRowUpdate",
+        "tardinessRowAppend",
         "momCellUpdate",
         "momAppend",
       ]
@@ -897,12 +950,12 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      action === "tardinessRowUpdate" &&
+      ["tardinessRowUpdate", "tardinessRowAppend"].includes(action) &&
       normalizeHeader(assignment.category) !== "dashboard2"
     ) {
       throw new HttpError(
         403,
-        "Tardiness editing is only available in the TARDINESS MONITORING dashboard.",
+        "Tardiness entries can only be added or edited in the TARDINESS MONITORING dashboard.",
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
@@ -1182,6 +1235,120 @@ Deno.serve(async (request: Request) => {
         },
       );
       return jsonResponse({ updated: true, rowNumber, lateRange });
+    }
+
+    if (action === "tardinessRowAppend") {
+      const changes = parseChanges(body.changes, tardinessEntryFields);
+      const changesByField = new Map(
+        changes.map(({ field, value }) => [field, value]),
+      );
+      const requiredFields: Record<string, string> = {
+        week: "WEEK",
+        date: "DATE",
+        empcode: "EMPCODE",
+        fullname: "FULLNAME",
+        sectionbldg: "SECTION BLDG",
+        position: "POSITION",
+        timein: "TIME IN",
+        lateperminute: "LATE PER MINUTE",
+        label: "LABEL",
+        occurrence: "OCCURRENCE",
+        transfertoidr: "TRANSFER TO IDR",
+      };
+      const missingFields = Object.entries(requiredFields)
+        .filter(([field]) => !changesByField.get(field)?.trim())
+        .map(([, label]) => label);
+      if (missingFields.length) {
+        throw new HttpError(
+          400,
+          `Complete the required fields: ${missingFields.join(", ")}.`,
+        );
+      }
+
+      const date = changesByField.get("date") || "";
+      const dateSerial = googleDateSerial(date, "Enter a valid date.");
+      const monthName = tardinessMonthNames[Number(date.slice(5, 7)) - 1];
+      if (!monthName) throw new HttpError(400, "Enter a valid date.");
+      requireEmployeeCode(changesByField.get("empcode"));
+
+      const valuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(sheetName, "A1:ZZ10000")
+        }`,
+      );
+      const values = Array.isArray(valuesResult.values)
+        ? valuesResult.values as unknown[][]
+        : [];
+      const tardinessTable = findTardinessHeader(
+        values,
+        tardinessEntryColumnAliases,
+      );
+      const rowIndex = values.length;
+      if (rowIndex < tardinessTable.headerRowNumber) {
+        throw new HttpError(400, "Could not determine where to add the tardiness entry.");
+      }
+      if (rowIndex >= 10000) {
+        throw new HttpError(
+          400,
+          "The TARDINESS sheet has reached the 10,000-row entry limit.",
+        );
+      }
+      const rowCount = sheet.gridProperties?.rowCount;
+      if (typeof rowCount !== "number" || rowCount < 1) {
+        throw new HttpError(500, "Could not determine the tardiness sheet row count.");
+      }
+      const label = changesByField.get("label") || "";
+      const updates = [
+        ...changes,
+        { field: "month", value: monthName },
+        { field: "laterange", value: getTardinessLateRange(label) },
+      ];
+      const requests: Record<string, unknown>[] = [];
+      if (rowIndex >= rowCount) {
+        requests.push({
+          appendDimension: {
+            sheetId: sheet.sheetId,
+            dimension: "ROWS",
+            length: rowIndex - rowCount + 1,
+          },
+        });
+      }
+      for (const { field, value } of updates) {
+        const isDate = field === "date";
+        const cellData = isDate
+          ? {
+            userEnteredValue: { numberValue: dateSerial },
+            userEnteredFormat: {
+              numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+            },
+          }
+          : value
+          ? { userEnteredValue: { stringValue: value } }
+          : {};
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: tardinessTable.columnIndexes[field],
+              endColumnIndex: tardinessTable.columnIndexes[field] + 1,
+            },
+            rows: [{ values: [cellData] }],
+            fields: isDate
+              ? "userEnteredValue,userEnteredFormat.numberFormat"
+              : "userEnteredValue",
+          },
+        });
+      }
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({ added: true, rowNumber: rowIndex + 1 });
     }
 
     if (action === "momCellUpdate" || action === "momAppend") {
