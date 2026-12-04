@@ -27,6 +27,7 @@ function dashboardCategoryLabel(category) {
   if (normalized === "DASHBOARD 2") return "TARDINESS SUMMARY";
   if (normalized === "DASHBOARD 3") return "ABSENT SUMMARY";
   if (normalized === "DASHBOARD 4") return "IDR SUMMARY";
+  if (normalized === "DASHBOARD 5") return "INCIDENT DEVIATION REPORT";
   return label;
 }
 

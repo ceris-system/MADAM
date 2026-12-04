@@ -19,6 +19,7 @@ const dashboardCategories = new Map([
   ["dashboard2", "DASHBOARD 2"],
   ["dashboard3", "DASHBOARD 3"],
   ["dashboard4", "DASHBOARD 4"],
+  ["dashboard5", "DASHBOARD 5"],
 ]);
 
 function normalizeDashboardCategory(value: unknown): string {
@@ -76,7 +77,7 @@ function requiredDashboardCategory(value: unknown, label: string): string {
   if (!canonical) {
     throw new HttpError(
       400,
-      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, OTHERS, or DASHBOARD 1, DASHBOARD 2, DASHBOARD 3, or DASHBOARD 4.`,
+      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, OTHERS, or DASHBOARD 1, DASHBOARD 2, DASHBOARD 3, DASHBOARD 4, or DASHBOARD 5.`,
     );
   }
   return canonical;
