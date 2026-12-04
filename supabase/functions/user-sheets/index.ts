@@ -647,8 +647,9 @@ function countMasterlistStatusValues(values: unknown): {
 async function getEmployeeTable(
   spreadsheetId: string,
   sheetName: string,
+  rangeSuffix = "A1:Z",
 ): Promise<EmployeeTable> {
-  const range = sheetRange(sheetName, "A1:Z");
+  const range = sheetRange(sheetName, rangeSuffix);
   const result = await googleApi(
     `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
   );
@@ -679,6 +680,52 @@ async function getEmployeeTable(
   );
   while (headers.length && !headers[headers.length - 1]) headers.pop();
   return { values, headerRowIndex, headers, empCodeColumnIndex };
+}
+
+function getMasterlistHeaderIndexes(headers: string[]): Map<string, number> {
+  const indexes = new Map<string, number>();
+  headers.forEach((header, index) => {
+    const field = normalizeHeader(header);
+    if (!field) return;
+    if (indexes.has(field)) {
+      throw new HttpError(
+        400,
+        `The MASTERLIST TEMPLATE sheet has duplicate "${header}" headers.`,
+      );
+    }
+    indexes.set(field, index);
+  });
+  for (const field of ["no", "empcode", "fullname"]) {
+    if (!indexes.has(field)) {
+      throw new HttpError(
+        400,
+        `The MASTERLIST TEMPLATE sheet must contain a ${field.toUpperCase()} column.`,
+      );
+    }
+  }
+  return indexes;
+}
+
+function masterlistDateSerial(value: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw new HttpError(400, "Enter a valid date.");
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new HttpError(400, "Enter a valid date.");
+  }
+  return (date.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000;
+}
+
+function isMasterlistDateField(field: string): boolean {
+  return field.includes("date") ||
+    ["birthday", "birthdate", "dob"].includes(field);
 }
 
 function headerColumnIndex(table: EmployeeTable, field: string): number {
@@ -1073,6 +1120,8 @@ Deno.serve(async (request: Request) => {
         "momCellUpdate",
         "momAppend",
         "tardinessEmployeeLookup",
+        "masterlistFields",
+        "masterlistRowAppend",
       ]
         .includes(action)
     ) {
@@ -1119,6 +1168,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Absent entries can only be added in the ABSENT MONITORING dashboard.",
+      );
+    }
+    if (
+      ["masterlistFields", "masterlistRowAppend"].includes(action) &&
+      normalizeHeader(assignment.category) !== "masterlist"
+    ) {
+      throw new HttpError(
+        403,
+        "Masterlist entries can only be added in the MASTERLIST dashboard.",
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
@@ -1178,6 +1236,15 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
+      ["masterlistFields", "masterlistRowAppend"].includes(action) &&
+      normalizeHeader(sheetName) !== "masterlisttemplate"
+    ) {
+      throw new HttpError(
+        403,
+        "Masterlist entries can only be added to the MASTERLIST TEMPLATE sheet.",
+      );
+    }
+    if (
       ["append", "update", "delete"].includes(action) &&
       (
         normalizeHeader(assignment.category) !== "manning" ||
@@ -1191,6 +1258,155 @@ Deno.serve(async (request: Request) => {
     }
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
+
+    if (action === "masterlistFields" || action === "masterlistRowAppend") {
+      const table = await getEmployeeTable(
+        spreadsheetId,
+        sheetName,
+        "A1:AQ",
+      );
+      const headerIndexes = getMasterlistHeaderIndexes(table.headers);
+      if (action === "masterlistFields") {
+        return jsonResponse({ headers: table.headers });
+      }
+
+      if (!Array.isArray(body.changes) || body.changes.length > table.headers.length) {
+        throw new HttpError(400, "Choose valid Masterlist fields.");
+      }
+      const changes: Array<EditableChange & { columnIndex: number }> = [];
+      const seenFields = new Set<string>();
+      for (const entry of body.changes) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          throw new HttpError(400, "Each change must contain a field and text value.");
+        }
+        const change = entry as { field?: unknown; value?: unknown };
+        const field = normalizeHeader(change.field);
+        const columnIndex = headerIndexes.get(field);
+        if (
+          !field ||
+          field === "no" ||
+          columnIndex === undefined ||
+          seenFields.has(field)
+        ) {
+          throw new HttpError(400, "Choose each Masterlist field only once.");
+        }
+        if (typeof change.value !== "string" || change.value.length > 5000) {
+          throw new HttpError(400, "Field values must be text up to 5000 characters.");
+        }
+        seenFields.add(field);
+        const value = change.value.trim();
+        if (!value) continue;
+        changes.push({
+          field,
+          value: isMasterlistDateField(field)
+            ? value
+            : field === "empcode"
+            ? requireEmployeeCode(value)
+            : value.toUpperCase(),
+          columnIndex,
+        });
+      }
+
+      const empCode = requireEmployeeCode(
+        changes.find((change) => change.field === "empcode")?.value,
+      );
+      if (!changes.some((change) => change.field === "fullname")) {
+        throw new HttpError(400, "FULL NAME is required when adding a Masterlist entry.");
+      }
+      if (matchingEmployeeRows(table, empCode).length) {
+        throw new HttpError(409, "That EMPCODE is already in use.");
+      }
+
+      let lastDataRowIndex = table.headerRowIndex;
+      let nextNumber = 1;
+      for (
+        let rowIndex = table.headerRowIndex + 1;
+        rowIndex < table.values.length;
+        rowIndex++
+      ) {
+        const row = table.values[rowIndex] || [];
+        const hasEmployeeCode = Boolean(
+          String(row[table.empCodeColumnIndex] ?? "").trim(),
+        );
+        if (hasEmployeeCode) {
+          lastDataRowIndex = rowIndex;
+          const currentNumber = Number(row[headerIndexes.get("no")!] ?? "");
+          if (
+            Number.isSafeInteger(currentNumber) &&
+            currentNumber >= nextNumber
+          ) {
+            nextNumber = currentNumber + 1;
+          }
+        }
+      }
+      const rowIndex = lastDataRowIndex + 1;
+      const rowCount = sheet.gridProperties?.rowCount;
+      if (typeof rowCount !== "number") {
+        throw new HttpError(
+          500,
+          "Could not determine the MASTERLIST TEMPLATE sheet row count.",
+        );
+      }
+      const requests: Record<string, unknown>[] = [];
+      if (rowIndex >= rowCount) {
+        requests.push({
+          appendDimension: {
+            sheetId: sheet.sheetId,
+            dimension: "ROWS",
+            length: rowIndex - rowCount + 1,
+          },
+        });
+      }
+      requests.push({
+        updateCells: {
+          range: {
+            sheetId: sheet.sheetId,
+            startRowIndex: rowIndex,
+            endRowIndex: rowIndex + 1,
+            startColumnIndex: headerIndexes.get("no"),
+            endColumnIndex: headerIndexes.get("no")! + 1,
+          },
+          rows: [{ values: [{ userEnteredValue: { numberValue: nextNumber } }] }],
+          fields: "userEnteredValue",
+        },
+      });
+      for (const change of changes) {
+        const isDate = isMasterlistDateField(change.field);
+        const userEnteredValue = isDate
+          ? { numberValue: masterlistDateSerial(change.value) }
+          : { stringValue: change.value };
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: change.columnIndex,
+              endColumnIndex: change.columnIndex + 1,
+            },
+            rows: [{
+              values: [{
+                userEnteredValue,
+                ...(isDate
+                  ? { userEnteredFormat: { numberFormat: { type: "DATE" } } }
+                  : {}),
+              }],
+            }],
+            fields: isDate
+              ? "userEnteredValue,userEnteredFormat.numberFormat"
+              : "userEnteredValue",
+          },
+        });
+      }
+      const result = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({ ...result, rowNumber: rowIndex + 1, no: nextNumber });
+    }
 
     if (action === "tardinessEmployeeLookup") {
       const empCode = requireEmployeeCode(body.empCode);

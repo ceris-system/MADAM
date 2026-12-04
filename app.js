@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v113",
+  "./app.js?v=pwa-v114",
   "./styles.css?v=pwa-v50",
   "./login-background.svg",
   "./login.html",
@@ -660,13 +660,16 @@ function updateDashboardView(dashboard) {
 
 function updateCrudControls() {
   const canEdit = isManningSheet();
+  const canAddMasterlist = isMasterlistTemplateSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
-  els.tableAddButton.classList.toggle("hidden", !canEdit);
-  els.tableAddButton.disabled = !canEdit || !state.headers.length || state.openingRow;
+  const canAddRow = canEdit || canAddMasterlist;
+  els.tableAddButton.classList.toggle("hidden", !canAddRow);
+  els.tableAddButton.textContent = canAddMasterlist ? "ADD NEW ENTRY" : "+ Add row";
+  els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
   els.readOnlyNotice.classList.toggle(
     "hidden",
-    canEdit || isAttendanceDashboard() || isMom ||
+    canAddRow || isAttendanceDashboard() || isMom ||
       isTardinessSummaryDashboard(),
   );
   els.momCurrentMeetingSection.classList.toggle(
@@ -3426,8 +3429,9 @@ function renderMemberReport() {
 }
 
 async function openRowDialog(rowIndex = null) {
-  if (!isManningSheet()) {
-    toast("Editing is only available on the MANNING tab.");
+  const isMasterlistEntry = isMasterlistTemplateSheet();
+  if (!isManningSheet() && !isMasterlistEntry) {
+    toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
     return;
   }
   if (!state.headers.length || state.openingRow || state.savingRow) {
@@ -3442,7 +3446,9 @@ async function openRowDialog(rowIndex = null) {
     .map((header, index) => normalizeHeader(header) === "empcode" ? index : -1)
     .filter((index) => index >= 0);
   if (empCodeColumns.length !== 1) {
-    toast("The MANNING tab must contain exactly one EMPCODE column.");
+    toast(isMasterlistEntry
+      ? "The MASTERLIST TEMPLATE sheet must contain exactly one EMPCODE column."
+      : "The MANNING tab must contain exactly one EMPCODE column.");
     return;
   }
   const empCodeIndex = empCodeColumns[0];
@@ -3457,7 +3463,11 @@ async function openRowDialog(rowIndex = null) {
   updateCrudControls();
   els.rowAddHeader.classList.toggle("hidden", isEditing);
   els.rowEditHeader.classList.toggle("hidden", !isEditing);
-  els.rowDialogTitle.textContent = isEditing ? "Edit employee" : "Add employee";
+  els.rowDialogTitle.textContent = isEditing
+    ? "Edit employee"
+    : isMasterlistEntry
+    ? "Add new entry"
+    : "Add employee";
   if (isEditing) {
     const fullNameIndex = state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
     const fullName = fullNameIndex >= 0 ? String(row[fullNameIndex] ?? "").trim() : "";
@@ -3470,30 +3480,48 @@ async function openRowDialog(rowIndex = null) {
       .join("") || "?";
     els.rowEmployeeCode.textContent = `Employee code: ${empCode}`;
   }
-  els.rowHelp.textContent = isEditing
-    ? ""
+  els.rowHelp.textContent = !isEditing && isMasterlistEntry
+    ? "NO is assigned automatically. Fill in the employee fields below."
     : "";
-  els.saveRowButton.textContent = isEditing ? "Save changes" : "Add employee";
+  els.saveRowButton.textContent = isEditing
+    ? "Save changes"
+    : isMasterlistEntry
+    ? "Add entry"
+    : "Add employee";
   els.saveRowButton.disabled = true;
-  els.rowMessage.textContent = isEditing ? "" : "Loading dropdown values...";
+  els.rowMessage.textContent = isEditing
+    ? ""
+    : isMasterlistEntry
+    ? "Loading Masterlist fields..."
+    : "Loading dropdown values...";
   els.rowMessage.classList.remove("error");
   els.rowFields.replaceChildren();
   els.rowDialog.showModal();
 
   try {
-    const options = isEditing
-      ? { areaAssignments: [], positions: [] }
-      : await api("options");
+    let options = { areaAssignments: [], positions: [] };
+    let headers = state.headers;
+    if (!isEditing && isMasterlistEntry) {
+      const result = await api("masterlistFields", {
+        sheetName: state.sheetName,
+      });
+      headers = result.headers;
+    } else if (!isEditing) {
+      options = await api("options");
+    }
     const physicalRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
     const rawRow = Number.isInteger(physicalRowNumber)
       ? state.rawRows[physicalRowNumber - 1] || []
       : [];
-    renderEmployeeFields(row, rawRow, options, isEditing);
+    renderEmployeeFields(row, rawRow, options, isEditing, headers);
     els.rowMessage.textContent = "";
     els.saveRowButton.disabled = false;
     els.rowFields.querySelector("[data-field]")?.focus();
   } catch (error) {
-    els.rowMessage.textContent = error.message || "Could not load dropdown values.";
+    els.rowMessage.textContent = error.message ||
+      (isMasterlistEntry
+        ? "Could not load Masterlist fields."
+        : "Could not load dropdown values.");
     els.rowMessage.classList.add("error");
   } finally {
     state.openingRow = false;
@@ -3501,19 +3529,27 @@ async function openRowDialog(rowIndex = null) {
   }
 }
 
-function renderEmployeeFields(row, rawRow, options, isEditing) {
+function renderEmployeeFields(row, rawRow, options, isEditing, headers = state.headers) {
   const statusOptions = ["ACTIVE", "INACTIVE", "AWOL"];
   const postingOptions = ["POSTING", "NON-POSTING"];
-  const addFields = new Set([
+  const isMasterlistEntry = !isEditing && isMasterlistTemplateSheet();
+  const manningAddFields = new Set([
     "empcode",
     "status",
     "posting",
     "areaassignmentsection",
     "position",
   ]);
+  const addFields = isMasterlistEntry
+    ? new Set(headers.map(normalizeHeader).filter((field) => field && field !== "no"))
+    : manningAddFields;
   const editFields = new Set(["status", "lastday", "coorremarks"]);
-  state.headers.forEach((header, index) => {
-    const field = editableFieldName(header);
+  const formHeaders = isMasterlistEntry ? headers : state.headers;
+  formHeaders.forEach((header, index) => {
+    const field = isMasterlistEntry
+      ? normalizeHeader(header)
+      : editableFieldName(header);
+    if (isMasterlistEntry && (!field || field === "no")) return;
     if (isEditing ? !editFields.has(field) : !addFields.has(field)) return;
     const currentValue = String(row[index] ?? "");
     const label = document.createElement("label");
@@ -3546,6 +3582,15 @@ function renderEmployeeFields(row, rawRow, options, isEditing) {
           }
         });
       }
+    } else if (isMasterlistEntry) {
+      control = document.createElement("input");
+      control.type = field.includes("date") ||
+          ["birthday", "birthdate", "dob"].includes(field)
+        ? "date"
+        : "text";
+      control.value = currentValue;
+      control.required = field === "fullname";
+      if (control.type === "text") control.maxLength = 5000;
     } else if (field === "status") {
       control = createSelectControl(statusOptions, currentValue, "Select status", true);
     } else if (field === "posting") {
@@ -3580,7 +3625,10 @@ function renderEmployeeFields(row, rawRow, options, isEditing) {
 
     control.autocomplete = "off";
     control.name = `column-${index}`;
-    if (["empcode", "status", "posting", "lastday", "coorremarks", "areaassignmentsection", "position"].includes(field)) {
+    if (
+      isMasterlistEntry ||
+      ["empcode", "status", "posting", "lastday", "coorremarks", "areaassignmentsection", "position"].includes(field)
+    ) {
       control.dataset.field = field;
       control.dataset.originalValue = control.value;
     }
@@ -3730,8 +3778,10 @@ function createUtcDate(year, month, day) {
 
 async function saveRow(event) {
   event.preventDefault();
-  if (!isManningSheet()) {
-    toast("Editing is only available on the MANNING tab.");
+  const isMasterlistEntry = isMasterlistTemplateSheet() &&
+    state.editingEmpCode === null;
+  if (!isManningSheet() && !isMasterlistEntry) {
+    toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
     return;
   }
   if (state.savingRow) return;
@@ -3754,6 +3804,7 @@ async function saveRow(event) {
   }
   const changes = controls
     .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
+    .filter((control) => !isMasterlistEntry || control.value.trim())
     .map((control) => ({
       field: control.dataset.field,
       value: control.type === "date"
@@ -3766,7 +3817,12 @@ async function saveRow(event) {
   els.rowMessage.textContent = "";
   els.rowMessage.classList.remove("error");
   try {
-    const result = await api(isEditing ? "update" : "append", {
+    const action = isMasterlistEntry
+      ? "masterlistRowAppend"
+      : isEditing
+      ? "update"
+      : "append";
+    const result = await api(action, {
       sheetName: state.sheetName,
       empCode: state.editingEmpCode,
       changes
@@ -3799,7 +3855,11 @@ async function saveRow(event) {
       );
     } else {
       toast(refreshed
-        ? (isEditing ? "Row updated" : "Row added")
+        ? (isEditing
+          ? "Row updated"
+          : isMasterlistEntry
+          ? "Masterlist entry added"
+          : "Row added")
         : "Row saved, but the table could not be refreshed.");
     }
   } catch (error) {
@@ -3818,7 +3878,11 @@ async function saveRow(event) {
   } finally {
     state.savingRow = false;
     els.saveRowButton.disabled = false;
-    els.saveRowButton.textContent = state.editingEmpCode !== null ? "Save changes" : "Add employee";
+    els.saveRowButton.textContent = state.editingEmpCode !== null
+      ? "Save changes"
+      : isMasterlistTemplateSheet()
+      ? "Add entry"
+      : "Add employee";
     applyPendingAppUpdate();
   }
 }
@@ -4078,6 +4142,11 @@ function isManningSheet() {
 
 function isMasterlistDashboard() {
   return state.activeDashboard === "masterlist";
+}
+
+function isMasterlistTemplateSheet() {
+  return isMasterlistDashboard() &&
+    normalizeHeader(state.sheetName) === "masterlisttemplate";
 }
 
 function isSilMasterlistSource() {
