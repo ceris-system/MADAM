@@ -5,7 +5,7 @@ const STORAGE = {
 const APP_UPDATE_ASSETS = [
   "./index.html",
   "./app.js?v=pwa-v96",
-  "./styles.css?v=pwa-v37",
+  "./styles.css?v=pwa-v38",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",

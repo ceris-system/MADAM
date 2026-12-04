@@ -74,6 +74,12 @@ body {
 }
 
 .nav-item svg { width: 18px; fill: currentColor; }
+.nav-item[data-dashboard="dashboard 5"] svg { flex: 0 0 18px; }
+.nav-item[data-dashboard="dashboard 5"] span {
+  min-width: 0;
+  text-align: left;
+  line-height: 1.2;
+}
 .nav-item.active { background: #2b3a56; box-shadow: inset 3px 0 0 #91a6ea; }
 .coming-soon-view {
   min-height: min(68vh, 620px);
