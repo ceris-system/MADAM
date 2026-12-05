@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v114",
-  "./styles.css?v=pwa-v50",
+  "./app.js?v=pwa-v119",
+  "./styles.css?v=pwa-v53",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -46,6 +46,38 @@ const MASTERLIST_SUMMARY_COLUMNS = [
   { label: "POSITION", aliases: ["POSITION"] },
   { label: "DATE HIRED", aliases: ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"] },
   { label: "EMP STATUS", aliases: ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"] }
+];
+const MASTERLIST_NEW_ENTRY_FIELDS = [
+  { label: "EMPCODE", aliases: ["empcode"] },
+  { label: "FULL NAME", aliases: ["fullname"] },
+  { label: "CLIENT DEPLOYMENT", aliases: ["clientdeployment"] },
+  { label: "PLANT/WAREHOUSE LOCATION", aliases: ["plantwarehouselocation"] },
+  { label: "DEPARTMENT", aliases: ["department"] },
+  { label: "AREA", aliases: ["area", "areaassignmentsection", "areaassignment", "section"] },
+  { label: "POSITION", aliases: ["position"] },
+  { label: "DATE OF INTERNAL ORIENTATION", aliases: ["dateofinternalorientation"] },
+  { label: "DATE OF PRE-EMPLOYMENT ORIENTATION", aliases: ["dateofpreemploymentorientation"] },
+  { label: "DATE HIRED", aliases: ["datehired", "dateofhire", "hiringdate"] },
+  { label: "EMP STATUS", aliases: ["empstatus", "employeestatus", "employmentstatus", "status"] },
+];
+const MASTERLIST_AREA_OPTIONS = [
+  "WIP",
+  "WIP - SEASONAL",
+  "COMPLIANCE",
+  "CROSS TRAINEE - PM",
+  "RELIEVER - GEN WORKER",
+  "COMPLIANCE - RELIEVER",
+  "FLO - BUFFER",
+  "COORDINATOR",
+  "SALES",
+  "FLO",
+  "RAW MAT",
+  "PRE-WEIGHING",
+  "PM",
+  "WASHING AREA",
+  "FG",
+  "FG-SANDOVAL",
+  "Transport",
 ];
 const SIL_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
 const SIL_SHEET_NAME = "MASTERLIST 2026*";
@@ -2397,7 +2429,7 @@ function renderTable() {
   if (showActions) {
     const actionHead = document.createElement("th");
     actionHead.textContent = isMasterlistDashboard()
-      ? "VIEW DETAILS"
+      ? "ACTIONS"
       : isTardinessSummaryDashboard()
       ? "ACTIONS"
       : "Actions";
@@ -2509,6 +2541,16 @@ function renderTable() {
         detailsButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>`;
         detailsButton.addEventListener("click", () => openDetailsDrawer(realIndex));
         actions.appendChild(detailsButton);
+      }
+      if (isMasterlistTemplateSheet()) {
+        const editButton = document.createElement("button");
+        editButton.className = "row-action";
+        editButton.type = "button";
+        editButton.title = "Edit Masterlist entry";
+        editButton.setAttribute("aria-label", "Edit Masterlist entry");
+        editButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`;
+        editButton.addEventListener("click", () => openRowDialog(realIndex));
+        actions.appendChild(editButton);
       }
       if (isTardinessSummaryDashboard()) {
         const editButton = document.createElement("button");
@@ -3429,8 +3471,11 @@ function renderMemberReport() {
 }
 
 async function openRowDialog(rowIndex = null) {
-  const isMasterlistEntry = isMasterlistTemplateSheet();
-  if (!isManningSheet() && !isMasterlistEntry) {
+  const isMasterlist = isMasterlistTemplateSheet();
+  const isEditing = Number.isInteger(rowIndex);
+  const isMasterlistEntry = isMasterlist && !isEditing;
+  const isMasterlistEdit = isMasterlist && isEditing;
+  if (!isManningSheet() && !isMasterlistEntry && !isMasterlistEdit) {
     toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
     return;
   }
@@ -3438,7 +3483,6 @@ async function openRowDialog(rowIndex = null) {
     if (!state.headers.length) toast("Load a sheet with a header row before adding data.");
     return;
   }
-  const isEditing = Number.isInteger(rowIndex);
   const row = isEditing ? state.rows[rowIndex] : [];
   if (isEditing && !row) return;
 
@@ -3446,7 +3490,7 @@ async function openRowDialog(rowIndex = null) {
     .map((header, index) => normalizeHeader(header) === "empcode" ? index : -1)
     .filter((index) => index >= 0);
   if (empCodeColumns.length !== 1) {
-    toast(isMasterlistEntry
+    toast(isMasterlist
       ? "The MASTERLIST TEMPLATE sheet must contain exactly one EMPCODE column."
       : "The MANNING tab must contain exactly one EMPCODE column.");
     return;
@@ -3461,10 +3505,13 @@ async function openRowDialog(rowIndex = null) {
   state.editingEmpCode = isEditing ? empCode : null;
   state.openingRow = true;
   updateCrudControls();
+  els.rowDialog.classList.toggle("masterlist-entry-dialog", isMasterlist);
   els.rowAddHeader.classList.toggle("hidden", isEditing);
   els.rowEditHeader.classList.toggle("hidden", !isEditing);
   els.rowDialogTitle.textContent = isEditing
-    ? "Edit employee"
+    ? isMasterlistEdit
+      ? "Edit Masterlist entry"
+      : "Edit employee"
     : isMasterlistEntry
     ? "Add new entry"
     : "Add employee";
@@ -3501,7 +3548,7 @@ async function openRowDialog(rowIndex = null) {
   try {
     let options = { areaAssignments: [], positions: [] };
     let headers = state.headers;
-    if (!isEditing && isMasterlistEntry) {
+    if (isMasterlistEntry) {
       const result = await api("masterlistFields", {
         sheetName: state.sheetName,
       });
@@ -3509,17 +3556,23 @@ async function openRowDialog(rowIndex = null) {
     } else if (!isEditing) {
       options = await api("options");
     }
+    if (isMasterlist) syncMasterlistAreaOptions(headers);
     const physicalRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
     const rawRow = Number.isInteger(physicalRowNumber)
       ? state.rawRows[physicalRowNumber - 1] || []
       : [];
-    renderEmployeeFields(row, rawRow, options, isEditing, headers);
+    const masterlistMode = isMasterlistEntry
+      ? "entry"
+      : isMasterlistEdit
+      ? "edit"
+      : "";
+    renderEmployeeFields(row, rawRow, options, isEditing, headers, masterlistMode);
     els.rowMessage.textContent = "";
     els.saveRowButton.disabled = false;
     els.rowFields.querySelector("[data-field]")?.focus();
   } catch (error) {
     els.rowMessage.textContent = error.message ||
-      (isMasterlistEntry
+      (isMasterlist
         ? "Could not load Masterlist fields."
         : "Could not load dropdown values.");
     els.rowMessage.classList.add("error");
@@ -3529,10 +3582,19 @@ async function openRowDialog(rowIndex = null) {
   }
 }
 
-function renderEmployeeFields(row, rawRow, options, isEditing, headers = state.headers) {
+function renderEmployeeFields(
+  row,
+  rawRow,
+  options,
+  isEditing,
+  headers = state.headers,
+  masterlistMode = "",
+) {
   const statusOptions = ["ACTIVE", "INACTIVE", "AWOL"];
   const postingOptions = ["POSTING", "NON-POSTING"];
-  const isMasterlistEntry = !isEditing && isMasterlistTemplateSheet();
+  const isMasterlistEntry = masterlistMode === "entry";
+  const isMasterlistEdit = masterlistMode === "edit";
+  const isMasterlistForm = isMasterlistEntry || isMasterlistEdit;
   const manningAddFields = new Set([
     "empcode",
     "status",
@@ -3540,17 +3602,34 @@ function renderEmployeeFields(row, rawRow, options, isEditing, headers = state.h
     "areaassignmentsection",
     "position",
   ]);
-  const addFields = isMasterlistEntry
-    ? new Set(headers.map(normalizeHeader).filter((field) => field && field !== "no"))
-    : manningAddFields;
   const editFields = new Set(["status", "lastday", "coorremarks"]);
-  const formHeaders = isMasterlistEntry ? headers : state.headers;
-  formHeaders.forEach((header, index) => {
-    const field = isMasterlistEntry
+  let formColumns = headers.map((header, index) => ({ header, index }));
+  if (isMasterlistEntry) {
+    formColumns = MASTERLIST_NEW_ENTRY_FIELDS.map(({ label, aliases }) => {
+      const index = aliases
+        .map((alias) =>
+          headers.findIndex((header) => normalizeHeader(header) === alias)
+        )
+        .find((match) => match >= 0) ?? -1;
+      if (index < 0) {
+        throw new Error(`The MASTERLIST TEMPLATE sheet is missing the ${label} column.`);
+      }
+      return { header: headers[index], index };
+    });
+  } else if (isMasterlistEdit) {
+    formColumns = formColumns.filter(({ header }) =>
+      Boolean(normalizeHeader(header)) &&
+        !["no", "empcode"].includes(normalizeHeader(header))
+    );
+  }
+
+  formColumns.forEach(({ header, index }) => {
+    const field = isMasterlistForm
       ? normalizeHeader(header)
       : editableFieldName(header);
-    if (isMasterlistEntry && (!field || field === "no")) return;
-    if (isEditing ? !editFields.has(field) : !addFields.has(field)) return;
+    if (!isMasterlistForm && (isEditing ? !editFields.has(field) : !manningAddFields.has(field))) {
+      return;
+    }
     const currentValue = String(row[index] ?? "");
     const label = document.createElement("label");
     label.textContent = header || `Column ${index + 1}`;
@@ -3582,14 +3661,26 @@ function renderEmployeeFields(row, rawRow, options, isEditing, headers = state.h
           }
         });
       }
-    } else if (isMasterlistEntry) {
+    } else if (
+      isMasterlistForm &&
+      ["area", "areaassignmentsection", "areaassignment", "section"].includes(field)
+    ) {
+      control = document.createElement("input");
+      control.type = "text";
+      control.setAttribute("list", "masterlistAreaOptions");
+      control.placeholder = "Choose or type an area";
+      control.value = currentValue;
+      control.maxLength = 5000;
+    } else if (isMasterlistForm) {
       control = document.createElement("input");
       control.type = field.includes("date") ||
           ["birthday", "birthdate", "dob"].includes(field)
         ? "date"
         : "text";
-      control.value = currentValue;
-      control.required = field === "fullname";
+      control.value = control.type === "date" && isMasterlistEdit
+        ? dateInputValue(rawRow[index], currentValue)
+        : currentValue;
+      control.required = isMasterlistEntry && field === "fullname";
       if (control.type === "text") control.maxLength = 5000;
     } else if (field === "status") {
       control = createSelectControl(statusOptions, currentValue, "Select status", true);
@@ -3626,7 +3717,7 @@ function renderEmployeeFields(row, rawRow, options, isEditing, headers = state.h
     control.autocomplete = "off";
     control.name = `column-${index}`;
     if (
-      isMasterlistEntry ||
+      isMasterlistForm ||
       ["empcode", "status", "posting", "lastday", "coorremarks", "areaassignmentsection", "position"].includes(field)
     ) {
       control.dataset.field = field;
@@ -3672,6 +3763,31 @@ function createSelectControl(values, currentValue, placeholder, normalizeChoice 
   });
   select.value = normalizedCurrentValue;
   return select;
+}
+
+function syncMasterlistAreaOptions(headers) {
+  const datalist = document.querySelector("#masterlistAreaOptions");
+  if (!datalist) return;
+  const areaIndex = headers.findIndex((header) =>
+    ["area", "areaassignmentsection", "areaassignment", "section"]
+      .includes(normalizeHeader(header))
+  );
+  const values = new Map();
+  [
+    ...MASTERLIST_AREA_OPTIONS,
+    ...(areaIndex < 0
+      ? []
+      : state.rows.map((row) => String(row[areaIndex] ?? "").trim())),
+  ].forEach((value) => {
+    const text = value.trim();
+    const key = text.toUpperCase();
+    if (text && !values.has(key)) values.set(key, text);
+  });
+  datalist.replaceChildren(...Array.from(values.values(), (value) => {
+    const option = document.createElement("option");
+    option.value = value;
+    return option;
+  }));
 }
 
 function dateInputValue(rawValue, formattedValue) {
@@ -3778,9 +3894,10 @@ function createUtcDate(year, month, day) {
 
 async function saveRow(event) {
   event.preventDefault();
-  const isMasterlistEntry = isMasterlistTemplateSheet() &&
-    state.editingEmpCode === null;
-  if (!isManningSheet() && !isMasterlistEntry) {
+  const isMasterlist = isMasterlistTemplateSheet();
+  const isMasterlistEntry = isMasterlist && state.editingEmpCode === null;
+  const isMasterlistEdit = isMasterlist && state.editingEmpCode !== null;
+  if (!isManningSheet() && !isMasterlistEntry && !isMasterlistEdit) {
     toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
     return;
   }
@@ -3819,6 +3936,8 @@ async function saveRow(event) {
   try {
     const action = isMasterlistEntry
       ? "masterlistRowAppend"
+      : isMasterlistEdit
+      ? "masterlistRowUpdate"
       : isEditing
       ? "update"
       : "append";
@@ -3841,7 +3960,11 @@ async function saveRow(event) {
     }
     const refreshed = await loadSheetData();
     els.rowDialog.close();
-    if (isEditing && result?.transferred) {
+    if (isMasterlistEdit) {
+      toast(refreshed
+        ? "Masterlist entry updated."
+        : "Masterlist entry saved, but the table could not be refreshed.");
+    } else if (isEditing && result?.transferred) {
       const destinationRow = Number.isInteger(result.destinationRow)
         ? ` (row ${result.destinationRow})`
         : "";
@@ -3853,7 +3976,7 @@ async function saveRow(event) {
         `Row updated, but not transferred. Complete: ${result.transferRequirements.join(", ")}.`,
         "Not transferred",
       );
-    } else {
+    } else if (!isMasterlistEdit) {
       toast(refreshed
         ? (isEditing
           ? "Row updated"
@@ -4352,6 +4475,8 @@ function openDetailsDrawer(rowIndex) {
 
   state.tardinessEditRowIndex = null;
   els.detailsEditActions.classList.add("hidden");
+  els.cancelDetailsEditButton.classList.add("hidden");
+  els.saveDetailsEditButton.classList.add("hidden");
   const masterlistColumns = isMasterlistDashboard() ? getMasterlistColumns() : [];
   const tardinessColumns = isTardinessSummary
     ? getTardinessSummaryColumns()
@@ -4458,6 +4583,8 @@ function openTardinessEditDrawer(rowIndex) {
     ? String(row[fullNameIndex] ?? "").trim()
     : "";
   state.tardinessEditRowIndex = rowIndex;
+  els.cancelDetailsEditButton.classList.remove("hidden");
+  els.saveDetailsEditButton.classList.remove("hidden");
   els.detailsTitle.textContent = fullName || `${monitoringLabel} record`;
   els.detailsAvatar.textContent = fullName
     .split(/\s+/)

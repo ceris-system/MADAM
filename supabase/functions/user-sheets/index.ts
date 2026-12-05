@@ -69,6 +69,22 @@ const appendFields = new Set([
   "areaassignmentsection",
   "position",
 ]);
+const masterlistNewEntryFieldAliases: Record<string, string[]> = {
+  empcode: ["empcode"],
+  fullname: ["fullname"],
+  clientdeployment: ["clientdeployment"],
+  plantwarehouselocation: ["plantwarehouselocation"],
+  department: ["department"],
+  area: ["area", "areaassignmentsection", "areaassignment", "section"],
+  position: ["position"],
+  dateofinternalorientation: ["dateofinternalorientation"],
+  dateofpreemploymentorientation: ["dateofpreemploymentorientation"],
+  datehired: ["datehired", "dateofhire", "hiringdate"],
+  empstatus: ["empstatus", "employeestatus", "employmentstatus", "status"],
+};
+const masterlistNewEntryFields = new Set(
+  Object.values(masterlistNewEntryFieldAliases).flat(),
+);
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
 const tardinessEditableFields = new Set([
   "timein",
@@ -1122,6 +1138,7 @@ Deno.serve(async (request: Request) => {
         "tardinessEmployeeLookup",
         "masterlistFields",
         "masterlistRowAppend",
+        "masterlistRowUpdate",
       ]
         .includes(action)
     ) {
@@ -1171,7 +1188,11 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      ["masterlistFields", "masterlistRowAppend"].includes(action) &&
+      [
+        "masterlistFields",
+        "masterlistRowAppend",
+        "masterlistRowUpdate",
+      ].includes(action) &&
       normalizeHeader(assignment.category) !== "masterlist"
     ) {
       throw new HttpError(
@@ -1236,7 +1257,11 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      ["masterlistFields", "masterlistRowAppend"].includes(action) &&
+      [
+        "masterlistFields",
+        "masterlistRowAppend",
+        "masterlistRowUpdate",
+      ].includes(action) &&
       normalizeHeader(sheetName) !== "masterlisttemplate"
     ) {
       throw new HttpError(
@@ -1259,7 +1284,13 @@ Deno.serve(async (request: Request) => {
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
 
-    if (action === "masterlistFields" || action === "masterlistRowAppend") {
+    if (
+      [
+        "masterlistFields",
+        "masterlistRowAppend",
+        "masterlistRowUpdate",
+      ].includes(action)
+    ) {
       const table = await getEmployeeTable(
         spreadsheetId,
         sheetName,
@@ -1270,6 +1301,7 @@ Deno.serve(async (request: Request) => {
         return jsonResponse({ headers: table.headers });
       }
 
+      if (action === "masterlistRowAppend") {
       if (!Array.isArray(body.changes) || body.changes.length > table.headers.length) {
         throw new HttpError(400, "Choose valid Masterlist fields.");
       }
@@ -1284,6 +1316,7 @@ Deno.serve(async (request: Request) => {
         const columnIndex = headerIndexes.get(field);
         if (
           !field ||
+          !masterlistNewEntryFields.has(field) ||
           field === "no" ||
           columnIndex === undefined ||
           seenFields.has(field)
@@ -1406,6 +1439,91 @@ Deno.serve(async (request: Request) => {
         },
       );
       return jsonResponse({ ...result, rowNumber: rowIndex + 1, no: nextNumber });
+      }
+
+      if (!Array.isArray(body.changes) || body.changes.length > table.headers.length) {
+        throw new HttpError(400, "Choose valid Masterlist fields.");
+      }
+      const changes: Array<EditableChange & { columnIndex: number }> = [];
+      const seenFields = new Set<string>();
+      for (const entry of body.changes) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          throw new HttpError(400, "Each change must contain a field and text value.");
+        }
+        const change = entry as { field?: unknown; value?: unknown };
+        const field = normalizeHeader(change.field);
+        const columnIndex = headerIndexes.get(field);
+        if (
+          !field ||
+          field === "no" ||
+          field === "empcode" ||
+          columnIndex === undefined ||
+          seenFields.has(field)
+        ) {
+          throw new HttpError(400, "Choose each editable Masterlist field only once.");
+        }
+        if (typeof change.value !== "string" || change.value.length > 5000) {
+          throw new HttpError(400, "Field values must be text up to 5000 characters.");
+        }
+        seenFields.add(field);
+        const value = change.value.trim();
+        changes.push({
+          field,
+          value: isMasterlistDateField(field) ? value : value.toUpperCase(),
+          columnIndex,
+        });
+      }
+
+      const empCode = requireEmployeeCode(body.empCode);
+      const matches = matchingEmployeeRows(table, empCode);
+      if (matches.length !== 1) {
+        throw new HttpError(
+          matches.length ? 409 : 404,
+          matches.length
+            ? "That EMPCODE matches more than one Masterlist entry."
+            : "That Masterlist entry could not be found.",
+        );
+      }
+      const rowIndex = matches[0];
+      if (!changes.length) return jsonResponse({ unchanged: true });
+      const requests = changes.map((change) => {
+        const isDate = isMasterlistDateField(change.field);
+        const userEnteredValue = !change.value
+          ? { stringValue: "" }
+          : isDate
+          ? { numberValue: masterlistDateSerial(change.value) }
+          : { stringValue: change.value };
+        return {
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: change.columnIndex,
+              endColumnIndex: change.columnIndex + 1,
+            },
+            rows: [{
+              values: [{
+                userEnteredValue,
+                ...(isDate && change.value
+                  ? { userEnteredFormat: { numberFormat: { type: "DATE" } } }
+                  : {}),
+              }],
+            }],
+            fields: isDate && change.value
+              ? "userEnteredValue,userEnteredFormat.numberFormat"
+              : "userEnteredValue",
+          },
+        };
+      });
+      const result = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({ ...result, rowNumber: rowIndex + 1 });
     }
 
     if (action === "tardinessEmployeeLookup") {
@@ -2086,6 +2204,9 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(assignment.spreadsheet_name) ===
           "greatsolomonmasterlist2026" &&
         normalizeHeader(sheetName) === "separated";
+      const isMasterlistTemplate =
+        normalizeHeader(assignment.category) === "masterlist" &&
+        normalizeHeader(sheetName) === "masterlisttemplate";
       const isAttendanceDashboard =
         normalizeHeader(assignment.category) === "attendance";
       const range = sheetRange(
@@ -2094,7 +2215,8 @@ Deno.serve(async (request: Request) => {
           ? "A1:AG10000"
           : isAttendanceDashboard
           ? "A1:NX10000"
-          : isReportsMasterlistTemplate || isReportsSeparatedSheet
+          : isReportsMasterlistTemplate || isReportsSeparatedSheet ||
+              isMasterlistTemplate
           ? "A1:AQ10000"
           : "A1:Z10000",
       );
