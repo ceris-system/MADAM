@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v119",
+  "./app.js?v=pwa-v121",
   "./styles.css?v=pwa-v53",
   "./login-background.svg",
   "./login.html",
@@ -59,6 +59,44 @@ const MASTERLIST_NEW_ENTRY_FIELDS = [
   { label: "DATE OF PRE-EMPLOYMENT ORIENTATION", aliases: ["dateofpreemploymentorientation"] },
   { label: "DATE HIRED", aliases: ["datehired", "dateofhire", "hiringdate"] },
   { label: "EMP STATUS", aliases: ["empstatus", "employeestatus", "employmentstatus", "status"] },
+];
+const MASTERLIST_EDIT_FIELDS = [
+  ["DEPARTMENT"],
+  ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"],
+  ["POSITION"],
+  ["DATE OF INTERNAL ORIENTATION"],
+  ["DATE OF PRE-EMPLOYMENT ORIENTATION"],
+  ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"],
+  ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"],
+  ["DATE OF INTERNAL REFRESHER (1ST) INCLUDE MMC TRAINING (OSH, BCR,GMP, BFS,WM,HM & ALLERGEN)"],
+  ["DATE OF INTERNAL REFRESHER (2ND) INCLUDE MMC TRAINING"],
+  ["DATE OF MMC REFRESHER (1ST)"],
+  ["DATE OF MMC REFRESHER (2ND)"],
+  ["AGING"],
+  ["MONTH OF HIRED"],
+  ["D_REG"],
+  ["TENURE"],
+  ["MIKA STATUS"],
+  ["CONTACT NUMBER"],
+  ["D_BIRTH"],
+  ["G_TYPE"],
+  ["AGE"],
+  ["SEX"],
+  ["CIVILSTAT"],
+  ["COMPLETE ADDRESS"],
+  ["MUNICIPALITY"],
+  ["RATE"],
+];
+const MASTERLIST_INACTIVE_EDIT_FIELDS = [
+  { label: "LAST DAY", aliases: ["lastday"] },
+  { label: "REASON", aliases: ["reason"] },
+  { label: "MONTH OF LAST DAY", aliases: ["monthoflastday"] },
+  { label: "REASON DETAILED", aliases: ["reasondetailed"] },
+  { label: "DOCUMENT STATUS", aliases: ["documentstatus"] },
+  { label: "LACKING", aliases: ["lacking"] },
+  { label: "CLEARANCE SUBMITTED DATE", aliases: ["clearancesubmitteddate"] },
+  { label: "WITH HOLD LAST SALARY AMOUNT", aliases: ["withholdlastsalaryamount"] },
+  { label: "CUT OFF HOLD", aliases: ["cutoffhold"] },
 ];
 const MASTERLIST_AREA_OPTIONS = [
   "WIP",
@@ -204,6 +242,7 @@ const state = {
   savingMomRows: false,
   savingMomCells: 0,
   editingEmpCode: null,
+  masterlistEditMode: null,
   openingRow: false,
   savingRow: false,
   deletingRow: false,
@@ -2551,6 +2590,17 @@ function renderTable() {
         editButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>`;
         editButton.addEventListener("click", () => openRowDialog(realIndex));
         actions.appendChild(editButton);
+
+        const inactiveEditButton = document.createElement("button");
+        inactiveEditButton.className = "row-action";
+        inactiveEditButton.type = "button";
+        inactiveEditButton.title = "Edit inactive details";
+        inactiveEditButton.setAttribute("aria-label", "Edit inactive details");
+        inactiveEditButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg>`;
+        inactiveEditButton.addEventListener("click", () =>
+          openRowDialog(realIndex, "inactive")
+        );
+        actions.appendChild(inactiveEditButton);
       }
       if (isTardinessSummaryDashboard()) {
         const editButton = document.createElement("button");
@@ -3470,12 +3520,19 @@ function renderMemberReport() {
   els.memberReportNotice.classList.toggle("hidden", warnings.length === 0);
 }
 
-async function openRowDialog(rowIndex = null) {
+async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   const isMasterlist = isMasterlistTemplateSheet();
   const isEditing = Number.isInteger(rowIndex);
   const isMasterlistEntry = isMasterlist && !isEditing;
-  const isMasterlistEdit = isMasterlist && isEditing;
-  if (!isManningSheet() && !isMasterlistEntry && !isMasterlistEdit) {
+  const isMasterlistInactiveEdit = isMasterlist && isEditing &&
+    masterlistMode === "inactive";
+  const isMasterlistEdit = isMasterlist && isEditing && !isMasterlistInactiveEdit;
+  if (
+    !isManningSheet() &&
+    !isMasterlistEntry &&
+    !isMasterlistEdit &&
+    !isMasterlistInactiveEdit
+  ) {
     toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
     return;
   }
@@ -3503,13 +3560,20 @@ async function openRowDialog(rowIndex = null) {
   }
 
   state.editingEmpCode = isEditing ? empCode : null;
+  state.masterlistEditMode = isMasterlistInactiveEdit
+    ? "inactive"
+    : isMasterlistEdit
+    ? "active"
+    : null;
   state.openingRow = true;
   updateCrudControls();
   els.rowDialog.classList.toggle("masterlist-entry-dialog", isMasterlist);
   els.rowAddHeader.classList.toggle("hidden", isEditing);
   els.rowEditHeader.classList.toggle("hidden", !isEditing);
   els.rowDialogTitle.textContent = isEditing
-    ? isMasterlistEdit
+    ? isMasterlistInactiveEdit
+      ? "Edit inactive details"
+      : isMasterlistEdit
       ? "Edit Masterlist entry"
       : "Edit employee"
     : isMasterlistEntry
@@ -3563,6 +3627,8 @@ async function openRowDialog(rowIndex = null) {
       : [];
     const masterlistMode = isMasterlistEntry
       ? "entry"
+      : isMasterlistInactiveEdit
+      ? "inactive"
       : isMasterlistEdit
       ? "edit"
       : "";
@@ -3594,7 +3660,9 @@ function renderEmployeeFields(
   const postingOptions = ["POSTING", "NON-POSTING"];
   const isMasterlistEntry = masterlistMode === "entry";
   const isMasterlistEdit = masterlistMode === "edit";
-  const isMasterlistForm = isMasterlistEntry || isMasterlistEdit;
+  const isMasterlistInactiveEdit = masterlistMode === "inactive";
+  const isMasterlistForm = isMasterlistEntry || isMasterlistEdit ||
+    isMasterlistInactiveEdit;
   const manningAddFields = new Set([
     "empcode",
     "status",
@@ -3617,10 +3685,24 @@ function renderEmployeeFields(
       return { header: headers[index], index };
     });
   } else if (isMasterlistEdit) {
-    formColumns = formColumns.filter(({ header }) =>
-      Boolean(normalizeHeader(header)) &&
-        !["no", "empcode"].includes(normalizeHeader(header))
+    const editableFields = new Set(
+      MASTERLIST_EDIT_FIELDS.flat().map(normalizeHeader),
     );
+    formColumns = formColumns.filter(({ header }) =>
+      editableFields.has(normalizeHeader(header))
+    );
+  } else if (isMasterlistInactiveEdit) {
+    formColumns = MASTERLIST_INACTIVE_EDIT_FIELDS.map(({ label, aliases }) => {
+      const index = aliases
+        .map((alias) =>
+          headers.findIndex((header) => normalizeHeader(header) === alias)
+        )
+        .find((match) => match >= 0) ?? -1;
+      if (index < 0) {
+        throw new Error(`The MASTERLIST TEMPLATE sheet is missing the ${label} column.`);
+      }
+      return { header: headers[index], index };
+    });
   }
 
   formColumns.forEach(({ header, index }) => {
@@ -3671,10 +3753,27 @@ function renderEmployeeFields(
       control.placeholder = "Choose or type an area";
       control.value = currentValue;
       control.maxLength = 5000;
+    } else if (
+      isMasterlistForm &&
+      ["empstatus", "employeestatus", "employmentstatus", "status"].includes(field)
+    ) {
+      const currentStatus = currentValue.trim().toUpperCase();
+      const selectedStatus = currentStatus === "INACTIVE"
+        ? "SEPARATED"
+        : ["ACTIVE", "SEPARATED"].includes(currentStatus)
+        ? currentStatus
+        : "";
+      control = createSelectControl(
+        ["ACTIVE", "SEPARATED"],
+        selectedStatus,
+        "Select employee status",
+        true,
+      );
+      control.required = isMasterlistEdit;
     } else if (isMasterlistForm) {
       control = document.createElement("input");
       control.type = field.includes("date") ||
-          ["birthday", "birthdate", "dob"].includes(field)
+          ["birthday", "birthdate", "dob", "dbirth", "dreg", "lastday"].includes(field)
         ? "date"
         : "text";
       control.value = control.type === "date" && isMasterlistEdit
@@ -3896,8 +3995,17 @@ async function saveRow(event) {
   event.preventDefault();
   const isMasterlist = isMasterlistTemplateSheet();
   const isMasterlistEntry = isMasterlist && state.editingEmpCode === null;
-  const isMasterlistEdit = isMasterlist && state.editingEmpCode !== null;
-  if (!isManningSheet() && !isMasterlistEntry && !isMasterlistEdit) {
+  const isMasterlistInactiveEdit = isMasterlist &&
+    state.masterlistEditMode === "inactive";
+  const isMasterlistEdit = isMasterlist &&
+    state.editingEmpCode !== null &&
+    !isMasterlistInactiveEdit;
+  if (
+    !isManningSheet() &&
+    !isMasterlistEntry &&
+    !isMasterlistEdit &&
+    !isMasterlistInactiveEdit
+  ) {
     toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
     return;
   }
@@ -3936,6 +4044,8 @@ async function saveRow(event) {
   try {
     const action = isMasterlistEntry
       ? "masterlistRowAppend"
+      : isMasterlistInactiveEdit
+      ? "masterlistInactiveRowUpdate"
       : isMasterlistEdit
       ? "masterlistRowUpdate"
       : isEditing
@@ -3960,7 +4070,11 @@ async function saveRow(event) {
     }
     const refreshed = await loadSheetData();
     els.rowDialog.close();
-    if (isMasterlistEdit) {
+    if (isMasterlistInactiveEdit) {
+      toast(refreshed
+        ? "Inactive details updated."
+        : "Inactive details saved, but the table could not be refreshed.");
+    } else if (isMasterlistEdit) {
       toast(refreshed
         ? "Masterlist entry updated."
         : "Masterlist entry saved, but the table could not be refreshed.");

@@ -85,6 +85,58 @@ const masterlistNewEntryFieldAliases: Record<string, string[]> = {
 const masterlistNewEntryFields = new Set(
   Object.values(masterlistNewEntryFieldAliases).flat(),
 );
+const masterlistEditFields = new Set([
+  "DEPARTMENT",
+  "AREA",
+  "AREA ASSIGNMENT/SECTION",
+  "AREA ASSIGNMENT",
+  "SECTION",
+  "POSITION",
+  "DATE OF INTERNAL ORIENTATION",
+  "DATE OF PRE-EMPLOYMENT ORIENTATION",
+  "DATE HIRED",
+  "DATE OF HIRE",
+  "HIRING DATE",
+  "EMP STATUS",
+  "EMPLOYEE STATUS",
+  "EMPLOYMENT STATUS",
+  "STATUS",
+  "DATE OF INTERNAL REFRESHER (1ST) INCLUDE MMC TRAINING (OSH, BCR,GMP, BFS,WM,HM & ALLERGEN)",
+  "DATE OF INTERNAL REFRESHER (2ND) INCLUDE MMC TRAINING",
+  "DATE OF MMC REFRESHER (1ST)",
+  "DATE OF MMC REFRESHER (2ND)",
+  "AGING",
+  "MONTH OF HIRED",
+  "D_REG",
+  "TENURE",
+  "MIKA STATUS",
+  "CONTACT NUMBER",
+  "D_BIRTH",
+  "G_TYPE",
+  "AGE",
+  "SEX",
+  "CIVILSTAT",
+  "COMPLETE ADDRESS",
+  "MUNICIPALITY",
+  "RATE",
+].map(normalizeHeader));
+const masterlistInactiveEditFields = new Set([
+  "LAST DAY",
+  "REASON",
+  "MONTH OF LAST DAY",
+  "REASON DETAILED",
+  "DOCUMENT STATUS",
+  "LACKING",
+  "CLEARANCE SUBMITTED DATE",
+  "WITH HOLD LAST SALARY AMOUNT",
+  "CUT OFF HOLD",
+].map(normalizeHeader));
+const masterlistStatusFields = new Set([
+  "EMP STATUS",
+  "EMPLOYEE STATUS",
+  "EMPLOYMENT STATUS",
+  "STATUS",
+].map(normalizeHeader));
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
 const tardinessEditableFields = new Set([
   "timein",
@@ -741,7 +793,7 @@ function masterlistDateSerial(value: string): number {
 
 function isMasterlistDateField(field: string): boolean {
   return field.includes("date") ||
-    ["birthday", "birthdate", "dob"].includes(field);
+    ["birthday", "birthdate", "dob", "dbirth", "dreg", "lastday"].includes(field);
 }
 
 function headerColumnIndex(table: EmployeeTable, field: string): number {
@@ -1139,6 +1191,7 @@ Deno.serve(async (request: Request) => {
         "masterlistFields",
         "masterlistRowAppend",
         "masterlistRowUpdate",
+        "masterlistInactiveRowUpdate",
       ]
         .includes(action)
     ) {
@@ -1192,6 +1245,7 @@ Deno.serve(async (request: Request) => {
         "masterlistFields",
         "masterlistRowAppend",
         "masterlistRowUpdate",
+        "masterlistInactiveRowUpdate",
       ].includes(action) &&
       normalizeHeader(assignment.category) !== "masterlist"
     ) {
@@ -1261,6 +1315,7 @@ Deno.serve(async (request: Request) => {
         "masterlistFields",
         "masterlistRowAppend",
         "masterlistRowUpdate",
+        "masterlistInactiveRowUpdate",
       ].includes(action) &&
       normalizeHeader(sheetName) !== "masterlisttemplate"
     ) {
@@ -1289,6 +1344,7 @@ Deno.serve(async (request: Request) => {
         "masterlistFields",
         "masterlistRowAppend",
         "masterlistRowUpdate",
+        "masterlistInactiveRowUpdate",
       ].includes(action)
     ) {
       const table = await getEmployeeTable(
@@ -1329,6 +1385,12 @@ Deno.serve(async (request: Request) => {
         seenFields.add(field);
         const value = change.value.trim();
         if (!value) continue;
+        if (
+          masterlistStatusFields.has(field) &&
+          !["ACTIVE", "SEPARATED"].includes(value.toUpperCase())
+        ) {
+          throw new HttpError(400, "Choose Active or Separated for EMP STATUS.");
+        }
         changes.push({
           field,
           value: isMasterlistDateField(field)
@@ -1445,6 +1507,9 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(400, "Choose valid Masterlist fields.");
       }
       const changes: Array<EditableChange & { columnIndex: number }> = [];
+      const editableFields = action === "masterlistInactiveRowUpdate"
+        ? masterlistInactiveEditFields
+        : masterlistEditFields;
       const seenFields = new Set<string>();
       for (const entry of body.changes) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -1455,6 +1520,7 @@ Deno.serve(async (request: Request) => {
         const columnIndex = headerIndexes.get(field);
         if (
           !field ||
+          !editableFields.has(field) ||
           field === "no" ||
           field === "empcode" ||
           columnIndex === undefined ||
@@ -1467,6 +1533,13 @@ Deno.serve(async (request: Request) => {
         }
         seenFields.add(field);
         const value = change.value.trim();
+        if (
+          action === "masterlistRowUpdate" &&
+          masterlistStatusFields.has(field) &&
+          !["ACTIVE", "SEPARATED"].includes(value.toUpperCase())
+        ) {
+          throw new HttpError(400, "Choose Active or Separated for EMP STATUS.");
+        }
         changes.push({
           field,
           value: isMasterlistDateField(field) ? value : value.toUpperCase(),
