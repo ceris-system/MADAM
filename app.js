@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v124",
-  "./styles.css?v=pwa-v56",
+  "./app.js?v=pwa-v129",
+  "./styles.css?v=pwa-v57",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -110,25 +110,197 @@ const MASTERLIST_INACTIVE_EDIT_FIELDS = [
   { label: "WITH HOLD LAST SALARY AMOUNT", aliases: ["withholdlastsalaryamount"] },
   { label: "CUT OFF HOLD", aliases: ["cutoffhold"] },
 ];
-const MASTERLIST_AREA_OPTIONS = [
-  "WIP",
-  "WIP - SEASONAL",
-  "COMPLIANCE",
-  "CROSS TRAINEE - PM",
-  "RELIEVER - GEN WORKER",
-  "COMPLIANCE - RELIEVER",
-  "FLO - BUFFER",
-  "COORDINATOR",
-  "SALES",
-  "FLO",
-  "RAW MAT",
-  "PRE-WEIGHING",
-  "PM",
-  "WASHING AREA",
-  "FG",
-  "FG-SANDOVAL",
+function uniqueMasterlistOptions(values) {
+  const options = new Map();
+  values.forEach((value) => {
+    const option = value.trim().replace(/\s+/g, " ").toUpperCase();
+    if (option && !options.has(option)) options.set(option, option);
+  });
+  return [...options.values()];
+}
+
+const MASTERLIST_AREA_OPTIONS = uniqueMasterlistOptions([
   "Transport",
-];
+  "WIP",
+  "PM",
+  "FG",
+  "FLO SANDOVAL",
+  "FLO",
+  "FG SANDOVAL",
+  "FLO MARIWASA",
+  "COMPLIANCE",
+  "COMPLIANCE - CROSS TRAINEE",
+  "WASHING AREA",
+  "PM - MARIWASA",
+  "PM - SANDOVAL",
+  "RAW MAT",
+  "SALES & MARKETING",
+  "PRE-WEIGHING",
+  "RELIEVER",
+  "Coordinator",
+  "FLO - RELIEVER",
+  "WIP - CROSS TRAINEE",
+  "WIP - SEASONAL",
+  "PM - CROSS TRAINEE",
+  "COMPLIANCE - RELIEVER",
+  "TRANSPORT",
+  "SANDOVAL",
+  "PRODUCTION",
+  "BOZZAR 3 ",
+  "FR1",
+  "STE",
+  "RM",
+  "MANNUAL PACKAGING",
+  "DRIVER REG",
+  "HR COORDINATOR",
+  "BOZZAR 2",
+  "LOGISTIC",
+  "BOZZAR 2 ",
+  "COOR",
+  "RELIEVER/  SANDOVAL",
+  "TRAINEE",
+  "COORDINATOR",
+  "OFFICE",
+  "FG-SANDOVAL",
+  "FLO JENNYS",
+]);
+const MASTERLIST_POSITION_OPTIONS = uniqueMasterlistOptions([
+  "HELPER",
+  "MACHINE OPERATOR",
+  "STOCKMAN",
+  "STOCKMAN/CHECKER",
+  "FORKLIFT OPERATOR",
+  "SHIFT RECIEVER/ ORACLE ENCODER",
+  "PICKER",
+  "COMPLIANCE",
+  "MACHINE OPERATOR",
+  "CROSS TRAINEE - COMPLIANCE",
+  "MACHINE LABELING",
+  "LAY OUTING",
+  "GALLON STICKERING",
+  "10 WHEELER DRIVER",
+  "UTILITY",
+  "MIPS SYSTEM ENCODER",
+  "SHIFT RECIEVER TL/ ORACLE ENCODER",
+  "SHRINK WRAPPING M.O",
+  "EMPLOYEES SELLING",
+  "ONLINE SELLING",
+  "RECEIVER",
+  "PALLET & CONTAINER CLEANER",
+  "ADMIN ENCODER",
+  "TEAM LEADER LABEL SAUCES",
+  "SHIFT TEAM LEADER",
+  "TL - Forklift Operator",
+  "HYBRID FORKLIFT OPS/LINE LEADER",
+  "STICKERING TEAM LEADER",
+  "TEAM LEADER MARIWASA",
+  "TEAM LEADER SHRINK WRAPPE",
+  "FORKLIFT OPERATOR RM",
+  "FG QC",
+  "UTILITY COLD STORAGED",
+  "Inventory Asst./ADMIN",
+  "TEAM LEADER STOCKMAN",
+  "STICKERING SAUCES",
+  "PILER",
+  "Receiver/Assigned at Sandoval",
+  "STICKERING MIXES TEAM LEADER",
+  "STICKERING",
+  "HAPA MACHINE OPERATOR",
+  "TEAM LEADER",
+  "SHIFT TEAM LEADER/ RECEIVER",
+  "MIP ENCODER/ ONLINE SELLING",
+  "PRINTING",
+  "MANUAL LABELING",
+  "MARKETING HELPER",
+  "Q.C TAPING",
+  "Runner/Encoder",
+  "LIQUID PREP.",
+  "RE Q.C",
+  "SALES COORDINATOR",
+  "GEN WORKER - RELIEVER",
+  "REGULAR DRIVER",
+  "ENCODER",
+  "POS OPERATOR",
+  "SHIPPING MARKS",
+  "Coordinator",
+  "General Worker",
+  "RELIEVER/BUFFER - FORKLIFT OPTR",
+  "ENCODER/STOCKMAN",
+  "ISSUANCE",
+  "Re-QC Stockman",
+  "CROSS TRAINEE - RE-QC",
+  "COORDINATOR",
+  "STOCKMAN/RECEIVING ISSUANCE ASST.",
+  "SHRINK WRAPPING",
+  "WASHER",
+  "CROSS TRAINEE - POS",
+  "QC",
+  " SEASONAL - STICKERING MIXES ",
+  "CROSS TRAINEE - STOCKMAN",
+  "LOCAL SALES COORDINATOR",
+  "RECEIVER ENCODER",
+  "Re-QC",
+  "CROSS TRAINEE - STICKERING",
+  "TL SAUCES",
+  "RE QC",
+  "MANUAL LABELLING",
+  "RELIEVER",
+  "HR COORDINATOR",
+  "TAPER",
+  "PRINTING LABEL",
+  "QCC",
+  "ROVING",
+  "TRAINEE MACHINE OPERATOR",
+  "Trainee Qc",
+  "WASHING AREA",
+  "ASST. MACHINE OPERATOR",
+  "TRAINEE TAPER",
+  "RM ENCODER",
+  "TRAINEE STL",
+  "TRANIEE QCC",
+  "DRIVER 10W",
+  "STL",
+  "TRAINEE QCC",
+  "PRINTING   ",
+  "LIQUID PREPARATION",
+  "STICKERING MIXES",
+  " TRAINEE SHIFT TEAM LEADER",
+  "GALLONS",
+  "STOCKMAN/FLO",
+  "STOCKMAN COLLATERAL",
+  "POS PRINTING",
+  "TL",
+  "POS",
+  "LOGISTIC CREW",
+  "POS Printing",
+  "Forklift Operator",
+  "Forklift Operator LL",
+  "OUTPUT ENCODER",
+  "FORLIFT OPS",
+  "MACHINE PRINTING",
+  "Stickering Sauces",
+  "Stockman",
+  "Q.C PRINTING",
+  "TL/ADMIN",
+  "Gen Worker",
+  "Stickering Mixes",
+  "PRINTING MACHINE Q.C",
+  "COLD STORAGE UTILITY",
+  "Stockman Team Leader",
+  "ADMIN",
+  "COLD STORAGE STOCKMAN",
+  "FORKLIFT OPERATOR - BUFFER",
+  "MACHINE PRINTING Q.C",
+  "Labeling Line Leader",
+  "PALLET CONTAINER CLEANER",
+  "RELIEVER - ENCODER",
+  "Machine Printing Operator",
+  "ASST. ISSUANCE",
+  "INVENTORY/STOCKMAN",
+  "HELPER LOADING AREA",
+  "TL STICKERING SAUCES",
+  "RECEIVING ISSUANCE ASST.",
+]);
 const SIL_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
 const SIL_SHEET_NAME = "MASTERLIST 2026*";
 const MEMBER_REPORT_SPREADSHEET_NAME = "GREAT SOLOMON_MASTERLIST_2026";
@@ -244,6 +416,7 @@ const state = {
   rawRows: [],
   masterlistStatusCounts: null,
   dashboardDropdownOptions: {},
+  dashboardHiddenDropdownOptions: {},
   dropdownOptionContext: null,
   savingDropdownOption: false,
   rowNumbers: [],
@@ -267,6 +440,8 @@ const state = {
   savingTardinessEntry: false,
   tardinessEmployeeLookupTimer: null,
   tardinessEmployeeLookupRequest: 0,
+  rowEmployeeLookupTimer: null,
+  rowEmployeeLookupRequest: 0,
   tardinessSummaryRows: [],
   dataLoadId: 0,
   appUpdatePending: false,
@@ -444,6 +619,12 @@ const els = {
   confirmMessage: document.querySelector("#confirmMessage")
 };
 
+document.querySelectorAll('input[type="date"]').forEach((input) => {
+  const label = input.closest("label");
+  const labelText = label?.firstChild?.textContent?.trim() || "Date";
+  attachFormattedDatePicker(input, labelText);
+});
+
 document.querySelectorAll("select[data-monitoring-entry-field]").forEach((select) => {
   const field = select.dataset.monitoringEntryField;
   const label = select.closest("label")?.firstChild?.textContent?.trim() || field;
@@ -569,6 +750,15 @@ els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
 els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.rowForm.addEventListener("submit", saveRow);
+els.rowFields.addEventListener("input", (event) => {
+  if (
+    event.target instanceof HTMLInputElement &&
+    event.target.dataset.field === "empcode"
+  ) {
+    event.target.value = event.target.value.toUpperCase();
+    scheduleRowEmployeeLookup(event.target);
+  }
+});
 document.querySelector("#cancelRowButton").addEventListener("click", () => els.rowDialog.close());
 document.querySelector("#closeRowDialogButton").addEventListener("click", () => els.rowDialog.close());
 document.querySelector("#closeRowEditDialogButton").addEventListener("click", () => els.rowDialog.close());
@@ -1022,6 +1212,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     ]);
     if (dataLoadId !== state.dataLoadId) return false;
     state.dashboardDropdownOptions = dropdownData.options || {};
+    state.dashboardHiddenDropdownOptions = dropdownData.hiddenOptions || {};
     syncDashboardDropdownControls();
     const values = data.values || [];
     state.rawRows = Array.isArray(data.rawValues) ? data.rawValues : values;
@@ -1061,7 +1252,6 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
         }
       });
     }
-    syncMasterlistAreaOptions(state.headers);
     updateMomWeekOptions();
     await loadMemberReportSeparatedSheet(dataLoadId);
     if (dataLoadId !== state.dataLoadId) return false;
@@ -1906,10 +2096,11 @@ function openTardinessEntryDialog() {
   dateInput.value = today.toISOString().slice(0, 10);
   els.tardinessEntryMessage.textContent = "";
   els.tardinessEntryMessage.classList.remove("error");
+  els.tardinessEntryMessage.classList.add("hidden");
   els.tardinessEntryEyebrow.textContent =
     `${getMonitoringLabel()} monitoring`;
   els.tardinessEntryHelp.textContent = absentDashboard
-    ? "MONTH is filled from DATE. Employee details are filled from Consolidated."
+    ? "MONTH is filled from DATE. Employee details are filled from MIKA."
     : "MONTH is filled from DATE. LATE RANGE is calculated from LABEL.";
   els.tardinessEntrySaveButton.disabled = false;
   els.tardinessEntrySaveButton.textContent = "Add entry";
@@ -1936,15 +2127,86 @@ function scheduleTardinessEmployeeLookup(empCode) {
   for (const field of ["fullname", "sectionbldg", "position"]) {
     getMonitoringEntryControl(field).value = "";
   }
+  getMonitoringEntryControl("fullname").placeholder = "";
   els.tardinessEntryMessage.textContent = "";
   els.tardinessEntryMessage.classList.remove("error");
+  els.tardinessEntryMessage.classList.add("hidden");
   const normalizedEmpCode = empCode.trim().toUpperCase();
   if (!normalizedEmpCode) return;
-  els.tardinessEntryMessage.textContent = "Looking up employee in Consolidated...";
+  els.tardinessEntryMessage.textContent = "Looking up employee in MIKA...";
+  els.tardinessEntryMessage.classList.remove("hidden");
   state.tardinessEmployeeLookupTimer = setTimeout(
     () => lookupTardinessEmployee(normalizedEmpCode, requestId),
     450,
   );
+}
+
+function scheduleRowEmployeeLookup(control) {
+  clearTimeout(state.rowEmployeeLookupTimer);
+  const requestId = ++state.rowEmployeeLookupRequest;
+  const fullNameControl = els.rowFields.querySelector('[data-field="fullname"]');
+  if (fullNameControl instanceof HTMLInputElement) {
+    fullNameControl.value = "";
+    fullNameControl.placeholder = "";
+  }
+  els.rowMessage.textContent = "";
+  els.rowMessage.classList.remove("error", "success");
+  els.rowMessage.classList.add("hidden");
+  const empCode = control.value.trim().toUpperCase();
+  if (!empCode) return;
+  els.rowMessage.textContent = "Looking up employee in MIKA...";
+  els.rowMessage.classList.remove("hidden");
+  state.rowEmployeeLookupTimer = setTimeout(
+    () => lookupRowEmployee(empCode, requestId, control),
+    450,
+  );
+}
+
+async function lookupRowEmployee(empCode, requestId, control) {
+  const sheetName = state.sheetName;
+  const spreadsheetId = state.spreadsheetId;
+  try {
+    const result = await api("tardinessEmployeeLookup", { sheetName, empCode });
+    if (
+      requestId !== state.rowEmployeeLookupRequest ||
+      !els.rowDialog.open ||
+      !control.isConnected ||
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      control.value.trim().toUpperCase() !== empCode
+    ) return;
+    const fullNameControl = els.rowFields.querySelector('[data-field="fullname"]');
+    if (!result.found) {
+      if (fullNameControl instanceof HTMLInputElement) {
+        fullNameControl.placeholder = "EMPLOYEE NOT FOUND IN MIKA";
+      }
+      els.rowMessage.textContent = "EMPLOYEE NOT FOUND IN MIKA.";
+      els.rowMessage.classList.add("error");
+      return;
+    }
+    if (
+      fullNameControl instanceof HTMLInputElement &&
+      !fullNameControl.value.trim()
+    ) {
+      fullNameControl.value = result.employee.fullname || "";
+    }
+    els.rowMessage.textContent = "Employee details found in MIKA.";
+    els.rowMessage.classList.remove("error");
+    els.rowMessage.classList.add("success");
+  } catch (error) {
+    if (
+      requestId !== state.rowEmployeeLookupRequest ||
+      !els.rowDialog.open ||
+      !control.isConnected ||
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      control.value.trim().toUpperCase() !== empCode
+    ) return;
+    els.rowMessage.textContent =
+      error.message || "Could not look up this employee in MIKA.";
+    els.rowMessage.classList.add("error");
+    els.rowMessage.classList.remove("success");
+  }
 }
 
 async function lookupTardinessEmployee(empCode, requestId) {
@@ -1961,12 +2223,20 @@ async function lookupTardinessEmployee(empCode, requestId) {
       state.sheetName !== sheetName ||
       currentEmpCode !== empCode
     ) return;
+    if (!result.found) {
+      getMonitoringEntryControl("fullname").placeholder =
+        "EMPLOYEE NOT FOUND IN MIKA";
+      els.tardinessEntryMessage.textContent =
+        "EMPLOYEE NOT FOUND IN MIKA.";
+      els.tardinessEntryMessage.classList.add("error");
+      return;
+    }
     for (const field of ["fullname", "sectionbldg", "position"]) {
       getMonitoringEntryControl(field).value = result.employee[field] || "";
     }
     els.tardinessEntryMessage.textContent = result.missingFields?.length
-      ? `FULLNAME filled. Consolidated has no value for ${result.missingFields.join(" and ")}.`
-      : "Employee details filled from Consolidated.";
+      ? `FULLNAME filled. MIKA has no value for ${result.missingFields.join(" and ")}.`
+      : "Employee details filled from MIKA.";
     els.tardinessEntryMessage.classList.toggle(
       "error",
       Boolean(result.missingFields?.length),
@@ -1982,7 +2252,7 @@ async function lookupTardinessEmployee(empCode, requestId) {
       currentEmpCode !== empCode
     ) return;
     els.tardinessEntryMessage.textContent =
-      error.message || "Could not look up this employee in Consolidated.";
+      error.message || "Could not look up this employee in MIKA.";
     els.tardinessEntryMessage.classList.add("error");
   }
 }
@@ -2742,6 +3012,9 @@ function createMomCellEditor(columnIndex, value) {
   editor.value = editorValue;
   editor.dataset.savedValue = editorValue;
   editor.disabled = state.savingMomRows;
+  if (isImplementationDate) {
+    attachFormattedDatePicker(editor, state.headers[columnIndex]);
+  }
   if (editor instanceof HTMLTextAreaElement) {
     editor.rows = 1;
     requestAnimationFrame(() => {
@@ -2863,8 +3136,14 @@ function showMomCellDisplay(
         "statusremarks",
         state.headers[columnIndex],
       )
+      : isImplementationDate
+      ? editor.parentElement
       : editor);
-    editor.focus();
+    if (isImplementationDate) {
+      editor.parentElement?.querySelector(".date-picker-display")?.focus();
+    } else {
+      editor.focus();
+    }
   });
   td.replaceChildren(display);
 }
@@ -2989,6 +3268,7 @@ async function saveMomCell(editor, rowIndex, columnIndex) {
   const rowNumber = state.rowNumbers[rowIndex];
   if (!Number.isInteger(rowNumber)) {
     editor.value = previousValue;
+    syncFormattedDatePicker(editor);
     toast("Could not identify this M.O.M row. Refresh the table and try again.");
     return;
   }
@@ -3039,6 +3319,7 @@ async function saveMomCell(editor, rowIndex, columnIndex) {
     }
   } catch (error) {
     editor.value = previousValue;
+    syncFormattedDatePicker(editor);
     if (cell) cell.dataset.saveState = "error";
     toast(error.message || "Could not save this M.O.M cell.");
   } finally {
@@ -3632,6 +3913,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     return;
   }
 
+  clearTimeout(state.rowEmployeeLookupTimer);
+  state.rowEmployeeLookupRequest += 1;
   state.editingEmpCode = isEditing ? empCode : null;
   state.masterlistEditMode = isMasterlistInactiveEdit
     ? "inactive"
@@ -3665,7 +3948,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     els.rowEmployeeCode.textContent = `Employee code: ${empCode}`;
   }
   els.rowHelp.textContent = !isEditing && isMasterlistEntry
-    ? "NO is assigned automatically. Fill in the employee fields below."
+    ? "Fill in the employee fields below."
     : "";
   els.saveRowButton.textContent = isEditing
     ? "Save changes"
@@ -3679,6 +3962,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     ? "Loading Masterlist fields..."
     : "Loading dropdown values...";
   els.rowMessage.classList.remove("error");
+  els.rowMessage.classList.remove("hidden");
   els.rowFields.replaceChildren();
   els.rowDialog.showModal();
 
@@ -3693,7 +3977,6 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     } else if (!isEditing) {
       options = await api("options");
     }
-    if (isMasterlist) syncMasterlistAreaOptions(headers);
     const physicalRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
     const rawRow = Number.isInteger(physicalRowNumber)
       ? state.rawRows[physicalRowNumber - 1] || []
@@ -3707,6 +3990,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       : "";
     renderEmployeeFields(row, rawRow, options, isEditing, headers, masterlistMode);
     els.rowMessage.textContent = "";
+    els.rowMessage.classList.add("hidden");
     els.saveRowButton.disabled = false;
     els.rowFields.querySelector("[data-field]")?.focus();
   } catch (error) {
@@ -3715,6 +3999,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
         ? "Could not load Masterlist fields."
         : "Could not load dropdown values.");
     els.rowMessage.classList.add("error");
+    els.rowMessage.classList.remove("hidden");
   } finally {
     state.openingRow = false;
     updateCrudControls();
@@ -3789,6 +4074,7 @@ function renderEmployeeFields(
     const label = document.createElement("label");
     label.textContent = header || `Column ${index + 1}`;
     let control;
+    let dropdownOptionField = field;
 
     if (field === "empcode") {
       control = document.createElement("input");
@@ -3820,12 +4106,26 @@ function renderEmployeeFields(
       isMasterlistForm &&
       ["area", "areaassignmentsection", "areaassignment", "section"].includes(field)
     ) {
-      control = document.createElement("input");
-      control.type = "text";
-      control.setAttribute("list", "masterlistAreaOptions");
-      control.placeholder = "Choose or type an area";
-      control.value = currentValue;
-      control.maxLength = 5000;
+      dropdownOptionField = "area";
+      control = createSelectControl(
+        getDashboardDropdownOptionValues("area", MASTERLIST_AREA_OPTIONS),
+        currentValue.trim().toUpperCase(),
+        "Select area",
+        true,
+        "area",
+      );
+    } else if (isMasterlistForm && field === "position") {
+      dropdownOptionField = "position";
+      control = createSelectControl(
+        getDashboardDropdownOptionValues(
+          "position",
+          MASTERLIST_POSITION_OPTIONS,
+        ),
+        currentValue.trim().toUpperCase(),
+        "Select position",
+        true,
+        "position",
+      );
     } else if (
       isMasterlistForm &&
       ["empstatus", "employeestatus", "employmentstatus", "status"].includes(field)
@@ -3843,6 +4143,7 @@ function renderEmployeeFields(
         selectedStatus,
         "Select employee status",
         true,
+        field,
       );
       control.required = isMasterlistEdit;
     } else if (isMasterlistForm) {
@@ -3862,6 +4163,7 @@ function renderEmployeeFields(
         currentValue,
         "Select status",
         true,
+        field,
       );
     } else if (field === "posting") {
       control = createSelectControl(
@@ -3869,6 +4171,7 @@ function renderEmployeeFields(
         currentValue,
         "Select posting",
         true,
+        field,
       );
     } else if (field === "lastday") {
       control = document.createElement("input");
@@ -3886,13 +4189,17 @@ function renderEmployeeFields(
           options.areaAssignments || [],
         ),
         currentValue,
-        "Select area assignment"
+        "Select area assignment",
+        false,
+        field,
       );
     } else if (field === "position") {
       control = createSelectControl(
         getDashboardDropdownOptionValues(field, options.positions || []),
         currentValue,
-        "Select position"
+        "Select position",
+        false,
+        field,
       );
     } else {
       control = document.createElement("input");
@@ -3910,11 +4217,21 @@ function renderEmployeeFields(
       control.dataset.field = field;
       control.dataset.originalValue = control.value;
     }
-    if (
+    const formattedDatePicker = control instanceof HTMLInputElement &&
+        control.type === "date"
+      ? attachFormattedDatePicker(control, header)
+      : null;
+    if (formattedDatePicker) {
+      label.appendChild(formattedDatePicker);
+    } else if (
       control instanceof HTMLSelectElement ||
       (control instanceof HTMLInputElement && control.list)
     ) {
-      label.appendChild(addDropdownOptionEditor(control, field, header));
+      label.appendChild(addDropdownOptionEditor(
+        control,
+        dropdownOptionField,
+        header,
+      ));
     } else {
       label.appendChild(control);
     }
@@ -3939,9 +4256,33 @@ function clearDuplicateEmployeeCode(control) {
 }
 
 function getDashboardDropdownOptionValues(field, defaults = []) {
-  const customOptions = state.dashboardDropdownOptions[normalizeHeader(field)] ||
-    [];
-  return [...new Set([...defaults, ...customOptions])];
+  const normalizedField = normalizeHeader(field);
+  const hidden = new Set(
+    (state.dashboardHiddenDropdownOptions[normalizedField] || []).map((value) =>
+      String(value).trim().toUpperCase()
+    ),
+  );
+  const options = new Map();
+  [...defaults, ...(state.dashboardDropdownOptions[normalizedField] || [])]
+    .forEach((value) => {
+      const option = String(value).trim();
+      const key = option.toUpperCase();
+      if (option && !hidden.has(key) && !options.has(key)) {
+        options.set(key, option);
+      }
+    });
+  return [...options.values()];
+}
+
+function getDropdownControlOptionValues(control) {
+  const options = control instanceof HTMLInputElement && control.list
+    ? control.list.options
+    : control instanceof HTMLSelectElement
+    ? control.options
+    : [];
+  return [...options]
+    .map((option) => option.value.trim())
+    .filter(Boolean);
 }
 
 function appendDropdownOption(control, value) {
@@ -4022,14 +4363,14 @@ function openDropdownOptionsDialog(field, label, control) {
 function renderDropdownOptionsList() {
   const context = state.dropdownOptionContext;
   const options = context
-    ? state.dashboardDropdownOptions[context.field] || []
+    ? getDropdownControlOptionValues(context.control)
     : [];
   els.dropdownOptionsCount.textContent = String(options.length);
   els.dropdownOptionsList.replaceChildren();
   if (!options.length) {
     const empty = document.createElement("li");
     empty.className = "dropdown-options-empty";
-    empty.textContent = "No custom options yet. Built-in options remain available.";
+    empty.textContent = "No choices are available. Add an option to get started.";
     els.dropdownOptionsList.appendChild(empty);
     return;
   }
@@ -4099,13 +4440,20 @@ async function saveDropdownOption(event) {
     const savedValue = String(result.value || value);
     if (isCurrentDropdownOptionContext(context)) {
       const currentOptions = state.dashboardDropdownOptions[context.field] || [];
-      state.dashboardDropdownOptions[context.field] = [...currentOptions, savedValue];
+      state.dashboardDropdownOptions[context.field] = [
+        ...currentOptions.filter((option) =>
+          option.toUpperCase() !== savedValue.toUpperCase()
+        ),
+        savedValue,
+      ];
+      state.dashboardHiddenDropdownOptions[context.field] =
+        (state.dashboardHiddenDropdownOptions[context.field] || [])
+          .filter((option) => option.toUpperCase() !== savedValue.toUpperCase());
       document.querySelectorAll("[data-dropdown-field]").forEach((control) => {
         if (normalizeHeader(control.dataset.dropdownField) === context.field) {
           appendDropdownOption(control, savedValue);
         }
       });
-      syncMasterlistAreaOptions(state.headers);
       renderDropdownOptionsList();
     }
     els.dropdownOptionsInput.value = "";
@@ -4152,11 +4500,20 @@ async function deleteDropdownOption(value, button) {
       state.dashboardDropdownOptions[context.field] =
         (state.dashboardDropdownOptions[context.field] || [])
           .filter((option) => option.toUpperCase() !== value.toUpperCase());
+      const hiddenOptions = state.dashboardHiddenDropdownOptions[context.field] ||
+        [];
+      if (!hiddenOptions.some((option) =>
+        option.toUpperCase() === value.toUpperCase()
+      )) {
+        state.dashboardHiddenDropdownOptions[context.field] = [
+          ...hiddenOptions,
+          value,
+        ];
+      }
       document.querySelectorAll("[data-dropdown-field]").forEach((control) => {
         if (normalizeHeader(control.dataset.dropdownField) !== context.field) return;
         removeDropdownOption(control, value);
       });
-      syncMasterlistAreaOptions(state.headers);
       renderDropdownOptionsList();
     }
     setDropdownOptionsMessage(`Deleted "${value}". Existing spreadsheet values were kept.`);
@@ -4185,10 +4542,7 @@ function removeDropdownOption(control, value) {
     ? control.options
     : [];
   [...options].forEach((option) => {
-    if (
-      option.value.trim().toUpperCase() !== value.toUpperCase() ||
-      option.dataset.sharedDropdownOption !== "true"
-    ) return;
+    if (option.value.trim().toUpperCase() !== value.toUpperCase()) return;
     if (control instanceof HTMLSelectElement && control.value === option.value) {
       control.value = "";
     }
@@ -4226,15 +4580,33 @@ function syncDashboardDropdownControls() {
       : [];
     [...options].forEach((option) => {
       if (option.dataset.sharedDropdownOption === "true") option.remove();
+      if (
+        (state.dashboardHiddenDropdownOptions[field] || []).some((hidden) =>
+          hidden.toUpperCase() === option.value.trim().toUpperCase()
+        )
+      ) {
+        if (
+          control instanceof HTMLSelectElement &&
+          control.value === option.value
+        ) {
+          control.value = "";
+        }
+        option.remove();
+      }
     });
     for (const value of getDashboardDropdownOptionValues(field)) {
       appendDropdownOption(control, value);
     }
   });
-  syncMasterlistAreaOptions(state.headers);
 }
 
-function createSelectControl(values, currentValue, placeholder, normalizeChoice = false) {
+function createSelectControl(
+  values,
+  currentValue,
+  placeholder,
+  normalizeChoice = false,
+  field = "",
+) {
   const select = document.createElement("select");
   const placeholderOption = document.createElement("option");
   placeholderOption.value = "";
@@ -4242,7 +4614,16 @@ function createSelectControl(values, currentValue, placeholder, normalizeChoice 
   select.appendChild(placeholderOption);
   const normalizedCurrentValue = normalizeChoice ? currentValue.trim().toUpperCase() : currentValue;
   const options = values.map((value) => normalizeChoice ? value.toUpperCase() : value);
-  if (normalizedCurrentValue && !options.includes(normalizedCurrentValue)) {
+  const hiddenOptions = new Set(
+    (state.dashboardHiddenDropdownOptions[normalizeHeader(field)] || []).map(
+      (value) => value.toUpperCase(),
+    ),
+  );
+  if (
+    normalizedCurrentValue &&
+    !options.includes(normalizedCurrentValue) &&
+    !hiddenOptions.has(normalizedCurrentValue.toUpperCase())
+  ) {
     options.push(normalizedCurrentValue);
   }
   [...new Set(options)].forEach((value) => {
@@ -4255,33 +4636,6 @@ function createSelectControl(values, currentValue, placeholder, normalizeChoice 
   return select;
 }
 
-function syncMasterlistAreaOptions(headers) {
-  const datalist = document.querySelector("#masterlistAreaOptions");
-  if (!datalist) return;
-  const areaIndex = headers.findIndex((header) =>
-    ["area", "areaassignmentsection", "areaassignment", "section"]
-      .includes(normalizeHeader(header))
-  );
-  const values = new Map();
-  [
-    ...MASTERLIST_AREA_OPTIONS,
-    ...["area", "areaassignmentsection", "areaassignment", "section"]
-      .flatMap((field) => state.dashboardDropdownOptions[field] || []),
-    ...(areaIndex < 0
-      ? []
-      : state.rows.map((row) => String(row[areaIndex] ?? "").trim())),
-  ].forEach((value) => {
-    const text = value.trim();
-    const key = text.toUpperCase();
-    if (text && !values.has(key)) values.set(key, text);
-  });
-  datalist.replaceChildren(...Array.from(values.values(), (value) => {
-    const option = document.createElement("option");
-    option.value = value;
-    return option;
-  }));
-}
-
 function dateInputValue(rawValue, formattedValue) {
   if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
     const timestamp = Date.UTC(1899, 11, 30) + Math.floor(rawValue) * 86_400_000;
@@ -4289,10 +4643,96 @@ function dateInputValue(rawValue, formattedValue) {
   }
   const value = String(rawValue ?? formattedValue ?? "").trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "";
+  const parsed = parseDashboardDate(value);
+  if (!parsed) return "";
   const pad = (part) => String(part).padStart(2, "0");
-  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+  return `${parsed.getUTCFullYear()}-${pad(parsed.getUTCMonth() + 1)}-${pad(parsed.getUTCDate())}`;
+}
+
+function attachFormattedDatePicker(input, label = "Date") {
+  if (input.parentElement?.classList.contains("date-picker-control")) {
+    return input.parentElement;
+  }
+  const wrapper = document.createElement("span");
+  wrapper.className = "date-picker-control";
+
+  const display = document.createElement("input");
+  display.type = "text";
+  display.className = "date-picker-display";
+  display.readOnly = true;
+  display.autocomplete = "off";
+  display.placeholder = "Select date";
+  display.setAttribute("aria-label", `${label} date`);
+
+  const clearButton = document.createElement("button");
+  clearButton.className = "date-picker-clear";
+  clearButton.type = "button";
+  clearButton.setAttribute("aria-label", `Clear ${label.toLowerCase()}`);
+  clearButton.title = `Clear ${label.toLowerCase()}`;
+  clearButton.textContent = "×";
+
+  const button = document.createElement("button");
+  button.className = "date-picker-trigger";
+  button.type = "button";
+  button.setAttribute("aria-label", `Choose ${label.toLowerCase()}`);
+  button.title = `Choose ${label.toLowerCase()}`;
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M7.5 3v4M16.5 3v4M4 9.5h16M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01"/></svg>`;
+
+  input.classList.add("date-picker-native");
+  input.tabIndex = -1;
+  input.setAttribute("aria-hidden", "true");
+  input.required = false;
+  const openPicker = () => {
+    if (input.disabled) return;
+    if (typeof input.showPicker === "function") {
+      input.showPicker();
+    } else {
+      input.focus();
+      input.click();
+    }
+  };
+  const updateDisplay = () => {
+    const formattedValue = formatDatePickerValue(input.value);
+    display.value = formattedValue;
+    clearButton.hidden = !input.value;
+    display.setAttribute(
+      "aria-label",
+      formattedValue ? `${label}: ${formattedValue}` : `${label} date`,
+    );
+  };
+  display.addEventListener("click", openPicker);
+  button.addEventListener("click", openPicker);
+  display.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    openPicker();
+  });
+  clearButton.addEventListener("click", () => {
+    if (input.disabled) return;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  input.addEventListener("input", updateDisplay);
+  input.addEventListener("change", updateDisplay);
+
+  const parent = input.parentNode;
+  if (parent) parent.replaceChild(wrapper, input);
+  wrapper.append(display, input, clearButton, button);
+  updateDisplay();
+  return wrapper;
+}
+
+function formatDatePickerValue(value) {
+  const date = parseDashboardDate(value);
+  return date ? formatDashboardDate(date) : "";
+}
+
+function syncFormattedDatePicker(input) {
+  const wrapper = input.parentElement;
+  if (!wrapper?.classList.contains("date-picker-control")) return;
+  const display = wrapper.querySelector(".date-picker-display");
+  if (display) display.value = formatDatePickerValue(input.value);
 }
 
 function momDateInputValue(value, rawValue) {
@@ -4326,7 +4766,7 @@ function formatDashboardDateLabel(value, rawValue) {
 }
 
 function formatDashboardDate(date) {
-  const month = DASHBOARD_MONTH_FORMATTER.format(date).toLowerCase();
+  const month = DASHBOARD_MONTH_FORMATTER.format(date).toUpperCase();
   return `${month} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
 }
 
@@ -4613,6 +5053,8 @@ function updateAttendanceDateDefaults() {
   els.attendanceToDate.value = formatInputDate(
     dateColumns[Math.min(6, dateColumns.length - 1)].date,
   );
+  syncFormattedDatePicker(els.attendanceFromDate);
+  syncFormattedDatePicker(els.attendanceToDate);
 }
 
 function getSilColumns() {

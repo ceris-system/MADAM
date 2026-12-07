@@ -36,6 +36,10 @@ type MomRow = {
   statusRemarks: string;
 };
 type DropdownOptions = { areaAssignments: string[]; positions: string[] };
+type DashboardDropdownOptions = {
+  options: Record<string, string[]>;
+  hiddenOptions: Record<string, string[]>;
+};
 type EmployeeTable = {
   values: unknown[][];
   headerRowIndex: number;
@@ -43,6 +47,7 @@ type EmployeeTable = {
   empCodeColumnIndex: number;
 };
 
+const dashboardDateNumberFormat = "mmmm d, yyyy";
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
   wipcompliance: ["WIP", "COMPLIANCE", "WIP - SEASONAL"],
@@ -162,6 +167,7 @@ const dashboardDropdownFields: Record<string, Set<string>> = {
     "areaassignmentsection",
     "areaassignment",
     "section",
+    "position",
     "empstatus",
     "employeestatus",
     "employmentstatus",
@@ -353,10 +359,10 @@ function normalizeHeader(value: unknown): string {
 async function getDashboardDropdownOptions(
   category: string,
   spreadsheetId: string,
-): Promise<Record<string, string[]>> {
+): Promise<DashboardDropdownOptions> {
   const { data, error } = await adminClient
     .from("dashboard_dropdown_options")
-    .select("field, option_value")
+    .select("field, option_value, is_deleted")
     .eq("category", category)
     .eq("spreadsheet_id", spreadsheetId)
     .order("option_value");
@@ -364,12 +370,32 @@ async function getDashboardDropdownOptions(
     throw new HttpError(500, "Could not load shared dropdown options.");
   }
   const options: Record<string, string[]> = {};
+  const hiddenOptions: Record<string, string[]> = {};
   for (const row of data || []) {
     const field = normalizeHeader(row.field);
-    if (!options[field]) options[field] = [];
-    options[field].push(String(row.option_value));
+    const target = row.is_deleted ? hiddenOptions : options;
+    if (!target[field]) target[field] = [];
+    target[field].push(String(row.option_value));
   }
-  return options;
+  return { options, hiddenOptions };
+}
+
+function getActiveDropdownValues(
+  field: string,
+  defaults: string[],
+  dropdownOptions: DashboardDropdownOptions,
+): string[] {
+  const hidden = new Set(
+    (dropdownOptions.hiddenOptions[field] || []).map((value) =>
+      value.trim().toUpperCase()
+    ),
+  );
+  return [
+    ...new Set([
+      ...defaults,
+      ...(dropdownOptions.options[field] || []),
+    ].filter((value) => !hidden.has(value.trim().toUpperCase()))),
+  ];
 }
 
 async function addDashboardDropdownOption(
@@ -387,12 +413,36 @@ async function addDashboardDropdownOption(
       field,
       option_key: optionKey,
       option_value: optionKey,
+      is_deleted: false,
     }, {
       onConflict: "category,spreadsheet_id,field,option_key",
-      ignoreDuplicates: true,
     });
   if (error) {
     throw new HttpError(500, "Could not save the shared dropdown option.");
+  }
+}
+
+async function hideDashboardDropdownOption(
+  category: string,
+  spreadsheetId: string,
+  field: string,
+  value: string,
+): Promise<void> {
+  const optionKey = value.trim().replace(/\s+/g, " ").toUpperCase();
+  const { error } = await adminClient
+    .from("dashboard_dropdown_options")
+    .upsert({
+      category,
+      spreadsheet_id: spreadsheetId,
+      field,
+      option_key: optionKey,
+      option_value: optionKey,
+      is_deleted: true,
+    }, {
+      onConflict: "category,spreadsheet_id,field,option_key",
+    });
+  if (error) {
+    throw new HttpError(500, "Could not delete the shared dropdown option.");
   }
 }
 
@@ -445,6 +495,7 @@ function getMomTable(values: unknown[][]): {
 function parseMomRows(
   value: unknown,
   customStatusOptions: string[] = [],
+  hiddenStatusOptions: string[] = [],
 ): MomRow[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100) {
     throw new HttpError(400, "Add between 1 and 100 M.O.M rows at a time.");
@@ -474,8 +525,12 @@ function parseMomRows(
         throw new HttpError(400, "M.O.M cell values must be text up to 5000 characters.");
       }
       if (field === "statusRemarks" && fieldValue) {
-        const status = [...momStatusOptions, ...customStatusOptions].find((option) =>
-          option === fieldValue.toUpperCase()
+        const status = [
+          ...momStatusOptions,
+          ...customStatusOptions,
+        ].find((option) =>
+          option === fieldValue.toUpperCase() &&
+          !hiddenStatusOptions.includes(option)
         );
         if (!status) {
           throw new HttpError(400, "Choose Pending, Ongoing, or Done for STATUS REMARKS.");
@@ -487,6 +542,12 @@ function parseMomRows(
         else if (field === "action") parsed.action = fieldValue.toUpperCase();
         else if (field === "responsible") parsed.responsible = fieldValue.toUpperCase();
         else if (field === "dateOfImplementation") {
+          if (fieldValue) {
+            googleDateSerial(
+              fieldValue,
+              "Enter a valid DATE OF IMPLEMENTATION.",
+            );
+          }
           parsed.dateOfImplementation = fieldValue.toUpperCase();
         }
       }
@@ -513,6 +574,7 @@ function parseChanges(
   value: unknown,
   allowedFields: Set<string>,
   customOptions: Record<string, string[]> = {},
+  hiddenOptions: Record<string, string[]> = {},
 ): EditableChange[] {
   if (!Array.isArray(value) || value.length > allowedFields.size) {
     throw new HttpError(400, "Choose valid editable fields.");
@@ -532,6 +594,7 @@ function parseChanges(
     }
     const normalizedValue = change.value.toUpperCase();
     const allowedValues = monitoringFieldValues[field];
+    const hiddenValues = hiddenOptions[field] || [];
     if (
       allowedValues && !allowedValues.has(normalizedValue) &&
       !customOptions[field]?.includes(normalizedValue)
@@ -548,6 +611,9 @@ function parseChanges(
           ? "Choose Yes or No for With Leave Form."
           : "Choose a valid Type of Leave option.",
       );
+    }
+    if (hiddenValues.includes(normalizedValue)) {
+      throw new HttpError(400, "Choose an option that is still available.");
     }
     seenFields.add(field);
     return { field, value: normalizedValue };
@@ -588,10 +654,12 @@ function findTardinessHeader(
   );
 }
 
-function findConsolidatedEmployee(
+function findEmployeeInLookupSheet(
   values: unknown[][],
   empCode: string,
+  sheetLabel: string,
 ): {
+  found: boolean;
   employee: { fullname: string; sectionbldg: string; position: string };
   missingFields: string[];
 } {
@@ -635,7 +703,7 @@ function findConsolidatedEmployee(
   if (headerCandidates.length !== 1) {
     throw new HttpError(
       400,
-      'Could not uniquely locate EMPCODE, FULLNAME, SECTION BLDG, and POSITION headers in the Consolidated sheet.',
+      `Could not uniquely locate EMPCODE and FULLNAME headers in the ${sheetLabel} sheet.`,
     );
   }
 
@@ -644,10 +712,17 @@ function findConsolidatedEmployee(
     String(row?.[columns.empcode] ?? "").trim().toUpperCase() === empCode
   );
   if (!matches.length) {
-    throw new HttpError(404, `Employee code "${empCode}" was not found in the Consolidated sheet.`);
+    return {
+      found: false,
+      employee: { fullname: "", sectionbldg: "", position: "" },
+      missingFields: [],
+    };
   }
   if (matches.length > 1) {
-    throw new HttpError(409, `Employee code "${empCode}" appears more than once in the Consolidated sheet.`);
+    throw new HttpError(
+      409,
+      `Employee code "${empCode}" appears more than once in the ${sheetLabel} sheet.`,
+    );
   }
   const [employee] = matches;
   const sectionbldg = columns.sectionbldg === undefined
@@ -660,6 +735,7 @@ function findConsolidatedEmployee(
   if (!sectionbldg) missingFields.push("SECTION BLDG");
   if (!position) missingFields.push("POSITION");
   return {
+    found: true,
     employee: {
       fullname: String(employee[columns.fullname] ?? "").trim(),
       sectionbldg,
@@ -699,6 +775,7 @@ function validateChanges(
   changes: EditableChange[],
   options: DropdownOptions,
   customOptions: Record<string, string[]> = {},
+  hiddenOptions: Record<string, string[]> = {},
 ): EditableChange[] {
   return changes.map(({ field, value }) => {
     if (field === "empcode") {
@@ -708,8 +785,11 @@ function validateChanges(
       const normalized = value.trim().toUpperCase();
       if (
         normalized &&
-        !["ACTIVE", "INACTIVE", "AWOL", ...(customOptions.status || [])]
-          .includes(normalized)
+        !getActiveDropdownValues(
+          "status",
+          ["ACTIVE", "INACTIVE", "AWOL"],
+          { options: customOptions, hiddenOptions },
+        ).includes(normalized)
       ) {
         throw new HttpError(400, "Choose Active, Inactive, or AWOL for status.");
       }
@@ -719,8 +799,11 @@ function validateChanges(
       const normalized = value.trim().toUpperCase();
       if (
         normalized &&
-        !["POSTING", "NON-POSTING", ...(customOptions.posting || [])]
-          .includes(normalized)
+        !getActiveDropdownValues(
+          "posting",
+          ["POSTING", "NON-POSTING"],
+          { options: customOptions, hiddenOptions },
+        ).includes(normalized)
       ) {
         throw new HttpError(400, "Choose Posting or Non-Posting.");
       }
@@ -729,10 +812,11 @@ function validateChanges(
     if (field === "lastday" && value) googleDateSerial(value);
     if (
       field === "areaassignmentsection" && value &&
-      ![
-        ...options.areaAssignments,
-        ...(customOptions.areaassignmentsection || []),
-      ].some((option) =>
+      !getActiveDropdownValues(
+        "areaassignmentsection",
+        options.areaAssignments,
+        { options: customOptions, hiddenOptions },
+      ).some((option) =>
         option.trim().toUpperCase() === value.trim().toUpperCase()
       )
     ) {
@@ -740,10 +824,11 @@ function validateChanges(
     }
     if (
       field === "position" && value &&
-      ![
-        ...options.positions,
-        ...(customOptions.position || []),
-      ].some((option) =>
+      !getActiveDropdownValues(
+        "position",
+        options.positions,
+        { options: customOptions, hiddenOptions },
+      ).some((option) =>
         option.trim().toUpperCase() === value.trim().toUpperCase()
       )
     ) {
@@ -766,7 +851,7 @@ function googleCellData(change: EditableChange): Record<string, unknown> {
   };
   if (change.field === "lastday" && change.value) {
     cell.userEnteredFormat = {
-      numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+      numberFormat: { type: "DATE", pattern: dashboardDateNumberFormat },
     };
   }
   return cell;
@@ -1340,26 +1425,18 @@ Deno.serve(async (request: Request) => {
             value,
           );
         } else {
-          const optionKey = value.toUpperCase();
-          const { error } = await adminClient
-            .from("dashboard_dropdown_options")
-            .delete()
-            .eq("category", category)
-            .eq("spreadsheet_id", assignment.spreadsheet_id)
-            .eq("field", field)
-            .eq("option_key", optionKey);
-          if (error) {
-            throw new HttpError(500, "Could not delete the shared dropdown option.");
-          }
+          await hideDashboardDropdownOption(
+            category,
+            assignment.spreadsheet_id,
+            field,
+            value,
+          );
         }
         return jsonResponse({ field, value });
       }
-      return jsonResponse({
-        options: await getDashboardDropdownOptions(
-          category,
-          assignment.spreadsheet_id,
-        ),
-      });
+      return jsonResponse(
+        await getDashboardDropdownOptions(category, assignment.spreadsheet_id),
+      );
     }
     if (
       action === "attendanceCellUpdate" &&
@@ -1384,7 +1461,6 @@ Deno.serve(async (request: Request) => {
         "tardinessRowUpdate",
         "tardinessRowAppend",
         "absentRowAppend",
-        "tardinessEmployeeLookup",
       ].includes(action) &&
       !["dashboard2", "dashboard3"].includes(
         normalizeHeader(assignment.category),
@@ -1393,6 +1469,17 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Monitoring entries can only be added or edited in the TARDINESS or ABSENT MONITORING dashboards.",
+      );
+    }
+    if (
+      action === "tardinessEmployeeLookup" &&
+      !["dashboard2", "dashboard3", "manning", "masterlist"].includes(
+        normalizeHeader(assignment.category),
+      )
+    ) {
+      throw new HttpError(
+        403,
+        "Employee lookup is not available in this dashboard.",
       );
     }
     if (
@@ -1526,10 +1613,11 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(400, "Choose valid Masterlist fields.");
       }
       const changes: Array<EditableChange & { columnIndex: number }> = [];
-      const sharedDropdownOptions = await getDashboardDropdownOptions(
+      const dashboardDropdownOptions = await getDashboardDropdownOptions(
         normalizeHeader(assignment.category),
         spreadsheetId,
       );
+      const sharedDropdownOptions = dashboardDropdownOptions.options;
       const seenFields = new Set<string>();
       for (const entry of body.changes) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -1553,10 +1641,28 @@ Deno.serve(async (request: Request) => {
         seenFields.add(field);
         const value = change.value.trim();
         if (!value) continue;
+        const dropdownField = field === "position"
+          ? "position"
+          : ["area", "areaassignmentsection", "areaassignment", "section"]
+          .includes(field)
+          ? "area"
+          : field;
+        if (
+          dashboardDropdownOptions.hiddenOptions[dropdownField]?.includes(
+            value.toUpperCase(),
+          )
+        ) {
+          throw new HttpError(400, "Choose an option that is still available.");
+        }
         if (
           masterlistStatusFields.has(field) &&
-          !masterlistStatusOptions.has(value.toUpperCase()) &&
-          !sharedDropdownOptions[field]?.includes(value.toUpperCase())
+          (
+            !masterlistStatusOptions.has(value.toUpperCase()) &&
+            !sharedDropdownOptions[field]?.includes(value.toUpperCase()) ||
+            dashboardDropdownOptions.hiddenOptions[field]?.includes(
+              value.toUpperCase(),
+            )
+          )
         ) {
           throw new HttpError(400, "Choose a valid EMP STATUS option.");
         }
@@ -1582,7 +1688,6 @@ Deno.serve(async (request: Request) => {
       }
 
       let lastDataRowIndex = table.headerRowIndex;
-      let nextNumber = 1;
       for (
         let rowIndex = table.headerRowIndex + 1;
         rowIndex < table.values.length;
@@ -1594,13 +1699,6 @@ Deno.serve(async (request: Request) => {
         );
         if (hasEmployeeCode) {
           lastDataRowIndex = rowIndex;
-          const currentNumber = Number(row[headerIndexes.get("no")!] ?? "");
-          if (
-            Number.isSafeInteger(currentNumber) &&
-            currentNumber >= nextNumber
-          ) {
-            nextNumber = currentNumber + 1;
-          }
         }
       }
       const rowIndex = lastDataRowIndex + 1;
@@ -1621,19 +1719,6 @@ Deno.serve(async (request: Request) => {
           },
         });
       }
-      requests.push({
-        updateCells: {
-          range: {
-            sheetId: sheet.sheetId,
-            startRowIndex: rowIndex,
-            endRowIndex: rowIndex + 1,
-            startColumnIndex: headerIndexes.get("no"),
-            endColumnIndex: headerIndexes.get("no")! + 1,
-          },
-          rows: [{ values: [{ userEnteredValue: { numberValue: nextNumber } }] }],
-          fields: "userEnteredValue",
-        },
-      });
       for (const change of changes) {
         const isDate = isMasterlistDateField(change.field);
         const userEnteredValue = isDate
@@ -1652,7 +1737,14 @@ Deno.serve(async (request: Request) => {
               values: [{
                 userEnteredValue,
                 ...(isDate
-                  ? { userEnteredFormat: { numberFormat: { type: "DATE" } } }
+                  ? {
+                    userEnteredFormat: {
+                      numberFormat: {
+                        type: "DATE",
+                        pattern: dashboardDateNumberFormat,
+                      },
+                    },
+                  }
                   : {}),
               }],
             }],
@@ -1669,7 +1761,7 @@ Deno.serve(async (request: Request) => {
           body: JSON.stringify({ requests }),
         },
       );
-      return jsonResponse({ ...result, rowNumber: rowIndex + 1, no: nextNumber });
+      return jsonResponse({ ...result, rowNumber: rowIndex + 1 });
       }
 
       if (!Array.isArray(body.changes) || body.changes.length > table.headers.length) {
@@ -1679,13 +1771,14 @@ Deno.serve(async (request: Request) => {
       const editableFields = action === "masterlistInactiveRowUpdate"
         ? masterlistInactiveEditFields
         : masterlistEditFields;
-      const sharedDropdownOptions: Record<string, string[]> =
+      const dashboardDropdownOptions: DashboardDropdownOptions =
         action === "masterlistRowUpdate"
         ? await getDashboardDropdownOptions(
           normalizeHeader(assignment.category),
           spreadsheetId,
         )
-        : {};
+        : { options: {}, hiddenOptions: {} };
+      const sharedDropdownOptions = dashboardDropdownOptions.options;
       const seenFields = new Set<string>();
       for (const entry of body.changes) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -1709,11 +1802,30 @@ Deno.serve(async (request: Request) => {
         }
         seenFields.add(field);
         const value = change.value.trim();
+        const dropdownField = field === "position"
+          ? "position"
+          : ["area", "areaassignmentsection", "areaassignment", "section"]
+          .includes(field)
+          ? "area"
+          : field;
+        if (
+          action === "masterlistRowUpdate" &&
+          dashboardDropdownOptions.hiddenOptions[dropdownField]?.includes(
+            value.toUpperCase(),
+          )
+        ) {
+          throw new HttpError(400, "Choose an option that is still available.");
+        }
         if (
           action === "masterlistRowUpdate" &&
           masterlistStatusFields.has(field) &&
-          !masterlistStatusOptions.has(value.toUpperCase()) &&
-          !sharedDropdownOptions[field]?.includes(value.toUpperCase())
+          (
+            !masterlistStatusOptions.has(value.toUpperCase()) &&
+            !sharedDropdownOptions[field]?.includes(value.toUpperCase()) ||
+            dashboardDropdownOptions.hiddenOptions[field]?.includes(
+              value.toUpperCase(),
+            )
+          )
         ) {
           throw new HttpError(400, "Choose a valid EMP STATUS option.");
         }
@@ -1756,7 +1868,14 @@ Deno.serve(async (request: Request) => {
               values: [{
                 userEnteredValue,
                 ...(isDate && change.value
-                  ? { userEnteredFormat: { numberFormat: { type: "DATE" } } }
+                  ? {
+                    userEnteredFormat: {
+                      numberFormat: {
+                        type: "DATE",
+                        pattern: dashboardDateNumberFormat,
+                      },
+                    },
+                  }
                   : {}),
               }],
             }],
@@ -1778,30 +1897,40 @@ Deno.serve(async (request: Request) => {
 
     if (action === "tardinessEmployeeLookup") {
       const empCode = requireEmployeeCode(body.empCode);
-      const consolidatedSheets = (metadata.sheets || []).filter((item) =>
-        ["consolidated", "consolidatedsheet"].includes(
-          normalizeHeader(item.properties?.title),
-        )
+      const useMikaSheet = ["manning", "masterlist"].includes(
+        normalizeHeader(assignment.category),
       );
-      if (consolidatedSheets.length !== 1) {
+      const lookupSheetLabel = useMikaSheet ? "MIKA" : "Consolidated";
+      const lookupSheetAliases = useMikaSheet
+        ? ["mika", "mikasheet"]
+        : ["consolidated", "consolidatedsheet"];
+      const lookupSheets = (metadata.sheets || []).filter((item) =>
+        lookupSheetAliases.includes(normalizeHeader(item.properties?.title))
+      );
+      if (lookupSheets.length !== 1) {
         throw new HttpError(
           404,
-          'Could not uniquely find the "Consolidated" tab in this assigned spreadsheet.',
+          `Could not uniquely find the "${lookupSheetLabel}" tab in this assigned spreadsheet.`,
         );
       }
-      const consolidatedSheetName = consolidatedSheets[0].properties?.title;
-      if (!consolidatedSheetName) {
-        throw new HttpError(500, "Could not read the Consolidated sheet name.");
+      const lookupSheetName = lookupSheets[0].properties?.title;
+      if (!lookupSheetName) {
+        throw new HttpError(
+          500,
+          `Could not read the ${lookupSheetLabel} sheet name.`,
+        );
       }
       const result = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(consolidatedSheetName, "A1:ZZ10000")
+          sheetRange(lookupSheetName, "A1:ZZ10000")
         }`,
       );
       const values = Array.isArray(result.values)
         ? result.values as unknown[][]
         : [];
-      return jsonResponse(findConsolidatedEmployee(values, empCode));
+      return jsonResponse(
+        findEmployeeInLookupSheet(values, empCode, lookupSheetLabel),
+      );
     }
 
     if (action === "attendanceCellUpdate") {
@@ -1852,11 +1981,16 @@ Deno.serve(async (request: Request) => {
         spreadsheetId,
       );
       const allowedCellValues = isShiftColumn
-        ? ["AM", "PM", ...(attendanceDropdownOptions.shift || [])]
-        : [
-          ...attendanceCellCategories,
-          ...(attendanceDropdownOptions.attendancecategory || []),
-        ];
+        ? getActiveDropdownValues(
+          "shift",
+          ["AM", "PM"],
+          attendanceDropdownOptions,
+        )
+        : getActiveDropdownValues(
+          "attendancecategory",
+          attendanceCellCategories,
+          attendanceDropdownOptions,
+        );
       if (
         typeof value !== "string" ||
         (value !== "" && !allowedCellValues.includes(value))
@@ -1941,14 +2075,15 @@ Deno.serve(async (request: Request) => {
       ) {
         throw new HttpError(400, "Choose a valid monitoring data row.");
       }
-      const sharedDropdownOptions = await getDashboardDropdownOptions(
+      const dashboardDropdownOptions = await getDashboardDropdownOptions(
         normalizeHeader(assignment.category),
         spreadsheetId,
       );
       const changes = parseChanges(
         body.changes,
         tardinessEditableFields,
-        sharedDropdownOptions,
+        dashboardDropdownOptions.options,
+        dashboardDropdownOptions.hiddenOptions,
       );
       const rowCount = sheet.gridProperties?.rowCount;
       if (typeof rowCount !== "number" || rowCount < 1) {
@@ -2029,14 +2164,15 @@ Deno.serve(async (request: Request) => {
 
     if (action === "tardinessRowAppend" || action === "absentRowAppend") {
       const isAbsentEntry = action === "absentRowAppend";
-      const sharedDropdownOptions = await getDashboardDropdownOptions(
+      const dashboardDropdownOptions = await getDashboardDropdownOptions(
         normalizeHeader(assignment.category),
         spreadsheetId,
       );
       const changes = parseChanges(
         body.changes,
         isAbsentEntry ? absentEntryFields : tardinessEntryFields,
-        sharedDropdownOptions,
+        dashboardDropdownOptions.options,
+        dashboardDropdownOptions.hiddenOptions,
       );
       const changesByField = new Map(
         changes.map(({ field, value }) => [field, value]),
@@ -2137,7 +2273,10 @@ Deno.serve(async (request: Request) => {
           ? {
             userEnteredValue: { numberValue: dateSerial },
             userEnteredFormat: {
-              numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+              numberFormat: {
+                type: "DATE",
+                pattern: dashboardDateNumberFormat,
+              },
             },
           }
           : value
@@ -2170,7 +2309,7 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "momCellUpdate" || action === "momAppend") {
-      const sharedDropdownOptions = await getDashboardDropdownOptions(
+      const dashboardDropdownOptions = await getDashboardDropdownOptions(
         normalizeHeader(assignment.category),
         spreadsheetId,
       );
@@ -2207,7 +2346,12 @@ Deno.serve(async (request: Request) => {
         if (typeof value !== "string" || value.length > 5000) {
           throw new HttpError(400, "M.O.M cell values must be text up to 5000 characters.");
         }
+        const isImplementationDate =
+          columnIndex === momTable.headerColumnIndexes[4];
         value = value.toUpperCase();
+        if (isImplementationDate && value) {
+          googleDateSerial(value, "Enter a valid DATE OF IMPLEMENTATION.");
+        }
         const targetRow = values[rowNumber - 1] || [];
         if (isMomHeaderRow(targetRow, momTable.headerColumnIndexes)) {
           throw new HttpError(400, "M.O.M header rows cannot be edited.");
@@ -2249,15 +2393,32 @@ Deno.serve(async (request: Request) => {
         }
         const statusColumnIndex = momTable.headerColumnIndexes[5];
         if (columnIndex === statusColumnIndex && value) {
-          const status = [
-            ...momStatusOptions,
-            ...(sharedDropdownOptions.statusremarks || []),
-          ].find((option) => option === value);
+          const status = getActiveDropdownValues(
+            "statusremarks",
+            momStatusOptions,
+            dashboardDropdownOptions,
+          ).find((option) => option === value);
           if (!status) {
             throw new HttpError(400, "Choose Pending, Ongoing, or Done for STATUS REMARKS.");
           }
           value = status;
         }
+        const cellData = isImplementationDate && value
+          ? {
+            userEnteredValue: {
+              numberValue: googleDateSerial(
+                value,
+                "Enter a valid DATE OF IMPLEMENTATION.",
+              ),
+            },
+            userEnteredFormat: {
+              numberFormat: {
+                type: "DATE",
+                pattern: dashboardDateNumberFormat,
+              },
+            },
+          }
+          : { userEnteredValue: { stringValue: value } };
         await googleApi(
           `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
           {
@@ -2272,8 +2433,10 @@ Deno.serve(async (request: Request) => {
                     startColumnIndex: columnIndex,
                     endColumnIndex: columnIndex + 1,
                   },
-                  rows: [{ values: [{ userEnteredValue: { stringValue: value } }] }],
-                  fields: "userEnteredValue",
+                  rows: [{ values: [cellData] }],
+                  fields: isImplementationDate && value
+                    ? "userEnteredValue,userEnteredFormat.numberFormat"
+                    : "userEnteredValue",
                 },
               }],
             }),
@@ -2284,7 +2447,8 @@ Deno.serve(async (request: Request) => {
 
       const rows = parseMomRows(
         body.rows,
-        sharedDropdownOptions.statusremarks || [],
+        dashboardDropdownOptions.options.statusremarks || [],
+        dashboardDropdownOptions.hiddenOptions.statusremarks || [],
       );
       const currentMarkers = values.flatMap((row, index) =>
         index + 1 > momTable.headerRowNumber &&
@@ -2376,6 +2540,23 @@ Deno.serve(async (request: Request) => {
         valuesForRow.forEach(({ columnIndex, value }) => {
           if (columnIndex === momTable.headerColumnIndexes[0] &&
             (currentMarkers.length > 0 || rowIndex > 0)) return;
+          const isImplementationDate = fieldIndex === 4 && Boolean(value);
+          const cellData = isImplementationDate
+            ? {
+              userEnteredValue: {
+                numberValue: googleDateSerial(
+                  value,
+                  "Enter a valid DATE OF IMPLEMENTATION.",
+                ),
+              },
+              userEnteredFormat: {
+                numberFormat: {
+                  type: "DATE",
+                  pattern: dashboardDateNumberFormat,
+                },
+              },
+            }
+            : { userEnteredValue: { stringValue: value } };
           requests.push({
             updateCells: {
               range: {
@@ -2385,8 +2566,10 @@ Deno.serve(async (request: Request) => {
                 startColumnIndex: columnIndex,
                 endColumnIndex: columnIndex + 1,
               },
-              rows: [{ values: [{ userEnteredValue: { stringValue: value } }] }],
-              fields: "userEnteredValue",
+              rows: [{ values: [cellData] }],
+              fields: isImplementationDate
+                ? "userEnteredValue,userEnteredFormat.numberFormat"
+                : "userEnteredValue",
             },
           });
         });
@@ -2550,11 +2733,16 @@ Deno.serve(async (request: Request) => {
           assignment.spreadsheet_name || assignment.spreadsheet_id,
         )
         : { areaAssignments: [], positions: [] };
-      const sharedDropdownOptions = await getDashboardDropdownOptions(
+      const dashboardDropdownOptions = await getDashboardDropdownOptions(
         normalizeHeader(assignment.category),
         spreadsheetId,
       );
-      changes = validateChanges(changes, options, sharedDropdownOptions);
+      changes = validateChanges(
+        changes,
+        options,
+        dashboardDropdownOptions.options,
+        dashboardDropdownOptions.hiddenOptions,
+      );
       const table = await getEmployeeTable(spreadsheetId, sheetName);
       const columnChanges = changes.map((change) => ({
         ...change,

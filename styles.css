@@ -254,6 +254,69 @@ select, input {
   outline: none;
 }
 select:focus, input:focus { border-color: #91a6ea; box-shadow: 0 0 0 3px rgba(85,118,223,.08); }
+.date-picker-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 7px;
+}
+.date-picker-control .date-picker-display {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  margin: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.date-picker-control .date-picker-native {
+  position: absolute;
+  left: 1px;
+  top: 1px;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.date-picker-trigger {
+  display: inline-flex;
+  flex: 0 0 42px;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--blue);
+  cursor: pointer;
+}
+.date-picker-clear {
+  display: inline-flex;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 42px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 19px;
+  cursor: pointer;
+}
+.date-picker-clear[hidden] { display: none; }
+.date-picker-trigger:hover { border-color: #cdd7ee; background: #f0f3f9; }
+.date-picker-trigger:disabled { cursor: not-allowed; opacity: .6; }
+.date-picker-trigger svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 textarea {
   width: 100%;
   min-height: 84px;
@@ -477,6 +540,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .tardiness-entry-fields label { min-width: 0; }
 .tardiness-entry-fields input,
 .tardiness-entry-fields select { margin-top: 6px; text-transform: uppercase; }
+.tardiness-entry-fields .date-picker-control { margin-top: 6px; }
+.tardiness-entry-fields .date-picker-control .date-picker-display { margin-top: 0; }
 .dropdown-option-control { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; }
 .dropdown-option-control > select,
 .dropdown-option-control > input { width: 0; min-width: 0; flex: 1 1 auto; margin-top: 0; }
