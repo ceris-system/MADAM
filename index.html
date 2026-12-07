@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v53" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v56" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -698,6 +698,33 @@
       </form>
     </dialog>
 
+    <dialog id="dropdownOptionsDialog" class="dropdown-options-dialog" aria-labelledby="dropdownOptionsTitle" aria-describedby="dropdownOptionsDescription">
+      <form id="dropdownOptionsForm">
+        <div class="dialog-header dropdown-options-header">
+          <div>
+            <p class="eyebrow">Dropdown options</p>
+            <h2 id="dropdownOptionsTitle">Manage options</h2>
+            <p id="dropdownOptionsDescription" class="dropdown-options-description"></p>
+          </div>
+          <button id="closeDropdownOptionsButton" class="close-button" type="button" aria-label="Close">×</button>
+        </div>
+        <label for="dropdownOptionsInput">Add a new option</label>
+        <div class="dropdown-options-add-row">
+          <input id="dropdownOptionsInput" type="text" maxlength="200" autocomplete="off" placeholder="Type an option..." />
+          <button id="addDropdownOptionButton" class="primary-button" type="submit">Add option</button>
+        </div>
+        <p id="dropdownOptionsMessage" class="form-message" role="status" aria-live="polite"></p>
+        <div class="dropdown-options-list-header">
+          <h3>Saved custom options</h3>
+          <span id="dropdownOptionsCount">0</span>
+        </div>
+        <ul id="dropdownOptionsList" class="dropdown-options-list"></ul>
+        <div class="dialog-actions">
+          <button id="doneDropdownOptionsButton" class="secondary-button" type="button">Done</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
       <form method="dialog">
         <div class="dialog-header">
@@ -716,6 +743,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v121"></script>
+    <script src="app.js?v=pwa-v124"></script>
   </body>
 </html>

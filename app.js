@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v121",
-  "./styles.css?v=pwa-v53",
+  "./app.js?v=pwa-v124",
+  "./styles.css?v=pwa-v56",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -59,6 +59,18 @@ const MASTERLIST_NEW_ENTRY_FIELDS = [
   { label: "DATE OF PRE-EMPLOYMENT ORIENTATION", aliases: ["dateofpreemploymentorientation"] },
   { label: "DATE HIRED", aliases: ["datehired", "dateofhire", "hiringdate"] },
   { label: "EMP STATUS", aliases: ["empstatus", "employeestatus", "employmentstatus", "status"] },
+];
+const MASTERLIST_EMP_STATUS_OPTIONS = [
+  "PROBATIONARY",
+  "REGULAR",
+  "CONTRACTUAL",
+  "RELIEVER",
+  "SEASONAL",
+  "ON-CALL",
+  "PROJECT-BASED",
+  "CROSS TRAINEE",
+  "MARKETING EVENT",
+  "SALES",
 ];
 const MASTERLIST_EDIT_FIELDS = [
   ["DEPARTMENT"],
@@ -231,6 +243,9 @@ const state = {
   rows: [],
   rawRows: [],
   masterlistStatusCounts: null,
+  dashboardDropdownOptions: {},
+  dropdownOptionContext: null,
+  savingDropdownOption: false,
   rowNumbers: [],
   memberReportSeparatedTable: null,
   memberReportNotice: "",
@@ -414,9 +429,26 @@ const els = {
   noticeDialog: document.querySelector("#noticeDialog"),
   noticeTitle: document.querySelector("#noticeTitle"),
   noticeMessage: document.querySelector("#noticeMessage"),
+  dropdownOptionsDialog: document.querySelector("#dropdownOptionsDialog"),
+  dropdownOptionsTitle: document.querySelector("#dropdownOptionsTitle"),
+  dropdownOptionsDescription: document.querySelector("#dropdownOptionsDescription"),
+  dropdownOptionsForm: document.querySelector("#dropdownOptionsForm"),
+  dropdownOptionsInput: document.querySelector("#dropdownOptionsInput"),
+  dropdownOptionsMessage: document.querySelector("#dropdownOptionsMessage"),
+  dropdownOptionsList: document.querySelector("#dropdownOptionsList"),
+  dropdownOptionsCount: document.querySelector("#dropdownOptionsCount"),
+  addDropdownOptionButton: document.querySelector("#addDropdownOptionButton"),
+  closeDropdownOptionsButton: document.querySelector("#closeDropdownOptionsButton"),
+  doneDropdownOptionsButton: document.querySelector("#doneDropdownOptionsButton"),
   confirmDialog: document.querySelector("#confirmDialog"),
   confirmMessage: document.querySelector("#confirmMessage")
 };
+
+document.querySelectorAll("select[data-monitoring-entry-field]").forEach((select) => {
+  const field = select.dataset.monitoringEntryField;
+  const label = select.closest("label")?.firstChild?.textContent?.trim() || field;
+  addDropdownOptionEditor(select, field, label);
+});
 
 renderSourceOptions();
 els.connectionLabel.textContent = "Checking sign-in...";
@@ -439,6 +471,17 @@ els.detailsDrawer.addEventListener("close", () => {
   if (!state.savingTardinessRow) applyPendingAppUpdate();
 });
 els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
+els.dropdownOptionsDialog.addEventListener("close", () => {
+  state.dropdownOptionContext = null;
+  state.savingDropdownOption = false;
+  applyPendingAppUpdate();
+});
+els.dropdownOptionsDialog.addEventListener("cancel", (event) => {
+  if (state.savingDropdownOption) event.preventDefault();
+});
+els.dropdownOptionsForm.addEventListener("submit", saveDropdownOption);
+els.closeDropdownOptionsButton.addEventListener("click", closeDropdownOptionsDialog);
+els.doneDropdownOptionsButton.addEventListener("click", closeDropdownOptionsDialog);
 els.summaryReportButton.addEventListener("click", () => {
   renderSummaryReport(filteredRows());
   els.summaryReportDialog.showModal();
@@ -973,8 +1016,13 @@ async function selectSheet(name, dataLoadId) {
 async function loadSheetData(dataLoadId = state.dataLoadId) {
   if (!state.spreadsheetId || !state.sheetName) return false;
   try {
-    const data = await api("values", { sheetName: state.sheetName });
+    const [data, dropdownData] = await Promise.all([
+      api("values", { sheetName: state.sheetName }),
+      api("dropdownOptions", { sheetName: state.sheetName }),
+    ]);
     if (dataLoadId !== state.dataLoadId) return false;
+    state.dashboardDropdownOptions = dropdownData.options || {};
+    syncDashboardDropdownControls();
     const values = data.values || [];
     state.rawRows = Array.isArray(data.rawValues) ? data.rawValues : values;
     const statusCounts = data.masterlistStatusCounts;
@@ -1013,6 +1061,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
         }
       });
     }
+    syncMasterlistAreaOptions(state.headers);
     updateMomWeekOptions();
     await loadMemberReportSeparatedSheet(dataLoadId);
     if (dataLoadId !== state.dataLoadId) return false;
@@ -1313,10 +1362,11 @@ function reloadForAppUpdate() {
   if (
     els.rowDialog.open || els.summaryReportDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
-    els.noticeDialog.open || els.confirmDialog.open ||
+    els.noticeDialog.open || els.dropdownOptionsDialog.open ||
+    els.confirmDialog.open ||
     state.isRefreshing || state.savingRow || state.deletingRow ||
     state.savingMomRows || state.savingMomCells > 0 ||
-    state.savingTardinessEntry
+    state.savingTardinessEntry || state.savingDropdownOption
   ) {
     state.appUpdatePending = true;
     toast("An update is ready and will apply after you finish this task.");
@@ -1329,12 +1379,13 @@ function applyPendingAppUpdate() {
   if (
     !state.appUpdatePending || state.isRefreshing || state.savingRow ||
     state.deletingRow || state.savingMomRows || state.savingMomCells > 0
-    || state.savingTardinessEntry
+    || state.savingTardinessEntry || state.savingDropdownOption
   ) return;
   if (
     els.rowDialog.open || els.summaryReportDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
-    els.noticeDialog.open || els.confirmDialog.open
+    els.noticeDialog.open || els.dropdownOptionsDialog.open ||
+    els.confirmDialog.open
   ) return;
   state.appUpdatePending = false;
   window.location.reload();
@@ -2519,9 +2570,13 @@ function renderTable() {
         emptyOption.value = "";
         emptyOption.hidden = true;
         select.appendChild(emptyOption);
-        const options = isShiftCell
-          ? ATTENDANCE_SHIFT_OPTIONS
-          : ATTENDANCE_CELL_CATEGORIES;
+        const dropdownField = isShiftCell ? "shift" : "attendancecategory";
+        const options = getDashboardDropdownOptionValues(
+          dropdownField,
+          isShiftCell
+            ? ATTENDANCE_SHIFT_OPTIONS
+            : ATTENDANCE_CELL_CATEGORIES,
+        );
         options.forEach((category) => {
           const option = document.createElement("option");
           option.value = category;
@@ -2540,7 +2595,11 @@ function renderTable() {
         select.addEventListener("change", () =>
           saveAttendanceCell(select, empCode, index, dateLabel)
         );
-        td.appendChild(select);
+        td.appendChild(addDropdownOptionEditor(
+          select,
+          dropdownField,
+          isShiftCell ? "SHIFT" : "attendance category",
+        ));
       } else if (isMom && momEditableIndexes.has(index)) {
         const cellRowIndex = momGroup?.startRowIndex ?? realIndex;
         const cellRow = state.rows[cellRowIndex];
@@ -2592,7 +2651,7 @@ function renderTable() {
         actions.appendChild(editButton);
 
         const inactiveEditButton = document.createElement("button");
-        inactiveEditButton.className = "row-action";
+        inactiveEditButton.className = "row-action inactive-edit";
         inactiveEditButton.type = "button";
         inactiveEditButton.title = "Edit inactive details";
         inactiveEditButton.setAttribute("aria-label", "Edit inactive details");
@@ -2659,17 +2718,21 @@ function createMomCellEditor(columnIndex, value) {
     : "mom-cell-editor";
   editor.setAttribute("aria-label", state.headers[columnIndex]);
   if (isStatus) {
+    const statusOptions = getDashboardDropdownOptionValues(
+      "statusremarks",
+      MOM_STATUS_OPTIONS,
+    );
     const emptyOption = document.createElement("option");
     emptyOption.value = "";
     emptyOption.textContent = "Select";
     editor.appendChild(emptyOption);
-    MOM_STATUS_OPTIONS.forEach((status) => {
+    statusOptions.forEach((status) => {
       const option = document.createElement("option");
       option.value = status;
       option.textContent = status;
       editor.appendChild(option);
     });
-    if (editorValue && !MOM_STATUS_OPTIONS.includes(editorValue)) {
+    if (editorValue && !statusOptions.includes(editorValue)) {
       const option = document.createElement("option");
       option.value = editorValue;
       option.textContent = editorValue;
@@ -2794,7 +2857,13 @@ function showMomCellDisplay(
       }
       editor.addEventListener("blur", commitDraft);
     }
-    td.replaceChildren(editor);
+    td.replaceChildren(isStatus
+      ? addDropdownOptionEditor(
+        editor,
+        "statusremarks",
+        state.headers[columnIndex],
+      )
+      : editor);
     editor.focus();
   });
   td.replaceChildren(display);
@@ -3005,9 +3074,13 @@ async function saveMomDraftRows() {
     toast("Enter the DATE/WEEK value in the first row before saving.");
     return;
   }
+  const allowedMomStatuses = getDashboardDropdownOptionValues(
+    "statusremarks",
+    MOM_STATUS_OPTIONS,
+  );
   if (
     rows.some(({ statusRemarks }) =>
-      statusRemarks && !MOM_STATUS_OPTIONS.includes(statusRemarks.toUpperCase())
+      statusRemarks && !allowedMomStatuses.includes(statusRemarks.toUpperCase())
     )
   ) {
     toast("Choose Pending, Ongoing, or Done for STATUS REMARKS.");
@@ -3758,13 +3831,15 @@ function renderEmployeeFields(
       ["empstatus", "employeestatus", "employmentstatus", "status"].includes(field)
     ) {
       const currentStatus = currentValue.trim().toUpperCase();
-      const selectedStatus = currentStatus === "INACTIVE"
-        ? "SEPARATED"
-        : ["ACTIVE", "SEPARATED"].includes(currentStatus)
+      const statusOptions = getDashboardDropdownOptionValues(
+        field,
+        MASTERLIST_EMP_STATUS_OPTIONS,
+      );
+      const selectedStatus = statusOptions.includes(currentStatus)
         ? currentStatus
         : "";
       control = createSelectControl(
-        ["ACTIVE", "SEPARATED"],
+        statusOptions,
         selectedStatus,
         "Select employee status",
         true,
@@ -3782,9 +3857,19 @@ function renderEmployeeFields(
       control.required = isMasterlistEntry && field === "fullname";
       if (control.type === "text") control.maxLength = 5000;
     } else if (field === "status") {
-      control = createSelectControl(statusOptions, currentValue, "Select status", true);
+      control = createSelectControl(
+        getDashboardDropdownOptionValues(field, statusOptions),
+        currentValue,
+        "Select status",
+        true,
+      );
     } else if (field === "posting") {
-      control = createSelectControl(postingOptions, currentValue, "Select posting", true);
+      control = createSelectControl(
+        getDashboardDropdownOptionValues(field, postingOptions),
+        currentValue,
+        "Select posting",
+        true,
+      );
     } else if (field === "lastday") {
       control = document.createElement("input");
       control.type = "date";
@@ -3796,13 +3881,16 @@ function renderEmployeeFields(
       control.value = currentValue;
     } else if (field === "areaassignmentsection") {
       control = createSelectControl(
-        options.areaAssignments || [],
+        getDashboardDropdownOptionValues(
+          field,
+          options.areaAssignments || [],
+        ),
         currentValue,
         "Select area assignment"
       );
     } else if (field === "position") {
       control = createSelectControl(
-        options.positions || [],
+        getDashboardDropdownOptionValues(field, options.positions || []),
         currentValue,
         "Select position"
       );
@@ -3822,7 +3910,14 @@ function renderEmployeeFields(
       control.dataset.field = field;
       control.dataset.originalValue = control.value;
     }
-    label.appendChild(control);
+    if (
+      control instanceof HTMLSelectElement ||
+      (control instanceof HTMLInputElement && control.list)
+    ) {
+      label.appendChild(addDropdownOptionEditor(control, field, header));
+    } else {
+      label.appendChild(control);
+    }
     els.rowFields.appendChild(label);
   });
 }
@@ -3841,6 +3936,302 @@ function clearDuplicateEmployeeCode(control) {
   control.removeAttribute("aria-invalid");
   control.dataset.duplicateNotified = "";
   control.focus();
+}
+
+function getDashboardDropdownOptionValues(field, defaults = []) {
+  const customOptions = state.dashboardDropdownOptions[normalizeHeader(field)] ||
+    [];
+  return [...new Set([...defaults, ...customOptions])];
+}
+
+function appendDropdownOption(control, value) {
+  if (control instanceof HTMLSelectElement) {
+    const alreadyExists = [...control.options].some((option) =>
+      option.value.trim().toUpperCase() === value.toUpperCase()
+    );
+    if (alreadyExists) return;
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value;
+    option.dataset.sharedDropdownOption = "true";
+    control.appendChild(option);
+  } else if (control instanceof HTMLInputElement && control.list) {
+    const datalist = control.list;
+    const alreadyExists = [...datalist.options].some((option) =>
+      option.value.trim().toUpperCase() === value.toUpperCase()
+    );
+    if (alreadyExists) return;
+    const option = document.createElement("option");
+    option.value = value;
+    option.dataset.sharedDropdownOption = "true";
+    datalist.appendChild(option);
+  }
+}
+
+function addDropdownOptionEditor(control, field, label) {
+  const normalizedField = normalizeHeader(field);
+  control.dataset.dropdownField = normalizedField;
+  for (const value of getDashboardDropdownOptionValues(normalizedField)) {
+    appendDropdownOption(control, value);
+  }
+
+  const wrapper = document.createElement("span");
+  wrapper.className = `dropdown-option-control dropdown-option-${normalizedField}`;
+  if (control.parentNode) control.replaceWith(wrapper);
+  wrapper.appendChild(control);
+
+  const button = document.createElement("button");
+  button.className = "dropdown-option-add";
+  button.type = "button";
+  button.title = `Manage options for ${label}`;
+  button.setAttribute("aria-label", `Manage options for ${label}`);
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/><path d="M20 3 21 4 13 12 10 13 11 10Z"/></svg>`;
+  button.addEventListener("mousedown", (event) => event.preventDefault());
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    openDropdownOptionsDialog(normalizedField, label, control);
+  });
+  wrapper.appendChild(button);
+  return wrapper;
+}
+
+function openDropdownOptionsDialog(field, label, control) {
+  if (!state.activeCategory || !state.spreadsheetId) {
+    toast("Select a dashboard before managing dropdown options.");
+    return;
+  }
+  state.dropdownOptionContext = {
+    category: state.activeCategory,
+    spreadsheetId: state.spreadsheetId,
+    field,
+    label,
+    control,
+  };
+  els.dropdownOptionsTitle.textContent = `Manage ${label} options`;
+  els.dropdownOptionsDescription.textContent =
+    "Add or remove choices shared by users of this dashboard.";
+  els.dropdownOptionsInput.value = "";
+  els.dropdownOptionsMessage.textContent = "";
+  els.dropdownOptionsMessage.classList.remove("error");
+  renderDropdownOptionsList();
+  if (!els.dropdownOptionsDialog.open) els.dropdownOptionsDialog.showModal();
+  els.dropdownOptionsInput.focus();
+}
+
+function renderDropdownOptionsList() {
+  const context = state.dropdownOptionContext;
+  const options = context
+    ? state.dashboardDropdownOptions[context.field] || []
+    : [];
+  els.dropdownOptionsCount.textContent = String(options.length);
+  els.dropdownOptionsList.replaceChildren();
+  if (!options.length) {
+    const empty = document.createElement("li");
+    empty.className = "dropdown-options-empty";
+    empty.textContent = "No custom options yet. Built-in options remain available.";
+    els.dropdownOptionsList.appendChild(empty);
+    return;
+  }
+  [...options].sort((first, second) => first.localeCompare(second)).forEach((value) => {
+    const item = document.createElement("li");
+    item.className = "dropdown-option-item";
+    const text = document.createElement("span");
+    text.textContent = value;
+    const removeButton = document.createElement("button");
+    removeButton.className = "dropdown-option-delete";
+    removeButton.type = "button";
+    removeButton.setAttribute("aria-label", `Delete ${value}`);
+    removeButton.title = `Delete ${value}`;
+    removeButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6"/><path d="m6 7 1 14h10l1-14M9 7V4h6v3"/></svg>`;
+    removeButton.addEventListener("click", () =>
+      deleteDropdownOption(value, removeButton)
+    );
+    item.append(text, removeButton);
+    els.dropdownOptionsList.appendChild(item);
+  });
+}
+
+async function saveDropdownOption(event) {
+  event.preventDefault();
+  const context = state.dropdownOptionContext;
+  if (!context || state.savingDropdownOption) return;
+  const value = els.dropdownOptionsInput.value.trim().replace(/\s+/g, " ")
+    .toUpperCase();
+  if (!value) {
+    setDropdownOptionsMessage("Enter an option before adding it.", true);
+    els.dropdownOptionsInput.focus();
+    return;
+  }
+  if (value.length > 200) {
+    setDropdownOptionsMessage("Options can be up to 200 characters.", true);
+    els.dropdownOptionsInput.focus();
+    return;
+  }
+  const savedOptions = state.dashboardDropdownOptions[context.field] || [];
+  if (savedOptions.some((option) => option.toUpperCase() === value)) {
+    setDropdownOptionsMessage(`"${value}" is already a saved custom option.`);
+    return;
+  }
+  const controlOptions = context.control instanceof HTMLSelectElement
+    ? [...context.control.options]
+    : context.control instanceof HTMLInputElement && context.control.list
+    ? [...context.control.list.options]
+    : [];
+  if (
+    controlOptions.some((option) =>
+      option.value.trim().toUpperCase() === value &&
+      option.dataset.sharedDropdownOption !== "true"
+    )
+  ) {
+    setDropdownOptionsMessage(`"${value}" is already available in this dropdown.`);
+    return;
+  }
+  state.savingDropdownOption = true;
+  setDropdownOptionsBusy(true);
+  try {
+    const result = await api("dropdownOptionAdd", {
+      category: context.category,
+      spreadsheetId: context.spreadsheetId,
+      field: context.field,
+      value,
+    });
+    const savedValue = String(result.value || value);
+    if (isCurrentDropdownOptionContext(context)) {
+      const currentOptions = state.dashboardDropdownOptions[context.field] || [];
+      state.dashboardDropdownOptions[context.field] = [...currentOptions, savedValue];
+      document.querySelectorAll("[data-dropdown-field]").forEach((control) => {
+        if (normalizeHeader(control.dataset.dropdownField) === context.field) {
+          appendDropdownOption(control, savedValue);
+        }
+      });
+      syncMasterlistAreaOptions(state.headers);
+      renderDropdownOptionsList();
+    }
+    els.dropdownOptionsInput.value = "";
+    setDropdownOptionsMessage(`Added "${savedValue}".`);
+  } catch (error) {
+    setDropdownOptionsMessage(
+      error.message || `Could not add an option for ${context.label}.`,
+      true,
+    );
+  } finally {
+    state.savingDropdownOption = false;
+    setDropdownOptionsBusy(false);
+    applyPendingAppUpdate();
+  }
+}
+
+async function deleteDropdownOption(value, button) {
+  const context = state.dropdownOptionContext;
+  if (!context || state.savingDropdownOption) return;
+  let confirmed = false;
+  try {
+    confirmed = await confirmModal(
+      `Delete "${value}" from this shared dropdown? Existing spreadsheet values will not be changed.`,
+    );
+  } catch (error) {
+    setDropdownOptionsMessage(
+      error.message || "Could not confirm deleting this option.",
+      true,
+    );
+    return;
+  }
+  if (!confirmed) return;
+  state.savingDropdownOption = true;
+  button.disabled = true;
+  setDropdownOptionsBusy(true);
+  try {
+    await api("dropdownOptionDelete", {
+      category: context.category,
+      spreadsheetId: context.spreadsheetId,
+      field: context.field,
+      value,
+    });
+    if (isCurrentDropdownOptionContext(context)) {
+      state.dashboardDropdownOptions[context.field] =
+        (state.dashboardDropdownOptions[context.field] || [])
+          .filter((option) => option.toUpperCase() !== value.toUpperCase());
+      document.querySelectorAll("[data-dropdown-field]").forEach((control) => {
+        if (normalizeHeader(control.dataset.dropdownField) !== context.field) return;
+        removeDropdownOption(control, value);
+      });
+      syncMasterlistAreaOptions(state.headers);
+      renderDropdownOptionsList();
+    }
+    setDropdownOptionsMessage(`Deleted "${value}". Existing spreadsheet values were kept.`);
+  } catch (error) {
+    setDropdownOptionsMessage(
+      error.message || `Could not delete "${value}".`,
+      true,
+    );
+  } finally {
+    state.savingDropdownOption = false;
+    setDropdownOptionsBusy(false);
+    applyPendingAppUpdate();
+  }
+}
+
+function isCurrentDropdownOptionContext(context) {
+  return state.activeCategory === context.category &&
+    state.spreadsheetId === context.spreadsheetId &&
+    state.dropdownOptionContext?.field === context.field;
+}
+
+function removeDropdownOption(control, value) {
+  const options = control instanceof HTMLInputElement && control.list
+    ? control.list.options
+    : control instanceof HTMLSelectElement
+    ? control.options
+    : [];
+  [...options].forEach((option) => {
+    if (
+      option.value.trim().toUpperCase() !== value.toUpperCase() ||
+      option.dataset.sharedDropdownOption !== "true"
+    ) return;
+    if (control instanceof HTMLSelectElement && control.value === option.value) {
+      control.value = "";
+    }
+    option.remove();
+  });
+}
+
+function setDropdownOptionsMessage(message, isError = false) {
+  els.dropdownOptionsMessage.textContent = message;
+  els.dropdownOptionsMessage.classList.toggle("error", isError);
+}
+
+function setDropdownOptionsBusy(isBusy) {
+  els.addDropdownOptionButton.disabled = isBusy;
+  els.dropdownOptionsInput.disabled = isBusy;
+  els.closeDropdownOptionsButton.disabled = isBusy;
+  els.doneDropdownOptionsButton.disabled = isBusy;
+  els.dropdownOptionsList.querySelectorAll("button").forEach((button) => {
+    button.disabled = isBusy;
+  });
+}
+
+function closeDropdownOptionsDialog() {
+  if (state.savingDropdownOption) return;
+  if (els.dropdownOptionsDialog.open) els.dropdownOptionsDialog.close();
+}
+
+function syncDashboardDropdownControls() {
+  document.querySelectorAll("[data-dropdown-field]").forEach((control) => {
+    const field = normalizeHeader(control.dataset.dropdownField);
+    const options = control instanceof HTMLInputElement && control.list
+      ? control.list.options
+      : control instanceof HTMLSelectElement
+      ? control.options
+      : [];
+    [...options].forEach((option) => {
+      if (option.dataset.sharedDropdownOption === "true") option.remove();
+    });
+    for (const value of getDashboardDropdownOptionValues(field)) {
+      appendDropdownOption(control, value);
+    }
+  });
+  syncMasterlistAreaOptions(state.headers);
 }
 
 function createSelectControl(values, currentValue, placeholder, normalizeChoice = false) {
@@ -3874,6 +4265,8 @@ function syncMasterlistAreaOptions(headers) {
   const values = new Map();
   [
     ...MASTERLIST_AREA_OPTIONS,
+    ...["area", "areaassignmentsection", "areaassignment", "section"]
+      .flatMap((field) => state.dashboardDropdownOptions[field] || []),
     ...(areaIndex < 0
       ? []
       : state.rows.map((row) => String(row[areaIndex] ?? "").trim())),
@@ -4742,7 +5135,9 @@ function openTardinessEditDrawer(rowIndex) {
     input.dataset.tardinessField = field;
     input.dataset.originalValue = originalValue;
     if (field === "label") labelInput = input;
-    description.appendChild(input);
+    description.appendChild(input instanceof HTMLSelectElement
+      ? addDropdownOptionEditor(input, field, label)
+      : input);
     item.append(term, description);
     els.detailsFields.appendChild(item);
   });

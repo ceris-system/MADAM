@@ -477,6 +477,29 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .tardiness-entry-fields label { min-width: 0; }
 .tardiness-entry-fields input,
 .tardiness-entry-fields select { margin-top: 6px; text-transform: uppercase; }
+.dropdown-option-control { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; }
+.dropdown-option-control > select,
+.dropdown-option-control > input { width: 0; min-width: 0; flex: 1 1 auto; margin-top: 0; }
+.dropdown-option-add {
+  display: inline-flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--blue);
+  cursor: pointer;
+}
+.dropdown-option-add:hover { background: #f0f3f9; border-color: #cdd7ee; }
+.dropdown-option-add:disabled { cursor: wait; opacity: .6; }
+.dropdown-option-add svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tardiness-entry-fields .dropdown-option-control { margin-top: 6px; }
+.tardiness-entry-fields .dropdown-option-control > select { margin-top: 0; }
 .tardiness-entry-fields input[type="date"],
 .tardiness-entry-fields input[type="time"] { text-transform: none; }
 .tardiness-entry-fields input[readonly] { background: #f6f7fa; }
@@ -794,6 +817,13 @@ td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   font-size: 10px;
   resize: none;
 }
+.dropdown-option-statusremarks { gap: 2px; }
+.dropdown-option-statusremarks .mom-status-select { width: 0; flex: 1 1 auto; }
+.dropdown-option-statusremarks .dropdown-option-add {
+  flex-basis: 24px;
+  width: 24px;
+  height: 28px;
+}
 .mom-current-meeting .mom-draft-row td {
   background: #fbfcff;
 }
@@ -828,6 +858,23 @@ tbody tr:hover { background: #fafcff; }
   text-align: center;
   text-align-last: center;
 }
+.attendance-editable-cell .dropdown-option-control { gap: 0; }
+.attendance-editable-cell .attendance-category-select {
+  width: 0;
+  min-width: 44px;
+  flex: 1 1 auto;
+  padding-inline: 2px;
+}
+.attendance-editable-cell .dropdown-option-add {
+  flex-basis: 23px;
+  width: 23px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.attendance-editable-cell .dropdown-option-add:hover { color: var(--blue); background: #f0f3f9; }
+.attendance-editable-cell .dropdown-option-add svg { width: 13px; height: 13px; }
 .attendance-category-select:focus {
   border: 1px solid #91a6ea;
   box-shadow: none;
@@ -865,6 +912,8 @@ tbody tr:hover { background: #fafcff; }
 }
 .row-action svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .row-action:hover { background: #f0f3f9; border-color: #e4e9f2; color: var(--blue); transform: translateY(-1px); }
+.row-action.inactive-edit { color: #c34f4f; }
+.row-action.inactive-edit:hover { background: #fff2f1; border-color: #f3d9d6; color: #b42318; }
 .row-action.delete:hover { background: #fff2f1; border-color: #f3d9d6; color: #c34f4f; }
 .row-action:focus-visible { outline: 2px solid #91a6ea; outline-offset: 2px; }
 .actions .row-action { margin-left: 2px; }
@@ -923,6 +972,45 @@ dialog form { padding: 22px; }
 dialog label { display: block; color: #5f6a7d; font-size: 12px; font-weight: 700; margin-top: 12px; }
 .field-help { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+dialog.dropdown-options-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #e4e9f2;
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(23, 35, 60, .24);
+}
+.dropdown-options-dialog form { display: flex; flex-direction: column; padding: 24px; }
+.dropdown-options-header { margin-bottom: 18px; }
+.dropdown-options-header .eyebrow { margin: 0 0 5px; }
+.dropdown-options-header h2 { margin: 0; font-size: 20px; }
+.dropdown-options-description { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.dropdown-options-dialog label { margin-top: 0; }
+.dropdown-options-add-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.dropdown-options-add-row input { width: 0; min-width: 0; flex: 1 1 auto; height: 42px; margin: 0; }
+.dropdown-options-add-row button { flex: 0 0 auto; height: 42px; margin: 0; white-space: nowrap; }
+.dropdown-options-dialog .form-message { min-height: 18px; margin: 7px 0 0; }
+.dropdown-options-list-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 15px; }
+.dropdown-options-list-header h3 { margin: 0; color: var(--ink); font-size: 12px; }
+.dropdown-options-list-header span { color: var(--muted); font-size: 11px; }
+.dropdown-options-list {
+  display: grid;
+  gap: 7px;
+  max-height: min(34vh, 260px);
+  overflow: auto;
+  margin: 9px 0 0;
+  padding: 1px 3px 1px 1px;
+  list-style: none;
+}
+.dropdown-option-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 6px 8px 6px 12px; border: 1px solid #e8ecf3; border-radius: 8px; background: #f9fafc; color: var(--ink); font-size: 12px; }
+.dropdown-option-item span { min-width: 0; overflow-wrap: anywhere; }
+.dropdown-option-delete { display: inline-flex; flex: 0 0 30px; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #b42318; cursor: pointer; }
+.dropdown-option-delete:hover { border-color: #f3d9d6; background: #fff2f1; }
+.dropdown-option-delete:disabled { cursor: wait; opacity: .6; }
+.dropdown-option-delete svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dropdown-options-empty { padding: 15px 12px; border: 1px dashed #d9deea; border-radius: 8px; color: var(--muted); font-size: 12px; text-align: center; }
+.dropdown-options-dialog .dialog-actions { margin-top: 14px; }
 #rowFields { max-height: 55vh; overflow: auto; }
 #rowFields label { padding-right: 4px; }
 dialog.masterlist-entry-dialog {

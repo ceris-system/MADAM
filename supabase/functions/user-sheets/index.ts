@@ -137,6 +137,45 @@ const masterlistStatusFields = new Set([
   "EMPLOYMENT STATUS",
   "STATUS",
 ].map(normalizeHeader));
+const masterlistStatusOptions = new Set([
+  "PROBATIONARY",
+  "REGULAR",
+  "CONTRACTUAL",
+  "RELIEVER",
+  "SEASONAL",
+  "ON-CALL",
+  "PROJECT-BASED",
+  "CROSS TRAINEE",
+  "MARKETING EVENT",
+  "SALES",
+]);
+const dashboardDropdownFields: Record<string, Set<string>> = {
+  attendance: new Set(["shift", "attendancecategory"]),
+  manning: new Set([
+    "status",
+    "posting",
+    "areaassignmentsection",
+    "position",
+  ]),
+  masterlist: new Set([
+    "area",
+    "areaassignmentsection",
+    "areaassignment",
+    "section",
+    "empstatus",
+    "employeestatus",
+    "employmentstatus",
+    "status",
+  ]),
+  dashboard1: new Set(["statusremarks"]),
+  dashboard2: new Set(["statusidr", "transfertoidr"]),
+  dashboard3: new Set([
+    "typeofleave",
+    "withinformtocoordinator",
+    "withleaveform",
+    "transfertoidr",
+  ]),
+};
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
 const tardinessEditableFields = new Set([
   "timein",
@@ -311,6 +350,52 @@ function normalizeHeader(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+async function getDashboardDropdownOptions(
+  category: string,
+  spreadsheetId: string,
+): Promise<Record<string, string[]>> {
+  const { data, error } = await adminClient
+    .from("dashboard_dropdown_options")
+    .select("field, option_value")
+    .eq("category", category)
+    .eq("spreadsheet_id", spreadsheetId)
+    .order("option_value");
+  if (error) {
+    throw new HttpError(500, "Could not load shared dropdown options.");
+  }
+  const options: Record<string, string[]> = {};
+  for (const row of data || []) {
+    const field = normalizeHeader(row.field);
+    if (!options[field]) options[field] = [];
+    options[field].push(String(row.option_value));
+  }
+  return options;
+}
+
+async function addDashboardDropdownOption(
+  category: string,
+  spreadsheetId: string,
+  field: string,
+  value: string,
+): Promise<void> {
+  const optionKey = value.trim().replace(/\s+/g, " ").toUpperCase();
+  const { error } = await adminClient
+    .from("dashboard_dropdown_options")
+    .upsert({
+      category,
+      spreadsheet_id: spreadsheetId,
+      field,
+      option_key: optionKey,
+      option_value: optionKey,
+    }, {
+      onConflict: "category,spreadsheet_id,field,option_key",
+      ignoreDuplicates: true,
+    });
+  if (error) {
+    throw new HttpError(500, "Could not save the shared dropdown option.");
+  }
+}
+
 function normalizeEditableHeader(value: unknown): string {
   const header = normalizeHeader(value);
   return header === "postingnonposting" ? "posting" : header;
@@ -357,7 +442,10 @@ function getMomTable(values: unknown[][]): {
   );
 }
 
-function parseMomRows(value: unknown): MomRow[] {
+function parseMomRows(
+  value: unknown,
+  customStatusOptions: string[] = [],
+): MomRow[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100) {
     throw new HttpError(400, "Add between 1 and 100 M.O.M rows at a time.");
   }
@@ -386,7 +474,7 @@ function parseMomRows(value: unknown): MomRow[] {
         throw new HttpError(400, "M.O.M cell values must be text up to 5000 characters.");
       }
       if (field === "statusRemarks" && fieldValue) {
-        const status = momStatusOptions.find((option) =>
+        const status = [...momStatusOptions, ...customStatusOptions].find((option) =>
           option === fieldValue.toUpperCase()
         );
         if (!status) {
@@ -424,6 +512,7 @@ function requireEmployeeCode(value: unknown): string {
 function parseChanges(
   value: unknown,
   allowedFields: Set<string>,
+  customOptions: Record<string, string[]> = {},
 ): EditableChange[] {
   if (!Array.isArray(value) || value.length > allowedFields.size) {
     throw new HttpError(400, "Choose valid editable fields.");
@@ -443,7 +532,10 @@ function parseChanges(
     }
     const normalizedValue = change.value.toUpperCase();
     const allowedValues = monitoringFieldValues[field];
-    if (allowedValues && !allowedValues.has(normalizedValue)) {
+    if (
+      allowedValues && !allowedValues.has(normalizedValue) &&
+      !customOptions[field]?.includes(normalizedValue)
+    ) {
       throw new HttpError(
         400,
         field === "statusidr"
@@ -606,6 +698,7 @@ function googleDateSerial(
 function validateChanges(
   changes: EditableChange[],
   options: DropdownOptions,
+  customOptions: Record<string, string[]> = {},
 ): EditableChange[] {
   return changes.map(({ field, value }) => {
     if (field === "empcode") {
@@ -613,14 +706,22 @@ function validateChanges(
     }
     if (field === "status") {
       const normalized = value.trim().toUpperCase();
-      if (normalized && !["ACTIVE", "INACTIVE", "AWOL"].includes(normalized)) {
+      if (
+        normalized &&
+        !["ACTIVE", "INACTIVE", "AWOL", ...(customOptions.status || [])]
+          .includes(normalized)
+      ) {
         throw new HttpError(400, "Choose Active, Inactive, or AWOL for status.");
       }
       return { field, value: normalized };
     }
     if (field === "posting") {
       const normalized = value.trim().toUpperCase();
-      if (normalized && !["POSTING", "NON-POSTING"].includes(normalized)) {
+      if (
+        normalized &&
+        !["POSTING", "NON-POSTING", ...(customOptions.posting || [])]
+          .includes(normalized)
+      ) {
         throw new HttpError(400, "Choose Posting or Non-Posting.");
       }
       return { field, value: normalized };
@@ -628,7 +729,10 @@ function validateChanges(
     if (field === "lastday" && value) googleDateSerial(value);
     if (
       field === "areaassignmentsection" && value &&
-      !options.areaAssignments.some((option) =>
+      ![
+        ...options.areaAssignments,
+        ...(customOptions.areaassignmentsection || []),
+      ].some((option) =>
         option.trim().toUpperCase() === value.trim().toUpperCase()
       )
     ) {
@@ -636,7 +740,10 @@ function validateChanges(
     }
     if (
       field === "position" && value &&
-      !options.positions.some((option) =>
+      ![
+        ...options.positions,
+        ...(customOptions.position || []),
+      ].some((option) =>
         option.trim().toUpperCase() === value.trim().toUpperCase()
       )
     ) {
@@ -1178,6 +1285,9 @@ Deno.serve(async (request: Request) => {
         "metadata",
         "values",
         "options",
+        "dropdownOptions",
+        "dropdownOptionAdd",
+        "dropdownOptionDelete",
         "append",
         "update",
         "delete",
@@ -1196,6 +1306,60 @@ Deno.serve(async (request: Request) => {
         .includes(action)
     ) {
       throw new HttpError(400, "Unsupported spreadsheet action.");
+    }
+    if (
+      action === "dropdownOptions" ||
+      action === "dropdownOptionAdd" ||
+      action === "dropdownOptionDelete"
+    ) {
+      const category = normalizeHeader(assignment.category);
+      const allowedFields = dashboardDropdownFields[category];
+      if (!allowedFields) {
+        if (action === "dropdownOptions") {
+          return jsonResponse({ options: {} });
+        }
+        throw new HttpError(403, "Dropdown options are not enabled for this dashboard.");
+      }
+      if (action === "dropdownOptionAdd" || action === "dropdownOptionDelete") {
+        const field = normalizeHeader(body.field);
+        if (!allowedFields.has(field)) {
+          throw new HttpError(400, "Choose a supported dropdown field.");
+        }
+        if (typeof body.value !== "string") {
+          throw new HttpError(400, "Enter a dropdown option.");
+        }
+        const value = body.value.trim().replace(/\s+/g, " ").toUpperCase();
+        if (!value || value.length > 200) {
+          throw new HttpError(400, "Dropdown options must contain 1 to 200 characters.");
+        }
+        if (action === "dropdownOptionAdd") {
+          await addDashboardDropdownOption(
+            category,
+            assignment.spreadsheet_id,
+            field,
+            value,
+          );
+        } else {
+          const optionKey = value.toUpperCase();
+          const { error } = await adminClient
+            .from("dashboard_dropdown_options")
+            .delete()
+            .eq("category", category)
+            .eq("spreadsheet_id", assignment.spreadsheet_id)
+            .eq("field", field)
+            .eq("option_key", optionKey);
+          if (error) {
+            throw new HttpError(500, "Could not delete the shared dropdown option.");
+          }
+        }
+        return jsonResponse({ field, value });
+      }
+      return jsonResponse({
+        options: await getDashboardDropdownOptions(
+          category,
+          assignment.spreadsheet_id,
+        ),
+      });
     }
     if (
       action === "attendanceCellUpdate" &&
@@ -1362,6 +1526,10 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(400, "Choose valid Masterlist fields.");
       }
       const changes: Array<EditableChange & { columnIndex: number }> = [];
+      const sharedDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
       const seenFields = new Set<string>();
       for (const entry of body.changes) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -1387,9 +1555,10 @@ Deno.serve(async (request: Request) => {
         if (!value) continue;
         if (
           masterlistStatusFields.has(field) &&
-          !["ACTIVE", "SEPARATED"].includes(value.toUpperCase())
+          !masterlistStatusOptions.has(value.toUpperCase()) &&
+          !sharedDropdownOptions[field]?.includes(value.toUpperCase())
         ) {
-          throw new HttpError(400, "Choose Active or Separated for EMP STATUS.");
+          throw new HttpError(400, "Choose a valid EMP STATUS option.");
         }
         changes.push({
           field,
@@ -1510,6 +1679,13 @@ Deno.serve(async (request: Request) => {
       const editableFields = action === "masterlistInactiveRowUpdate"
         ? masterlistInactiveEditFields
         : masterlistEditFields;
+      const sharedDropdownOptions: Record<string, string[]> =
+        action === "masterlistRowUpdate"
+        ? await getDashboardDropdownOptions(
+          normalizeHeader(assignment.category),
+          spreadsheetId,
+        )
+        : {};
       const seenFields = new Set<string>();
       for (const entry of body.changes) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -1536,9 +1712,10 @@ Deno.serve(async (request: Request) => {
         if (
           action === "masterlistRowUpdate" &&
           masterlistStatusFields.has(field) &&
-          !["ACTIVE", "SEPARATED"].includes(value.toUpperCase())
+          !masterlistStatusOptions.has(value.toUpperCase()) &&
+          !sharedDropdownOptions[field]?.includes(value.toUpperCase())
         ) {
-          throw new HttpError(400, "Choose Active or Separated for EMP STATUS.");
+          throw new HttpError(400, "Choose a valid EMP STATUS option.");
         }
         changes.push({
           field,
@@ -1670,12 +1847,19 @@ Deno.serve(async (request: Request) => {
           "Only the SHIFT column and attendance date columns can be edited.",
         );
       }
+      const attendanceDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
+      const allowedCellValues = isShiftColumn
+        ? ["AM", "PM", ...(attendanceDropdownOptions.shift || [])]
+        : [
+          ...attendanceCellCategories,
+          ...(attendanceDropdownOptions.attendancecategory || []),
+        ];
       if (
         typeof value !== "string" ||
-        (value !== "" && isShiftColumn &&
-          !["AM", "PM"].includes(value)) ||
-        (value !== "" && isDateColumn &&
-          !attendanceCellCategories.has(value))
+        (value !== "" && !allowedCellValues.includes(value))
       ) {
         throw new HttpError(
           400,
@@ -1757,7 +1941,15 @@ Deno.serve(async (request: Request) => {
       ) {
         throw new HttpError(400, "Choose a valid monitoring data row.");
       }
-      const changes = parseChanges(body.changes, tardinessEditableFields);
+      const sharedDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
+      const changes = parseChanges(
+        body.changes,
+        tardinessEditableFields,
+        sharedDropdownOptions,
+      );
       const rowCount = sheet.gridProperties?.rowCount;
       if (typeof rowCount !== "number" || rowCount < 1) {
         throw new HttpError(500, "Could not determine the monitoring sheet row count.");
@@ -1837,9 +2029,14 @@ Deno.serve(async (request: Request) => {
 
     if (action === "tardinessRowAppend" || action === "absentRowAppend") {
       const isAbsentEntry = action === "absentRowAppend";
+      const sharedDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
       const changes = parseChanges(
         body.changes,
         isAbsentEntry ? absentEntryFields : tardinessEntryFields,
+        sharedDropdownOptions,
       );
       const changesByField = new Map(
         changes.map(({ field, value }) => [field, value]),
@@ -1973,6 +2170,10 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "momCellUpdate" || action === "momAppend") {
+      const sharedDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
       const valuesResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
           sheetRange(sheetName, "A1:Z10000")
@@ -2048,7 +2249,10 @@ Deno.serve(async (request: Request) => {
         }
         const statusColumnIndex = momTable.headerColumnIndexes[5];
         if (columnIndex === statusColumnIndex && value) {
-          const status = momStatusOptions.find((option) => option === value);
+          const status = [
+            ...momStatusOptions,
+            ...(sharedDropdownOptions.statusremarks || []),
+          ].find((option) => option === value);
           if (!status) {
             throw new HttpError(400, "Choose Pending, Ongoing, or Done for STATUS REMARKS.");
           }
@@ -2078,7 +2282,10 @@ Deno.serve(async (request: Request) => {
         return jsonResponse({ updated: true, rowNumber, columnIndex });
       }
 
-      const rows = parseMomRows(body.rows);
+      const rows = parseMomRows(
+        body.rows,
+        sharedDropdownOptions.statusremarks || [],
+      );
       const currentMarkers = values.flatMap((row, index) =>
         index + 1 > momTable.headerRowNumber &&
           isMomCurrentMeetingMarkerRow(
@@ -2343,7 +2550,11 @@ Deno.serve(async (request: Request) => {
           assignment.spreadsheet_name || assignment.spreadsheet_id,
         )
         : { areaAssignments: [], positions: [] };
-      changes = validateChanges(changes, options);
+      const sharedDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
+      changes = validateChanges(changes, options, sharedDropdownOptions);
       const table = await getEmployeeTable(spreadsheetId, sheetName);
       const columnChanges = changes.map((change) => ({
         ...change,
