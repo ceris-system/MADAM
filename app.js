@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v133",
+  "./app.js?v=pwa-v134",
   "./styles.css?v=pwa-v60",
   "./login-background.svg",
   "./login.html",
@@ -421,6 +421,8 @@ const state = {
   headers: [],
   rows: [],
   rawRows: [],
+  manningReferenceEmployees: new Map(),
+  manningReferenceMissingCodes: [],
   masterlistStatusCounts: null,
   dashboardDropdownOptions: {},
   dashboardHiddenDropdownOptions: {},
@@ -999,7 +1001,7 @@ function updateDashboardView(dashboard) {
 }
 
 function updateCrudControls() {
-  const canEdit = isManningSheet();
+  const canEdit = canEditManningRows();
   const canAddMasterlist = isMasterlistTemplateSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
@@ -1292,6 +1294,8 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
         }
       });
     }
+    await loadManningReferenceEmployees(dataLoadId);
+    if (dataLoadId !== state.dataLoadId) return false;
     updateMomWeekOptions();
     await loadMemberReportSeparatedSheet(dataLoadId);
     if (dataLoadId !== state.dataLoadId) return false;
@@ -1328,6 +1332,11 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     if (isReportsMainFileReportSheet() && !getReportsDateColumns().length) {
       dataWarnings.push("The REPORT tab has no date headers in columns G:NN, so the From/To filters cannot filter date columns.");
     }
+    if (state.manningReferenceMissingCodes.length) {
+      dataWarnings.push(
+        `${state.manningReferenceMissingCodes.length} employee code(s) were not found in the MANNING reference; AREA and POSITION are blank for those rows.`,
+      );
+    }
     if (dataWarnings.length) toast(dataWarnings.join(" "));
     renderTable();
     els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
@@ -1339,6 +1348,90 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     toast(error.message || "Could not load spreadsheet data");
     return false;
   }
+}
+
+async function loadManningReferenceEmployees(dataLoadId) {
+  state.manningReferenceEmployees = new Map();
+  state.manningReferenceMissingCodes = [];
+  if (!isManningCrossTrainingSheet()) return;
+
+  const referenceSource = getManningReferenceSource();
+  const referenceSheetName = referenceSource?.allowedSheets.find((name) =>
+    ["manning", "manningsheet"].includes(normalizeHeader(name))
+  );
+  if (!referenceSource || !referenceSheetName) {
+    throw new Error(
+      'The MANNING reference spreadsheet "FG / FGSANDOVAL / TRANSPORT" is not assigned with its MANNING tab.',
+    );
+  }
+  const data = await api("values", {
+    spreadsheetId: referenceSource.spreadsheetId,
+    sheetName: referenceSheetName,
+  });
+  if (dataLoadId !== state.dataLoadId) return;
+  const values = Array.isArray(data.values) ? data.values : [];
+  const headerRowNumber = detectHeaderRow(values);
+  if (!headerRowNumber) {
+    throw new Error("Could not find the header row in the MANNING reference sheet.");
+  }
+  const headers = values[headerRowNumber - 1] || [];
+  const findColumnIndex = (aliases, label) => {
+    const aliasSet = new Set(aliases.map(normalizeHeader));
+    const matches = headers.flatMap((header, index) =>
+      aliasSet.has(normalizeHeader(header)) ? [index] : []
+    );
+    if (matches.length !== 1) {
+      throw new Error(
+        `The MANNING reference sheet must contain exactly one ${label} column.`,
+      );
+    }
+    return matches[0];
+  };
+  const empCodeIndex = findColumnIndex(
+    ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+    "EMPCODE",
+  );
+  const areaIndex = findColumnIndex(
+    ["AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "AREA", "SECTION"],
+    "AREA ASSIGNMENT/SECTION",
+  );
+  const positionIndex = findColumnIndex(["POSITION"], "POSITION");
+  values.slice(headerRowNumber).forEach((row) => {
+    const empCode = String(row[empCodeIndex] ?? "").trim().toUpperCase();
+    if (!empCode) return;
+    if (state.manningReferenceEmployees.has(empCode)) {
+      throw new Error(
+        `Employee code "${empCode}" appears more than once in the MANNING reference sheet.`,
+      );
+    }
+    state.manningReferenceEmployees.set(empCode, {
+      area: String(row[areaIndex] ?? "").trim(),
+      position: String(row[positionIndex] ?? "").trim(),
+    });
+  });
+
+  const targetEmpCodeIndexes = state.headers.flatMap((header, index) =>
+    ["empcode", "employeecode"].includes(normalizeHeader(header))
+      ? [index]
+      : []
+  );
+  if (targetEmpCodeIndexes.length !== 1) {
+    throw new Error(
+      "The ATTENDANCE CROSS TRAINING tab must contain exactly one EMPCODE column.",
+    );
+  }
+  const targetEmpCodeIndex = targetEmpCodeIndexes[0];
+  state.manningReferenceMissingCodes = [
+    ...new Set(
+      state.rows
+        .map((row) => String(row[targetEmpCodeIndex] ?? "").trim().toUpperCase())
+        .filter((empCode) => {
+          if (!empCode) return false;
+          const employee = state.manningReferenceEmployees.get(empCode);
+          return !employee?.area || !employee?.position;
+        }),
+    ),
+  ];
 }
 
 async function loadMemberReportSeparatedSheet(dataLoadId = state.dataLoadId) {
@@ -2263,6 +2356,54 @@ async function lookupRowEmployee(empCode, requestId, control) {
       }
       return;
     }
+    if (isManningCrossTrainingSheet()) {
+      const referenceEmployee = state.manningReferenceEmployees.get(empCode);
+      if (
+        !referenceEmployee?.area ||
+        !referenceEmployee?.position
+      ) {
+        if (fullNameControl instanceof HTMLInputElement) {
+          fullNameControl.value = result.employee.fullname;
+        }
+        if (fullNamePreview instanceof HTMLSpanElement) {
+          fullNamePreview.textContent =
+            "AREA OR POSITION NOT FOUND IN THE MANNING REFERENCE.";
+          fullNamePreview.classList.add("error");
+          fullNamePreview.classList.remove("success", "hidden");
+        } else {
+          els.rowMessage.textContent =
+            "AREA OR POSITION NOT FOUND IN THE MANNING REFERENCE.";
+          els.rowMessage.classList.add("error");
+          els.rowMessage.classList.remove("success", "hidden");
+        }
+        return;
+      }
+      if (fullNameControl instanceof HTMLInputElement) {
+        fullNameControl.value = result.employee.fullname;
+      }
+      const areaControl = els.rowFields.querySelector(
+        '[data-field="areaassignmentsection"]',
+      );
+      const positionControl = els.rowFields.querySelector(
+        '[data-field="position"]',
+      );
+      if (
+        areaControl instanceof HTMLInputElement &&
+        positionControl instanceof HTMLInputElement
+      ) {
+        areaControl.value = referenceEmployee.area;
+        positionControl.value = referenceEmployee.position;
+      }
+      if (fullNamePreview instanceof HTMLSpanElement) {
+        fullNamePreview.textContent =
+          `${result.employee.fullname} — MANNING details found`;
+        fullNamePreview.classList.add("success");
+        fullNamePreview.classList.remove("error", "hidden");
+      }
+      els.rowMessage.textContent = "";
+      els.rowMessage.classList.add("hidden");
+      return;
+    }
     if (
       fullNameControl instanceof HTMLInputElement &&
       !fullNameControl.value.trim()
@@ -2696,7 +2837,9 @@ function filteredRows() {
     }
     if (
       selectedSection &&
-      String(row[sectionFilterIndex] ?? "").trim().toLowerCase() !== selectedSection
+      getDisplayedAreaAssignment(row, sectionFilterIndex)
+        .trim()
+        .toLowerCase() !== selectedSection
     ) {
       return false;
     }
@@ -2835,8 +2978,11 @@ function renderTable() {
   els.emptyState.classList.add("hidden");
   els.searchInput.disabled = false;
   updateCrudControls();
-  const canEdit = isManningSheet();
+  const canEdit = canEditManningRows();
   const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard();
+  const manningEmpCodeIndex = isManningCrossTrainingSheet()
+    ? state.headers.findIndex((header) => normalizeHeader(header) === "empcode")
+    : -1;
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
   const attendanceDateColumns = isAttendance
@@ -2990,7 +3136,21 @@ function renderTable() {
           value,
         );
       } else {
-        td.textContent = calculation === "sil-amount"
+        const isManningReferenceField = isManningCrossTrainingSheet() &&
+          ["areaassignmentsection", "position"].includes(normalizeHeader(label));
+        const referenceEmployee = isManningCrossTrainingSheet()
+          ? state.manningReferenceEmployees.get(
+            String(row[manningEmpCodeIndex] ?? "").trim().toUpperCase(),
+          )
+          : null;
+        const referenceValue = normalizeHeader(label) === "areaassignmentsection"
+          ? referenceEmployee?.area
+          : normalizeHeader(label) === "position"
+          ? referenceEmployee?.position
+          : undefined;
+        td.textContent = isManningReferenceField
+          ? referenceValue || ""
+          : calculation === "sil-amount"
           ? calculateSilAmount(row[index], rawRow[index])
           : formatDashboardCell(row[index], rawRow[index], state.headers[index]);
         td.title = td.textContent;
@@ -4319,18 +4479,19 @@ async function saveMikaUpload(event) {
 
 async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   const isMasterlist = isMasterlistTemplateSheet();
+  const isPlantillaCrossTraining = isManningCrossTrainingSheet();
   const isEditing = Number.isInteger(rowIndex);
   const isMasterlistEntry = isMasterlist && !isEditing;
   const isMasterlistInactiveEdit = isMasterlist && isEditing &&
     masterlistMode === "inactive";
   const isMasterlistEdit = isMasterlist && isEditing && !isMasterlistInactiveEdit;
   if (
-    !isManningSheet() &&
+    !canEditManningRows() &&
     !isMasterlistEntry &&
     !isMasterlistEdit &&
     !isMasterlistInactiveEdit
   ) {
-    toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
+    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, or MASTERLIST TEMPLATE sheet.");
     return;
   }
   if (!state.headers.length || state.openingRow || state.savingRow) {
@@ -4417,7 +4578,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
         sheetName: state.sheetName,
       });
       headers = result.headers;
-    } else if (!isEditing) {
+    } else if (!isEditing && !isPlantillaCrossTraining) {
       options = await api("options");
     }
     const physicalRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
@@ -4431,7 +4592,27 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       : isMasterlistEdit
       ? "edit"
       : "";
-    renderEmployeeFields(row, rawRow, options, isEditing, headers, masterlistMode);
+    if (isPlantillaCrossTraining) {
+      const formRow = isEditing ? [...row] : [];
+      if (isEditing) {
+        const empCode = String(row[empCodeIndex] ?? "").trim().toUpperCase();
+        const referenceEmployee = state.manningReferenceEmployees.get(empCode);
+        const areaIndex = state.headers.findIndex((header) =>
+          ["areaassignmentsection", "areaassignment", "area", "section"]
+            .includes(normalizeHeader(header))
+        );
+        const positionIndex = state.headers.findIndex((header) =>
+          normalizeHeader(header) === "position"
+        );
+        if (referenceEmployee) {
+          formRow[areaIndex] = referenceEmployee.area;
+          formRow[positionIndex] = referenceEmployee.position;
+        }
+      }
+      renderPlantillaCrossTrainingFields(formRow, isEditing);
+    } else {
+      renderEmployeeFields(row, rawRow, options, isEditing, headers, masterlistMode);
+    }
     els.rowMessage.textContent = "";
     els.rowMessage.classList.add("hidden");
     els.saveRowButton.disabled = false;
@@ -4686,6 +4867,61 @@ function renderEmployeeFields(
       label.appendChild(fullNamePreview);
     }
     els.rowFields.appendChild(label);
+  });
+}
+
+function renderPlantillaCrossTrainingFields(row, isEditing) {
+  const fieldDefinitions = [
+    { field: "empcode", label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
+    { field: "fullname", label: "FULL NAME", aliases: ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"] },
+    {
+      field: "areaassignmentsection",
+      label: "AREA ASSIGNMENT/SECTION",
+      aliases: ["AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "AREA", "SECTION"],
+    },
+    { field: "position", label: "POSITION", aliases: ["POSITION"] },
+  ];
+  fieldDefinitions.forEach(({ field, label, aliases }) => {
+    const aliasSet = new Set(aliases.map(normalizeHeader));
+    const matchingIndexes = state.headers.flatMap((header, index) =>
+      aliasSet.has(normalizeHeader(header)) ? [index] : []
+    );
+    if (matchingIndexes.length !== 1) {
+      throw new Error(
+        `The ATTENDANCE CROSS TRAINING tab must contain exactly one ${label} column.`,
+      );
+    }
+    const index = matchingIndexes[0];
+    const value = String(row[index] ?? "");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 5000;
+    input.autocomplete = "off";
+    input.value = value;
+    input.name = `column-${index}`;
+    input.required = !isEditing ||
+      ["areaassignmentsection", "position"].includes(field);
+    input.dataset.field = field;
+    input.dataset.originalValue = value;
+    if (
+      field === "fullname" ||
+      (field === "empcode" && isEditing)
+    ) {
+      input.readOnly = true;
+    }
+    if (field === "empcode" && !isEditing) {
+      input.addEventListener("input", () => scheduleRowEmployeeLookup(input));
+    }
+    const labelElement = document.createElement("label");
+    labelElement.textContent = state.headers[index] || label;
+    labelElement.appendChild(input);
+    if (field === "empcode" && !isEditing) {
+      const preview = document.createElement("span");
+      preview.className = "form-message employee-lookup-name hidden";
+      preview.dataset.employeeLookupName = "";
+      labelElement.appendChild(preview);
+    }
+    els.rowFields.appendChild(labelElement);
   });
 }
 
@@ -5277,6 +5513,7 @@ function createUtcDate(year, month, day) {
 async function saveRow(event) {
   event.preventDefault();
   const isMasterlist = isMasterlistTemplateSheet();
+  const isPlantillaCrossTraining = isManningCrossTrainingSheet();
   const isMasterlistEntry = isMasterlist && state.editingEmpCode === null;
   const isMasterlistInactiveEdit = isMasterlist &&
     state.masterlistEditMode === "inactive";
@@ -5284,12 +5521,12 @@ async function saveRow(event) {
     state.editingEmpCode !== null &&
     !isMasterlistInactiveEdit;
   if (
-    !isManningSheet() &&
+    !canEditManningRows() &&
     !isMasterlistEntry &&
     !isMasterlistEdit &&
     !isMasterlistInactiveEdit
   ) {
-    toast("Adding entries is only available on the MANNING or MASTERLIST TEMPLATE sheet.");
+    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, or MASTERLIST TEMPLATE sheet.");
     return;
   }
   if (state.savingRow) return;
@@ -5310,6 +5547,19 @@ async function saveRow(event) {
     );
     return;
   }
+  if (
+    isPlantillaCrossTraining &&
+    !isEditing &&
+    ["fullname", "areaassignmentsection", "position"].some((field) =>
+      !controls.find((control) => control.dataset.field === field)?.value.trim()
+    )
+  ) {
+    els.rowMessage.textContent =
+      "Look up a valid MIKA employee with matching MANNING AREA and POSITION before adding the row.";
+    els.rowMessage.classList.add("error");
+    els.rowMessage.classList.remove("hidden");
+    return;
+  }
   const changes = controls
     .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
     .filter((control) => !isMasterlistEntry || control.value.trim())
@@ -5325,7 +5575,11 @@ async function saveRow(event) {
   els.rowMessage.textContent = "";
   els.rowMessage.classList.remove("error");
   try {
-    const action = isMasterlistEntry
+    const action = isPlantillaCrossTraining
+      ? isEditing
+        ? "plantillaRowUpdate"
+        : "plantillaRowAppend"
+      : isMasterlistEntry
       ? "masterlistRowAppend"
       : isMasterlistInactiveEdit
       ? "masterlistInactiveRowUpdate"
@@ -5336,7 +5590,9 @@ async function saveRow(event) {
       : "append";
     const result = await api(action, {
       sheetName: state.sheetName,
-      empCode: state.editingEmpCode,
+      empCode: isEditing
+        ? state.editingEmpCode
+        : empCodeControl?.value.trim(),
       changes
     });
     if (isEditing && result?.unchanged) {
@@ -5408,8 +5664,9 @@ async function saveRow(event) {
 }
 
 async function deleteRow(rowIndex) {
-  if (!isManningSheet()) {
-    toast("Deleting is only available on the MANNING tab.");
+  const isPlantillaCrossTraining = isManningCrossTrainingSheet();
+  if (!canEditManningRows()) {
+    toast("Deleting is only available on the MANNING or ATTENDANCE CROSS TRAINING tab.");
     return;
   }
   if (state.savingRow || state.deletingRow) return;
@@ -5426,7 +5683,10 @@ async function deleteRow(rowIndex) {
   }
   state.deletingRow = true;
   try {
-    await api("delete", { sheetName: state.sheetName, empCode });
+    await api(
+      isPlantillaCrossTraining ? "plantillaRowDelete" : "delete",
+      { sheetName: state.sheetName, empCode },
+    );
     const refreshed = await loadSheetData();
     toast(refreshed ? "Row deleted" : "Row deleted, but the table could not be refreshed.");
   } catch (error) {
@@ -5700,6 +5960,15 @@ function getMappedColumns(columns) {
   }));
 }
 
+function getEmployeeSummaryColumns() {
+  return EMPLOYEE_SUMMARY_HEADERS
+    .map((label) => ({
+      label: state.headers.find((header) => normalizeHeader(header) === normalizeHeader(label)),
+      index: state.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader(label))
+    }))
+    .filter((column) => column.index >= 0);
+}
+
 function getVisibleColumns() {
   if (isSilMasterlistSheet() || isReportsSilSheet()) {
     return getSilColumns().filter((column) => column.index >= 0);
@@ -5716,21 +5985,48 @@ function getVisibleColumns() {
   if (isMasterlistDashboard()) {
     return getMasterlistColumns().filter((column) => column.index >= 0);
   }
+  if (
+    state.activeDashboard === "manning" &&
+    !isManningConsolidatedSheet()
+  ) {
+    return getEmployeeSummaryColumns();
+  }
   if (!isEmployeeSummarySheet()) {
     return state.headers.map((label, index) => ({ index, label }));
   }
-  return EMPLOYEE_SUMMARY_HEADERS
-    .map((label) => ({
-      label: state.headers.find((header) => normalizeHeader(header) === normalizeHeader(label)),
-      index: state.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader(label))
-    }))
-    .filter((column) => column.index >= 0);
+  return getEmployeeSummaryColumns();
 }
 
 function isManningSheet() {
   const sheetName = normalizeHeader(state.sheetName);
   return state.activeDashboard === "manning" &&
     (sheetName === "manning" || sheetName === "manningsheet");
+}
+
+function isManningCrossTrainingSheet() {
+  return state.activeDashboard === "manning" &&
+    normalizeHeader(getActiveSource()?.spreadsheetName) === "mainfile" &&
+    normalizeHeader(state.sheetName) === "attendancecrosstraining";
+}
+
+function canEditManningRows() {
+  return isManningSheet() || isManningCrossTrainingSheet();
+}
+
+function getManningReferenceSource() {
+  return state.sources.find((source) =>
+    dashboardKey(source.category) === "manning" &&
+    normalizeHeader(source.spreadsheetName) === "fgfgsandovaltransport" &&
+    source.allowedSheets.some((name) =>
+      ["manning", "manningsheet"].includes(normalizeHeader(name))
+    )
+  );
+}
+
+function isManningConsolidatedSheet() {
+  return state.activeDashboard === "manning" &&
+    ["consolidated", "consolidatedsheet", "mainconsolidated", "mainconsolidatedsheet"]
+      .includes(normalizeHeader(state.sheetName));
 }
 
 function isMasterlistDashboard() {
@@ -5793,7 +6089,9 @@ function updateSectionFilterOptions() {
 
   const sectionValues = new Map();
   state.rows.forEach((row) => {
-    const section = String(row[sectionIndex] ?? "").trim().replace(/\s+/g, " ");
+    const section = getDisplayedAreaAssignment(row, sectionIndex)
+      .trim()
+      .replace(/\s+/g, " ");
     const key = section.toLocaleLowerCase();
     if (section && !sectionValues.has(key)) sectionValues.set(key, section);
   });
@@ -5818,6 +6116,19 @@ function updateSectionFilterOptions() {
 
 function getAreaAssignmentColumnIndex() {
   return getAreaAssignmentColumnIndexFor(state.headers);
+}
+
+function getDisplayedAreaAssignment(row, sectionIndex = getAreaAssignmentColumnIndex()) {
+  if (!isManningCrossTrainingSheet()) {
+    return String(row[sectionIndex] ?? "");
+  }
+  const empCodeIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "empcode"
+  );
+  const empCode = empCodeIndex >= 0
+    ? String(row[empCodeIndex] ?? "").trim().toUpperCase()
+    : "";
+  return state.manningReferenceEmployees.get(empCode)?.area || "";
 }
 
 function getAreaAssignmentColumnIndexFor(headers) {
@@ -5911,7 +6222,8 @@ function isConsolidatedSheet() {
 }
 
 function isEmployeeSummarySheet() {
-  return isManningSheet() || isMasterlistDashboard() || isConsolidatedSheet();
+  return isManningSheet() || isManningCrossTrainingSheet() ||
+    isMasterlistDashboard() || isConsolidatedSheet();
 }
 
 function isTardinessSummaryDashboard() {
@@ -5982,6 +6294,11 @@ function openDetailsDrawer(rowIndex) {
     ? new Set(TARDINESS_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
     : new Set(["empcode", "fullname", "lastday", "transferstatus"]);
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+  const referenceEmployee = isManningCrossTrainingSheet()
+    ? state.manningReferenceEmployees.get(
+      String(row[employeeCodeIndex] ?? "").trim().toUpperCase(),
+    )
+    : null;
   state.headers.forEach((header, index) => {
     const normalizedHeader = normalizeHeader(header);
     if (hiddenColumns.has(normalizedHeader) || /^no\d*$/.test(normalizedHeader) || String(header).trim() === "%") return;
@@ -5990,7 +6307,16 @@ function openDetailsDrawer(rowIndex) {
     const label = document.createElement("dt");
     label.textContent = formatDetailLabel(header || `Column ${index + 1}`);
     const value = document.createElement("dd");
-    value.textContent = formatDashboardCell(row[index], rawRow[index], header).trim() || "—";
+    const referenceValue = normalizedHeader === "areaassignmentsection"
+      ? referenceEmployee?.area
+      : normalizedHeader === "position"
+      ? referenceEmployee?.position
+      : undefined;
+    value.textContent = (
+      referenceValue !== undefined
+        ? referenceValue
+        : formatDashboardCell(row[index], rawRow[index], header)
+    ).trim() || "—";
     item.append(label, value);
     els.detailsFields.appendChild(item);
   });
