@@ -49,6 +49,7 @@ type EmployeeTable = {
 
 const dashboardDateNumberFormat = "mmmm d, yyyy";
 const attendanceMaxColumnIndex = 701;
+const googleSheetsMaxColumnIndex = 18277;
 const attendanceCrossTrainingFields = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -1228,7 +1229,7 @@ function findAttendanceHeader(values: unknown[][]): {
       normalizeHeader(cell) === "shift"
     );
     const hasDateHeader = row.some((cell, index) =>
-      index >= 5 && index <= attendanceMaxColumnIndex && hasDateValue(cell)
+      index >= 5 && hasDateValue(cell)
     );
     if (
       empCodeColumns.length === 1 && empCodeColumns[0] < 23 &&
@@ -2742,6 +2743,18 @@ Deno.serve(async (request: Request) => {
     if (action === "attendanceCellUpdate") {
       let columnIndex = body.columnIndex;
       let value = body.value;
+      const isGroupedAttendanceSheet = [
+        "attendancecrosstraining",
+        "attendancereliever",
+      ].includes(normalizeHeader(sheetName));
+      const sheetColumnCount = sheet.gridProperties?.columnCount;
+      const attendanceColumnMaxIndex = isGroupedAttendanceSheet &&
+          typeof sheetColumnCount === "number"
+        ? Math.max(
+          attendanceMaxColumnIndex,
+          Math.min(sheetColumnCount - 1, googleSheetsMaxColumnIndex),
+        )
+        : attendanceMaxColumnIndex;
       const rowCount = sheet.gridProperties?.rowCount;
       if (
         typeof rowCount !== "number" || rowCount < 1
@@ -2750,7 +2763,7 @@ Deno.serve(async (request: Request) => {
       }
       if (
         typeof columnIndex !== "number" || !Number.isInteger(columnIndex) ||
-        columnIndex < 0 || columnIndex > attendanceMaxColumnIndex
+        columnIndex < 0 || columnIndex > attendanceColumnMaxIndex
       ) {
         throw new HttpError(400, "Choose a valid attendance column.");
       }
@@ -2761,8 +2774,11 @@ Deno.serve(async (request: Request) => {
         : "";
       const headerResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(sheetName, "A1:ZZ50")
-        }?valueRenderOption=UNFORMATTED_VALUE`,
+          sheetRange(
+            sheetName,
+            `A1:${spreadsheetColumnName(attendanceColumnMaxIndex)}50`,
+          )
+        }`,
       );
       const headerValues = Array.isArray(headerResult.values)
         ? headerResult.values as unknown[][]
@@ -2781,8 +2797,6 @@ Deno.serve(async (request: Request) => {
         : isShiftColumn
         ? "shift"
         : "astat";
-      const isCrossTrainingSheet =
-        normalizeHeader(sheetName) === "attendancecrosstraining";
       const fieldConfig = attendanceCrossTrainingFields.find(({ field }) =>
         field === attendanceField
       );
@@ -2792,12 +2806,16 @@ Deno.serve(async (request: Request) => {
         : null;
       if (
         fieldConfig &&
-        isCrossTrainingSheet &&
+        isGroupedAttendanceSheet &&
         requestedDateSerial !== null
       ) {
         for (
           let dateStartIndex = 23;
-          dateStartIndex <= 42;
+          dateStartIndex <= Math.min(
+            attendanceColumnMaxIndex - 2,
+            headerRow.length - 1,
+            subheaderRow.length - 3,
+          );
           dateStartIndex += 1
         ) {
           if (
@@ -2816,18 +2834,18 @@ Deno.serve(async (request: Request) => {
         ? columnIndex - fieldConfig.offset
         : -1;
       const hasDateHeader = groupStartColumnIndex >=
-        (isCrossTrainingSheet ? 23 : 5) &&
-        groupStartColumnIndex <= (isCrossTrainingSheet ? 42 : attendanceMaxColumnIndex) &&
-        groupStartColumnIndex + 2 <= attendanceMaxColumnIndex &&
+        (isGroupedAttendanceSheet ? 23 : 5) &&
+        groupStartColumnIndex + 2 <= attendanceColumnMaxIndex &&
         hasDateValue(headerRow[groupStartColumnIndex]);
       const hasMatchingSubheader = Boolean(fieldConfig) &&
         normalizeHeader(subheaderRow[columnIndex]) ===
           normalizeHeader(fieldConfig?.label);
       const isStructuredDateColumn = hasDateHeader && hasMatchingSubheader;
       const hasStructuredHeaderTemplate =
-        isCrossTrainingSheet &&
+        isGroupedAttendanceSheet &&
         headerRow.some((header, index) =>
-          index >= 23 && index <= 42 &&
+          index >= 23 &&
+          index + 2 <= attendanceColumnMaxIndex &&
           hasDateValue(header) &&
           attendanceCrossTrainingFields.every(({ label, offset }) =>
             normalizeHeader(subheaderRow[index + offset]) ===
@@ -2837,11 +2855,14 @@ Deno.serve(async (request: Request) => {
       let hasAttendanceSubheaderRow = hasStructuredHeaderTemplate;
       if (
         !hasAttendanceSubheaderRow &&
-        isCrossTrainingSheet
+        isGroupedAttendanceSheet
       ) {
         for (
           let index = 23;
-          index <= 42;
+          index <= Math.min(
+            attendanceColumnMaxIndex - 2,
+            subheaderRow.length - 3,
+          );
           index += 1
         ) {
           if (
@@ -2856,9 +2877,8 @@ Deno.serve(async (request: Request) => {
         }
       }
       const isLegacyDateColumn = attendanceField === "astat" &&
-        !hasAttendanceSubheaderRow &&
-        columnIndex >= (isCrossTrainingSheet ? 23 : 5) &&
-        columnIndex <= (isCrossTrainingSheet ? 42 : attendanceMaxColumnIndex) &&
+        columnIndex >= (isGroupedAttendanceSheet ? 23 : 5) &&
+        columnIndex <= attendanceColumnMaxIndex &&
         hasDateValue(headerRow[columnIndex]);
       const isDateColumn = Boolean(fieldConfig) &&
         (isStructuredDateColumn || isLegacyDateColumn);
@@ -2867,11 +2887,10 @@ Deno.serve(async (request: Request) => {
       const createDateHeader = !isShiftColumn && !isDateColumn &&
         Boolean(fieldConfig) &&
         groupStartColumnIndex >= 23 &&
-        groupStartColumnIndex <= 42 &&
-        groupStartColumnIndex + 2 <= attendanceMaxColumnIndex &&
+        groupStartColumnIndex + 2 <= attendanceColumnMaxIndex &&
         !hasCellData(headerRow[groupStartColumnIndex]) &&
         Boolean(attendanceDate) &&
-        isCrossTrainingSheet;
+        isGroupedAttendanceSheet;
       const insertSubheaderRow = createDateHeader &&
         !hasAttendanceSubheaderRow;
       if (
@@ -3780,17 +3799,40 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(sheetName) === "masterlisttemplate";
       const isAttendanceDashboard =
         normalizeHeader(assignment.category) === "attendance";
-      const range = sheetRange(
-        sheetName,
-        isSilMasterlist || isReportsSilMasterlist
-          ? "A1:AG10000"
-          : isAttendanceDashboard
-          ? "A1:ZZ10000"
-          : isReportsMasterlistTemplate || isReportsSeparatedSheet ||
-              isMasterlistTemplate
-          ? "A1:AQ10000"
-          : "A1:Z10000",
-      );
+      let rangeSuffix = isSilMasterlist || isReportsSilMasterlist
+        ? "A1:AG10000"
+        : isReportsMasterlistTemplate || isReportsSeparatedSheet ||
+            isMasterlistTemplate
+        ? "A1:AQ10000"
+        : "A1:Z10000";
+      if (isAttendanceDashboard) {
+        const sheetColumnCount = sheet.gridProperties?.columnCount;
+        const scanEndColumnIndex = typeof sheetColumnCount === "number"
+          ? Math.min(sheetColumnCount - 1, googleSheetsMaxColumnIndex)
+          : googleSheetsMaxColumnIndex;
+        const headerRange = sheetRange(
+          sheetName,
+          `A1:${spreadsheetColumnName(scanEndColumnIndex)}50`,
+        );
+        const headerResult = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${headerRange}`,
+        );
+        const headerValues = Array.isArray(headerResult.values)
+          ? headerResult.values as unknown[][]
+          : [];
+        let lastUsedColumnIndex = attendanceMaxColumnIndex;
+        headerValues.forEach((row) => {
+          if (!Array.isArray(row)) return;
+          row.forEach((cell, index) => {
+            if (hasCellData(cell)) {
+              lastUsedColumnIndex = Math.max(lastUsedColumnIndex, index);
+            }
+          });
+        });
+        rangeSuffix =
+          `A1:${spreadsheetColumnName(lastUsedColumnIndex)}10000`;
+      }
+      const range = sheetRange(sheetName, rangeSuffix);
       const masterlistTemplateName = normalizeHeader(assignment.category) === "masterlist"
         ? metadata.sheets?.find((item) =>
           normalizeHeader(item.properties?.title) === "masterlisttemplate"
