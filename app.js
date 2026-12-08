@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v138",
-  "./styles.css?v=pwa-v60",
+  "./app.js?v=pwa-v140",
+  "./styles.css?v=pwa-v61",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2914,6 +2914,10 @@ function renderTable() {
   els.tableSearchWrap.classList.toggle("hidden", isSummaryReport || isMom);
   els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
   els.tableCard.classList.toggle("reports-summary-table-card", isSummaryReport);
+  els.tableCard.classList.toggle(
+    "plantilla-cross-training-table",
+    isManningCrossTrainingSheet(),
+  );
   updateMemberReportVisibility();
   if (isMemberReport) {
     updateDashboardStats([]);
@@ -6049,16 +6053,6 @@ function getEmployeeSummaryColumns() {
     .filter((column) => column.index >= 0);
 }
 
-function getManningColumnsThroughCompleteAddress() {
-  const completeAddressIndex = state.headers.findIndex((header) =>
-    normalizeHeader(header) === "completeaddress"
-  );
-  if (completeAddressIndex < 0) return getEmployeeSummaryColumns();
-  return state.headers
-    .slice(0, completeAddressIndex + 1)
-    .map((label, index) => ({ index, label }));
-}
-
 function getVisibleColumns() {
   if (isSilMasterlistSheet() || isReportsSilSheet()) {
     return getSilColumns().filter((column) => column.index >= 0);
@@ -6079,7 +6073,7 @@ function getVisibleColumns() {
     state.activeDashboard === "manning" &&
     !isManningConsolidatedSheet()
   ) {
-    return getManningColumnsThroughCompleteAddress();
+    return getEmployeeSummaryColumns();
   }
   if (!isEmployeeSummarySheet()) {
     return state.headers.map((label, index) => ({ index, label }));
@@ -6351,6 +6345,13 @@ function editableFieldName(header) {
   return field === "postingnonposting" ? "posting" : field;
 }
 
+function getPlantillaDetailsCutoffIndex() {
+  if (state.activeDashboard !== "manning") return -1;
+  return state.headers.findIndex((header) =>
+    normalizeHeader(header) === "completeaddress"
+  );
+}
+
 function openDetailsDrawer(rowIndex) {
   const isTardinessSummary = isTardinessSummaryDashboard();
   if (!isEmployeeSummarySheet() && !isTardinessSummary) return;
@@ -6396,7 +6397,9 @@ function openDetailsDrawer(rowIndex) {
     ? new Set(TARDINESS_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
     : new Set(["empcode", "fullname", "lastday", "transferstatus"]);
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
+  const detailsCutoffIndex = getPlantillaDetailsCutoffIndex();
   state.headers.forEach((header, index) => {
+    if (detailsCutoffIndex >= 0 && index > detailsCutoffIndex) return;
     const normalizedHeader = normalizeHeader(header);
     if (hiddenColumns.has(normalizedHeader) || /^no\d*$/.test(normalizedHeader) || String(header).trim() === "%") return;
     const item = document.createElement("div");
