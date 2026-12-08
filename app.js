@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v168",
+  "./app.js?v=pwa-v169",
   "./styles.css?v=pwa-v72",
   "./login-background.svg",
   "./login.html",
@@ -6695,7 +6695,8 @@ function getAreaAssignmentColumnIndex() {
 }
 
 function getSectionFilterColumnIndex() {
-  return isMainFileSource()
+  const isGroupedAttendanceSheet = isAttendanceGroupedDateSheet();
+  return isMainFileSource() && !isGroupedAttendanceSheet
     ? getAreaAssignmentColumnIndex()
     : -1;
 }
