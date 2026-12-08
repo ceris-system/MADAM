@@ -56,7 +56,12 @@ body {
 
 .brand-mark svg { width: 20px; fill: var(--navy); }
 
-.nav { margin-top: 34px; }
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 34px;
+}
 
 .nav-item {
   width: 100%;
