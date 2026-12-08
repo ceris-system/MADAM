@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v169",
+  "./app.js?v=pwa-v170",
   "./styles.css?v=pwa-v72",
   "./login-background.svg",
   "./login.html",
@@ -54,6 +54,14 @@ const MASTERLIST_SUMMARY_COLUMNS = [
   { label: "DATE HIRED", aliases: ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"] },
   { label: "EMP STATUS", aliases: ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"] }
 ];
+const MASTERLIST_READ_ONLY_COLUMNS = [
+  { label: "AGING", aliases: ["AGING"] },
+  { label: "TENURE", aliases: ["TENURE"] },
+  { label: "MIKA STATUS", aliases: ["MIKA STATUS"] },
+  { label: "G_TYPE", aliases: ["G_TYPE"] },
+  { label: "AGE", aliases: ["AGE"] },
+  { label: "MONTH OF LAST DAY", aliases: ["MONTH OF LAST DAY"] },
+];
 const MASTERLIST_NEW_ENTRY_FIELDS = [
   { label: "EMPCODE", aliases: ["empcode"] },
   { label: "FULL NAME", aliases: ["fullname"] },
@@ -91,15 +99,10 @@ const MASTERLIST_EDIT_FIELDS = [
   ["DATE OF INTERNAL REFRESHER (2ND) INCLUDE MMC TRAINING"],
   ["DATE OF MMC REFRESHER (1ST)"],
   ["DATE OF MMC REFRESHER (2ND)"],
-  ["AGING"],
   ["MONTH OF HIRED"],
   ["D_REG"],
-  ["TENURE"],
-  ["MIKA STATUS"],
   ["CONTACT NUMBER"],
   ["D_BIRTH"],
-  ["G_TYPE"],
-  ["AGE"],
   ["SEX"],
   ["CIVILSTAT"],
   ["COMPLETE ADDRESS"],
@@ -109,7 +112,6 @@ const MASTERLIST_EDIT_FIELDS = [
 const MASTERLIST_INACTIVE_EDIT_FIELDS = [
   { label: "LAST DAY", aliases: ["lastday"] },
   { label: "REASON", aliases: ["reason"] },
-  { label: "MONTH OF LAST DAY", aliases: ["monthoflastday"] },
   { label: "REASON DETAILED", aliases: ["reasondetailed"] },
   { label: "DOCUMENT STATUS", aliases: ["documentstatus"] },
   { label: "LACKING", aliases: ["lacking"] },
@@ -6152,7 +6154,11 @@ async function signOut() {
 }
 
 function getMasterlistColumns() {
-  return getMappedColumns(MASTERLIST_SUMMARY_COLUMNS);
+  const columns = getMappedColumns(MASTERLIST_SUMMARY_COLUMNS);
+  if (!isMasterlistTemplateSheet()) return columns;
+  const readOnlyColumns = getMappedColumns(MASTERLIST_READ_ONLY_COLUMNS)
+    .filter((column) => column.index >= 0);
+  return [...columns, ...readOnlyColumns];
 }
 
 function getTardinessSummaryColumns() {
