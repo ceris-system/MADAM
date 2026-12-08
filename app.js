@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v167",
+  "./app.js?v=pwa-v168",
   "./styles.css?v=pwa-v72",
   "./login-background.svg",
   "./login.html",
@@ -328,6 +328,11 @@ const ATTENDANCE_CROSS_TRAINING_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
   { field: "remarks", label: "REMARKS", offset: 2 },
+];
+const ATTENDANCE_RELIEVER_FIELDS = [
+  { field: "astat", label: "A.STAT", offset: 0 },
+  { field: "areaofreliever", label: "AREA OF RELIEVER", offset: 1 },
+  { field: "nameofreliever", label: "NAME OF RELIEVER", offset: 2 },
 ];
 const TARDINESS_SUMMARY_COLUMNS = [
   { label: "MONTH", aliases: ["MONTH"] },
@@ -4061,7 +4066,7 @@ async function saveAttendanceCell(
         if (headerRow) headerRow[dateStartColumnIndex] = dateLabel;
         const subheaderRow = state.rawRows[state.headerRowNumber];
         if (subheaderRow) {
-          ATTENDANCE_CROSS_TRAINING_FIELDS.forEach(({ label, offset }) => {
+          getAttendanceDateFields().forEach(({ label, offset }) => {
             subheaderRow[dateStartColumnIndex + offset] = label;
           });
         }
@@ -6179,13 +6184,19 @@ function isAttendanceGroupedDateSheet() {
     );
 }
 
+function getAttendanceDateFields() {
+  return normalizeHeader(state.sheetName) === "attendancereliever"
+    ? ATTENDANCE_RELIEVER_FIELDS
+    : ATTENDANCE_CROSS_TRAINING_FIELDS;
+}
+
 function getAttendanceDateSubheaderRowNumber() {
   if (!isAttendanceGroupedDateSheet() || !state.headerRowNumber) return -1;
   const groupedDate = getStructuredAttendanceDateGroups()[0];
   if (groupedDate) return groupedDate.subheaderRowNumber;
   const subheaderRow = state.rawRows[state.headerRowNumber] || [];
   const hasDateSubheaders = getAttendanceDateColumns().some(({ index }) =>
-    ATTENDANCE_CROSS_TRAINING_FIELDS.every(({ label, offset }) =>
+    getAttendanceDateFields().every(({ label, offset }) =>
       normalizeHeader(subheaderRow[index + offset]) === normalizeHeader(label)
     )
   );
@@ -6199,7 +6210,7 @@ function getAttendanceDateSubheaderRowNumber() {
     },
     (_, offset) => offset + ATTENDANCE_DATE_COLUMN_START_INDEX,
   ).some((index) =>
-    ATTENDANCE_CROSS_TRAINING_FIELDS.every(({ label, offset }) =>
+    getAttendanceDateFields().every(({ label, offset }) =>
       normalizeHeader(subheaderRow[index + offset]) === normalizeHeader(label)
     )
   );
@@ -6276,7 +6287,8 @@ function getStructuredAttendanceDateGroups() {
       const label = String(dateRow[index] ?? rawValue ?? "");
       const date = parseAttendanceDateHeader(dateRow[index], rawValue);
       if (!date) continue;
-      const hasDateSubheaders = ATTENDANCE_CROSS_TRAINING_FIELDS.every(
+      const attendanceDateFields = getAttendanceDateFields();
+      const hasDateSubheaders = attendanceDateFields.every(
         ({ label, offset }) =>
           normalizeHeader(subheaderRow[index + offset]) ===
             normalizeHeader(label),
@@ -6289,7 +6301,7 @@ function getStructuredAttendanceDateGroups() {
         date,
         isoDate: date.toISOString().slice(0, 10),
         subheaderRowNumber: rowIndex + 2,
-        columns: ATTENDANCE_CROSS_TRAINING_FIELDS.map((field) => ({
+        columns: attendanceDateFields.map((field) => ({
           label,
           rawValue,
           index: index + field.offset,

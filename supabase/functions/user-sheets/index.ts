@@ -55,6 +55,11 @@ const attendanceCrossTrainingFields = [
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
   { field: "remarks", label: "REMARKS", offset: 2 },
 ];
+const attendanceRelieverFields = [
+  { field: "astat", label: "A.STAT", offset: 0 },
+  { field: "areaofreliever", label: "AREA OF RELIEVER", offset: 1 },
+  { field: "nameofreliever", label: "NAME OF RELIEVER", offset: 2 },
+];
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
@@ -2743,10 +2748,14 @@ Deno.serve(async (request: Request) => {
     if (action === "attendanceCellUpdate") {
       let columnIndex = body.columnIndex;
       let value = body.value;
-      const isGroupedAttendanceSheet = [
-        "attendancecrosstraining",
-        "attendancereliever",
-      ].includes(normalizeHeader(sheetName));
+      const normalizedSheetName = normalizeHeader(sheetName);
+      const isAttendanceRelieverSheet =
+        normalizedSheetName === "attendancereliever";
+      const isGroupedAttendanceSheet = isAttendanceRelieverSheet ||
+        normalizedSheetName === "attendancecrosstraining";
+      const attendanceFields = isAttendanceRelieverSheet
+        ? attendanceRelieverFields
+        : attendanceCrossTrainingFields;
       const sheetColumnCount = sheet.gridProperties?.columnCount;
       const attendanceColumnMaxIndex = isGroupedAttendanceSheet &&
           typeof sheetColumnCount === "number"
@@ -2797,7 +2806,7 @@ Deno.serve(async (request: Request) => {
         : isShiftColumn
         ? "shift"
         : "astat";
-      const fieldConfig = attendanceCrossTrainingFields.find(({ field }) =>
+      const fieldConfig = attendanceFields.find(({ field }) =>
         field === attendanceField
       );
       const subheaderRow = headerValues[attendanceHeader.rowNumber] || [];
@@ -2847,7 +2856,7 @@ Deno.serve(async (request: Request) => {
           index >= 23 &&
           index + 2 <= attendanceColumnMaxIndex &&
           hasDateValue(header) &&
-          attendanceCrossTrainingFields.every(({ label, offset }) =>
+          attendanceFields.every(({ label, offset }) =>
             normalizeHeader(subheaderRow[index + offset]) ===
               normalizeHeader(label)
           )
@@ -2866,7 +2875,7 @@ Deno.serve(async (request: Request) => {
           index += 1
         ) {
           if (
-            attendanceCrossTrainingFields.every(({ label, offset }) =>
+            attendanceFields.every(({ label, offset }) =>
               normalizeHeader(subheaderRow[index + offset]) ===
                 normalizeHeader(label)
             )
@@ -2899,7 +2908,7 @@ Deno.serve(async (request: Request) => {
       ) {
         throw new HttpError(
           400,
-          "Only SHIFT and the A.STAT, AREA OF CROSS TRAIN, or REMARKS date columns can be edited.",
+          "Only SHIFT and the date fields defined on this attendance sheet can be edited.",
         );
       }
       if (isDateColumn) {
@@ -2996,7 +3005,7 @@ Deno.serve(async (request: Request) => {
             "Cannot create this date group because its header columns already contain data.",
           );
         }
-        const conflictingSubheader = attendanceCrossTrainingFields.some(
+        const conflictingSubheader = attendanceFields.some(
           ({ label, offset }) => {
             const existing = subheaderRow[groupStartColumnIndex + offset];
             return hasCellData(existing) &&
@@ -3156,7 +3165,7 @@ Deno.serve(async (request: Request) => {
               endColumnIndex: groupEndColumnIndex + 1,
             },
             rows: [{
-              values: attendanceCrossTrainingFields.map(({ label }) => ({
+              values: attendanceFields.map(({ label }) => ({
                 userEnteredValue: { stringValue: label },
               })),
             }],
