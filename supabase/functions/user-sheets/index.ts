@@ -785,6 +785,7 @@ function plantillaColumnIndex(
   table: EmployeeTable,
   aliases: string[],
   label: string,
+  sheetLabel = "ATTENDANCE CROSS TRAINING",
 ): number {
   const normalizedAliases = new Set(aliases.map(normalizeHeader));
   const matches = table.headers.flatMap((header, index) =>
@@ -793,10 +794,29 @@ function plantillaColumnIndex(
   if (matches.length !== 1) {
     throw new HttpError(
       400,
-      `The ATTENDANCE CROSS TRAINING tab must contain exactly one ${label} column.`,
+      `The ${sheetLabel} tab must contain exactly one ${label} column.`,
     );
   }
   return matches[0];
+}
+
+function optionalPlantillaColumnIndex(
+  table: EmployeeTable,
+  aliases: string[],
+  label: string,
+  sheetLabel: string,
+): number {
+  const normalizedAliases = new Set(aliases.map(normalizeHeader));
+  const matches = table.headers.flatMap((header, index) =>
+    normalizedAliases.has(normalizeHeader(header)) ? [index] : []
+  );
+  if (matches.length > 1) {
+    throw new HttpError(
+      400,
+      `The ${sheetLabel} tab must contain at most one ${label} column.`,
+    );
+  }
+  return matches[0] ?? -1;
 }
 
 function findMikaEmployee(
@@ -1524,6 +1544,9 @@ Deno.serve(async (request: Request) => {
         "plantillaRowAppend",
         "plantillaRowUpdate",
         "plantillaRowDelete",
+        "attendanceRelieverRowAppend",
+        "attendanceRelieverRowUpdate",
+        "attendanceRelieverRowDelete",
         "attendanceCellUpdate",
         "tardinessRowUpdate",
         "tardinessRowAppend",
@@ -1768,6 +1791,23 @@ Deno.serve(async (request: Request) => {
         "Row editing is only available on the MAIN FILE ATTENDANCE CROSS TRAINING tab.",
       );
     }
+    const isPlantillaAttendanceRelieverSheet =
+      normalizeHeader(assignment.category) === "manning" &&
+      normalizeHeader(assignment.spreadsheet_name) === "mainfile" &&
+      normalizeHeader(sheetName) === "attendancereliever";
+    if (
+      [
+        "attendanceRelieverRowAppend",
+        "attendanceRelieverRowUpdate",
+        "attendanceRelieverRowDelete",
+      ].includes(action) &&
+      !isPlantillaAttendanceRelieverSheet
+    ) {
+      throw new HttpError(
+        403,
+        "Row editing is only available on the MAIN FILE ATTENDANCE RELIEVER tab.",
+      );
+    }
     if (action === "mikaDataReplace") {
       const uploadRows = validateMikaUploadRows(body.rows);
       const targetMetadata = await getDashboardSpreadsheet(
@@ -1859,6 +1899,213 @@ Deno.serve(async (request: Request) => {
 
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
+
+    if (
+      action === "attendanceRelieverRowAppend" ||
+      action === "attendanceRelieverRowUpdate" ||
+      action === "attendanceRelieverRowDelete"
+    ) {
+      const sheetLabel = "ATTENDANCE RELIEVER";
+      const table = await getEmployeeTable(
+        spreadsheetId,
+        sheetName,
+        "A1:ZZ10000",
+      );
+      const empCodeColumnIndex = plantillaColumnIndex(
+        table,
+        ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+        "EMPCODE",
+        sheetLabel,
+      );
+      const fullNameColumnIndex = plantillaColumnIndex(
+        table,
+        ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
+        "FULL NAME",
+        sheetLabel,
+      );
+      const areaColumnIndex = plantillaColumnIndex(
+        table,
+        ["AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "AREA", "SECTION"],
+        "AREA ASSIGNMENT/SECTION",
+        sheetLabel,
+      );
+      const positionColumnIndex = plantillaColumnIndex(
+        table,
+        ["POSITION"],
+        "POSITION",
+        sheetLabel,
+      );
+      const statusColumnIndex = optionalPlantillaColumnIndex(
+        table,
+        ["STATUS"],
+        "STATUS",
+        sheetLabel,
+      );
+      const postingColumnIndex = optionalPlantillaColumnIndex(
+        table,
+        ["POSTING/NON-POSTING", "POSTING"],
+        "POSTING/NON-POSTING",
+        sheetLabel,
+      );
+      const editableColumnIndexes = new Map<string, number>([
+        ["areaassignmentsection", areaColumnIndex],
+        ["position", positionColumnIndex],
+      ]);
+      if (statusColumnIndex >= 0) {
+        editableColumnIndexes.set("status", statusColumnIndex);
+      }
+      if (postingColumnIndex >= 0) {
+        editableColumnIndexes.set("posting", postingColumnIndex);
+      }
+
+      if (action === "attendanceRelieverRowAppend") {
+        const changes = parsePlantillaRowChanges(
+          body.changes,
+          new Set([
+            "empcode",
+            "fullname",
+            ...editableColumnIndexes.keys(),
+          ]),
+        );
+        const valueFor = (field: string) =>
+          changes.find((change) => change.field === field)?.value || "";
+        const empCode = requireEmployeeCode(valueFor("empcode"));
+        const fullname = valueFor("fullname");
+        const area = valueFor("areaassignmentsection");
+        const position = valueFor("position");
+        const status = valueFor("status");
+        const posting = valueFor("posting");
+        if (
+          !fullname ||
+          !area ||
+          !position ||
+          (statusColumnIndex >= 0 && !status) ||
+          (postingColumnIndex >= 0 && !posting)
+        ) {
+          throw new HttpError(
+            400,
+            "FULL NAME, AREA ASSIGNMENT/SECTION, POSITION, and any available STATUS or POSTING fields are required.",
+          );
+        }
+        if (matchingEmployeeRows(table, empCode).length) {
+          throw new HttpError(409, "That EMPCODE is already in use.");
+        }
+        const rowIndex = table.values.length;
+        const rowCount = sheet.gridProperties?.rowCount;
+        if (typeof rowCount !== "number") {
+          throw new HttpError(
+            500,
+            "Could not determine the ATTENDANCE RELIEVER tab row count.",
+          );
+        }
+        const requests: Record<string, unknown>[] = [];
+        if (rowIndex >= rowCount) {
+          requests.push({
+            appendDimension: {
+              sheetId: sheet.sheetId,
+              dimension: "ROWS",
+              length: rowIndex - rowCount + 1,
+            },
+          });
+        }
+        const valuesToWrite: Array<[number, string]> = [
+          [empCodeColumnIndex, empCode],
+          [fullNameColumnIndex, fullname],
+          [areaColumnIndex, area],
+          [positionColumnIndex, position],
+        ];
+        if (statusColumnIndex >= 0) {
+          valuesToWrite.push([statusColumnIndex, status]);
+        }
+        if (postingColumnIndex >= 0) {
+          valuesToWrite.push([postingColumnIndex, posting]);
+        }
+        for (const [columnIndex, value] of valuesToWrite) {
+          requests.push({
+            updateCells: {
+              range: {
+                sheetId: sheet.sheetId,
+                startRowIndex: rowIndex,
+                endRowIndex: rowIndex + 1,
+                startColumnIndex: columnIndex,
+                endColumnIndex: columnIndex + 1,
+              },
+              rows: [{ values: [{ userEnteredValue: { stringValue: value } }] }],
+              fields: "userEnteredValue",
+            },
+          });
+        }
+        const result = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          { method: "POST", body: JSON.stringify({ requests }) },
+        );
+        return jsonResponse({ ...result, rowNumber: rowIndex + 1 });
+      }
+
+      if (action === "attendanceRelieverRowUpdate") {
+        const changes = parsePlantillaRowChanges(
+          body.changes,
+          new Set(editableColumnIndexes.keys()),
+        );
+        if (changes.some((change) => !change.value)) {
+          throw new HttpError(400, "A selected employee field cannot be blank.");
+        }
+        const empCode = requireEmployeeCode(body.empCode);
+        const rowIndex = uniqueEmployeeRow(table, empCode);
+        const requests = changes.map((change) => {
+          const columnIndex = editableColumnIndexes.get(change.field);
+          if (columnIndex === undefined) {
+            throw new HttpError(400, "Choose valid employee fields.");
+          }
+          return {
+            updateCells: {
+              range: {
+                sheetId: sheet.sheetId,
+                startRowIndex: rowIndex,
+                endRowIndex: rowIndex + 1,
+                startColumnIndex: columnIndex,
+                endColumnIndex: columnIndex + 1,
+              },
+              rows: [{
+                values: [{
+                  userEnteredValue: { stringValue: change.value },
+                }],
+              }],
+              fields: "userEnteredValue",
+            },
+          };
+        });
+        const result = requests.length
+          ? await googleApi(
+            `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+            { method: "POST", body: JSON.stringify({ requests }) },
+          )
+          : { unchanged: true };
+        return jsonResponse(result);
+      }
+
+      const empCode = requireEmployeeCode(body.empCode);
+      const rowIndex = uniqueEmployeeRow(table, empCode);
+      const result = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            requests: [{
+              deleteDimension: {
+                range: {
+                  sheetId: sheet.sheetId,
+                  dimension: "ROWS",
+                  startIndex: rowIndex,
+                  endIndex: rowIndex + 1,
+                },
+              },
+            }],
+          }),
+        },
+      );
+      return jsonResponse(result);
+    }
 
     if (
       action === "plantillaRowAppend" ||

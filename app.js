@@ -796,8 +796,21 @@ els.rowFields.addEventListener("input", (event) => {
     event.target.dataset.field === "empcode"
   ) {
     event.target.value = event.target.value.toUpperCase();
+    event.target.removeAttribute("aria-invalid");
     scheduleRowEmployeeLookup(event.target);
   }
+});
+els.rowFields.addEventListener("focusout", (event) => {
+  const control = event.target;
+  if (
+    !(control instanceof HTMLInputElement) ||
+    control.dataset.field !== "empcode" ||
+    state.editingEmpCode !== null
+  ) return;
+  const value = control.value.trim();
+  if (!duplicateEmployeeCodeExists(value)) return;
+  showDuplicateEmployeeCodeNotice(control, value);
+  clearDuplicateEmployeeCode(control);
 });
 document.querySelector("#cancelRowButton").addEventListener("click", () => els.rowDialog.close());
 document.querySelector("#closeRowDialogButton").addEventListener("click", () => els.rowDialog.close());
@@ -1360,7 +1373,9 @@ async function loadManningReferenceEmployees(dataLoadId) {
   state.manningReferenceIncompleteCodes = [];
   state.manningReferenceAreaOptions = [];
   state.manningReferencePositionOptions = [];
-  if (!isManningCrossTrainingSheet()) return;
+  const isCrossTraining = isManningCrossTrainingSheet();
+  const isAttendanceReliever = isManningAttendanceRelieverSheet();
+  if (!isCrossTraining && !isAttendanceReliever) return;
 
   const referenceSource = getManningReferenceSource();
   const referenceSheetName = referenceSource?.allowedSheets.find((name) =>
@@ -1423,6 +1438,8 @@ async function loadManningReferenceEmployees(dataLoadId) {
   });
   state.manningReferenceAreaOptions = [...areas.values()];
   state.manningReferencePositionOptions = [...positions.values()];
+
+  if (isAttendanceReliever) return;
 
   const targetEmpCodeIndexes = state.headers.flatMap((header, index) =>
     ["empcode", "employeecode"].includes(normalizeHeader(header))
@@ -4473,6 +4490,7 @@ async function saveMikaUpload(event) {
 async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   const isMasterlist = isMasterlistTemplateSheet();
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
+  const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
   const isEditing = Number.isInteger(rowIndex);
   const isMasterlistEntry = isMasterlist && !isEditing;
   const isMasterlistInactiveEdit = isMasterlist && isEditing &&
@@ -4484,7 +4502,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     !isMasterlistEdit &&
     !isMasterlistInactiveEdit
   ) {
-    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, or MASTERLIST TEMPLATE sheet.");
+    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, or MASTERLIST TEMPLATE sheet.");
     return;
   }
   if (!state.headers.length || state.openingRow || state.savingRow) {
@@ -4500,6 +4518,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   if (empCodeColumns.length !== 1) {
     toast(isMasterlist
       ? "The MASTERLIST TEMPLATE sheet must contain exactly one EMPCODE column."
+      : isPlantillaAttendanceReliever
+      ? "The ATTENDANCE RELIEVER tab must contain exactly one EMPCODE column."
       : "The MANNING tab must contain exactly one EMPCODE column.");
     return;
   }
@@ -4571,7 +4591,14 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
         sheetName: state.sheetName,
       });
       headers = result.headers;
-    } else if (!isEditing && !isPlantillaCrossTraining) {
+    } else if (isPlantillaAttendanceReliever) {
+      options = {
+        areaAssignments: state.manningReferenceAreaOptions,
+        positions: state.manningReferencePositionOptions,
+      };
+    } else if (
+      (!isEditing && !isPlantillaCrossTraining)
+    ) {
       options = await api("options");
     }
     const physicalRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
@@ -4613,6 +4640,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
         }
       }
       renderPlantillaCrossTrainingFields(formRow, isEditing);
+    } else if (isPlantillaAttendanceReliever) {
+      renderPlantillaAttendanceRelieverFields(row, isEditing, options);
     } else {
       renderEmployeeFields(row, rawRow, options, isEditing, headers, masterlistMode);
     }
@@ -4709,26 +4738,6 @@ function renderEmployeeFields(
       control.maxLength = 100;
       control.required = true;
       control.value = currentValue;
-      if (!isEditing) {
-        control.addEventListener("input", () => {
-          control.removeAttribute("aria-invalid");
-          control.dataset.duplicateNotified = "";
-        });
-        control.addEventListener("blur", () => {
-          const value = control.value.trim();
-          if (!duplicateEmployeeCodeExists(value)) return;
-          control.setAttribute("aria-invalid", "true");
-          if (control.dataset.duplicateNotified !== value) {
-            control.dataset.duplicateNotified = value;
-            showNoticeModal(
-              `EMPCODE "${value}" already exists. Data will not be saved.`,
-              "Duplicate EMPCODE",
-              () => clearDuplicateEmployeeCode(control),
-            );
-            clearDuplicateEmployeeCode(control);
-          }
-        });
-      }
     } else if (
       isMasterlistForm &&
       ["area", "areaassignmentsection", "areaassignment", "section"].includes(field)
@@ -4879,7 +4888,6 @@ function renderPlantillaCrossTrainingFields(row, isEditing) {
       field: "empcode",
       label: "EMPCODE",
       aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
-      type: "text",
     },
     {
       field: "status",
@@ -4951,11 +4959,6 @@ function renderPlantillaCrossTrainingFields(row, isEditing) {
       control.value = value;
       control.readOnly = isEditing;
       control.required = !isEditing;
-      if (!isEditing) {
-        control.addEventListener("input", () =>
-          scheduleRowEmployeeLookup(control)
-        );
-      }
     } else {
       control = createSelectControl(
         options,
@@ -5003,6 +5006,141 @@ function renderPlantillaCrossTrainingFields(row, isEditing) {
   els.rowFields.appendChild(fullNameInput);
 }
 
+function renderPlantillaAttendanceRelieverFields(row, isEditing, options) {
+  const findColumn = (aliases, label, required = true) => {
+    const aliasSet = new Set(aliases.map(normalizeHeader));
+    const indexes = state.headers.flatMap((header, index) =>
+      aliasSet.has(normalizeHeader(header)) ? [index] : []
+    );
+    if (indexes.length > 1 || (required && indexes.length !== 1)) {
+      throw new Error(
+        `The ATTENDANCE RELIEVER tab must contain ${required ? "exactly one" : "at most one"} ${label} column.`,
+      );
+    }
+    return indexes[0] ?? -1;
+  };
+  const fieldDefinitions = [
+    {
+      field: "empcode",
+      label: "EMPCODE",
+      aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+      type: "text",
+    },
+    {
+      field: "areaassignmentsection",
+      label: "AREA ASSIGNMENT/SECTION",
+      aliases: ["AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "AREA", "SECTION"],
+      options: getDashboardDropdownOptionValues(
+        "areaassignmentsection",
+        options.areaAssignments || state.manningReferenceAreaOptions,
+      ),
+      placeholder: "Select area assignment",
+    },
+    {
+      field: "position",
+      label: "POSITION",
+      aliases: ["POSITION"],
+      options: getDashboardDropdownOptionValues(
+        "position",
+        options.positions || state.manningReferencePositionOptions,
+      ),
+      placeholder: "Select position",
+    },
+  ];
+  const statusIndex = findColumn(["STATUS"], "STATUS", false);
+  if (statusIndex >= 0) {
+    fieldDefinitions.splice(1, 0, {
+      field: "status",
+      label: "STATUS",
+      aliases: ["STATUS"],
+      options: getDashboardDropdownOptionValues(
+        "status",
+        ["ACTIVE", "INACTIVE", "AWOL"],
+      ),
+      placeholder: "Select status",
+      normalizeChoice: true,
+    });
+  }
+  const postingIndex = findColumn(
+    ["POSTING/NON-POSTING", "POSTING"],
+    "POSTING/NON-POSTING",
+    false,
+  );
+  if (postingIndex >= 0) {
+    fieldDefinitions.splice(statusIndex >= 0 ? 2 : 1, 0, {
+      field: "posting",
+      label: "POSTING/NON-POSTING",
+      aliases: ["POSTING/NON-POSTING", "POSTING"],
+      options: getDashboardDropdownOptionValues(
+        "posting",
+        ["POSTING", "NON-POSTING"],
+      ),
+      placeholder: "Select posting",
+      normalizeChoice: true,
+    });
+  }
+
+  fieldDefinitions.forEach(({
+    field,
+    label,
+    aliases,
+    options: fieldOptions,
+    placeholder,
+    normalizeChoice,
+  }) => {
+    const index = findColumn(aliases, label);
+    const value = String(row[index] ?? "");
+    let control;
+    if (field === "empcode") {
+      control = document.createElement("input");
+      control.type = "text";
+      control.maxLength = 100;
+      control.value = value;
+      control.readOnly = isEditing;
+      control.required = !isEditing;
+    } else {
+      control = createSelectControl(
+        fieldOptions,
+        value,
+        placeholder,
+        Boolean(normalizeChoice),
+        field,
+      );
+      control.required = true;
+    }
+    control.autocomplete = "off";
+    control.name = `column-${index}`;
+    control.dataset.field = field;
+    control.dataset.originalValue = value;
+    const labelElement = document.createElement("label");
+    labelElement.textContent = state.headers[index] || label;
+    labelElement.appendChild(field === "empcode"
+      ? control
+      : addDropdownOptionEditor(control, field, label));
+    if (field === "empcode" && !isEditing) {
+      const preview = document.createElement("span");
+      preview.className = "form-message employee-lookup-name hidden";
+      preview.dataset.employeeLookupName = "";
+      labelElement.appendChild(preview);
+    }
+    els.rowFields.appendChild(labelElement);
+  });
+
+  if (!isEditing) {
+    const fullNameIndex = findColumn(
+      ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
+      "FULL NAME",
+    );
+    const fullNameInput = document.createElement("input");
+    fullNameInput.type = "hidden";
+    fullNameInput.dataset.field = "fullname";
+    fullNameInput.dataset.originalValue = "";
+    fullNameInput.value = "";
+    fullNameInput.name = `column-${fullNameIndex}`;
+    els.rowFields.appendChild(fullNameInput);
+  }
+}
+
 function duplicateEmployeeCodeExists(value) {
   const empCode = String(value ?? "").trim().toUpperCase();
   if (!empCode) return false;
@@ -5012,10 +5150,18 @@ function duplicateEmployeeCodeExists(value) {
   );
 }
 
+function showDuplicateEmployeeCodeNotice(control, value) {
+  control.setAttribute("aria-invalid", "true");
+  showNoticeModal(
+    `EMPCODE "${value.trim()}" already exists. Data will not be saved.`,
+    "Duplicate EMPCODE",
+    () => clearDuplicateEmployeeCode(control),
+  );
+}
+
 function clearDuplicateEmployeeCode(control) {
   control.value = "";
   control.removeAttribute("aria-invalid");
-  control.dataset.duplicateNotified = "";
   control.focus();
 }
 
@@ -5592,6 +5738,7 @@ async function saveRow(event) {
   event.preventDefault();
   const isMasterlist = isMasterlistTemplateSheet();
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
+  const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
   const isMasterlistEntry = isMasterlist && state.editingEmpCode === null;
   const isMasterlistInactiveEdit = isMasterlist &&
     state.masterlistEditMode === "inactive";
@@ -5604,7 +5751,7 @@ async function saveRow(event) {
     !isMasterlistEdit &&
     !isMasterlistInactiveEdit
   ) {
-    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, or MASTERLIST TEMPLATE sheet.");
+    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, or MASTERLIST TEMPLATE sheet.");
     return;
   }
   if (state.savingRow) return;
@@ -5618,11 +5765,7 @@ async function saveRow(event) {
     return;
   }
   if (!isEditing && duplicateEmployeeCodeExists(empCodeControl.value)) {
-    showNoticeModal(
-      `EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`,
-      "Duplicate EMPCODE",
-      () => clearDuplicateEmployeeCode(empCodeControl),
-    );
+    showDuplicateEmployeeCodeNotice(empCodeControl, empCodeControl.value);
     return;
   }
   if (
@@ -5640,6 +5783,26 @@ async function saveRow(event) {
   ) {
     els.rowMessage.textContent =
       "Enter an EMPCODE, confirm its FULL NAME from MIKA, and select STATUS, POSTING, AREA, and POSITION before adding the row.";
+    els.rowMessage.classList.add("error");
+    els.rowMessage.classList.remove("hidden");
+    return;
+  }
+  if (
+    isPlantillaAttendanceReliever &&
+    !isEditing &&
+    [
+      "fullname",
+      "areaassignmentsection",
+      "position",
+      ...controls
+        .map((control) => control.dataset.field)
+        .filter((field) => ["status", "posting"].includes(field)),
+    ].some((field) =>
+      !controls.find((control) => control.dataset.field === field)?.value.trim()
+    )
+  ) {
+    els.rowMessage.textContent =
+      "Enter an EMPCODE, confirm its FULL NAME from MIKA, and select the available employee fields before adding the row.";
     els.rowMessage.classList.add("error");
     els.rowMessage.classList.remove("hidden");
     return;
@@ -5663,6 +5826,10 @@ async function saveRow(event) {
       ? isEditing
         ? "plantillaRowUpdate"
         : "plantillaRowAppend"
+      : isPlantillaAttendanceReliever
+      ? isEditing
+        ? "attendanceRelieverRowUpdate"
+        : "attendanceRelieverRowAppend"
       : isMasterlistEntry
       ? "masterlistRowAppend"
       : isMasterlistInactiveEdit
@@ -5724,11 +5891,7 @@ async function saveRow(event) {
     }
   } catch (error) {
     if (!isEditing && error.message === "That EMPCODE is already in use.") {
-      showNoticeModal(
-        `EMPCODE "${empCodeControl.value.trim()}" already exists. Data will not be saved.`,
-        "Duplicate EMPCODE",
-        () => clearDuplicateEmployeeCode(empCodeControl),
-      );
+      showDuplicateEmployeeCodeNotice(empCodeControl, empCodeControl.value);
       return;
     }
     const message = error.message || "Could not save this row.";
@@ -5749,8 +5912,9 @@ async function saveRow(event) {
 
 async function deleteRow(rowIndex) {
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
+  const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
   if (!canEditManningRows()) {
-    toast("Deleting is only available on the MANNING or ATTENDANCE CROSS TRAINING tab.");
+    toast("Deleting is only available on the MANNING, ATTENDANCE CROSS TRAINING, or ATTENDANCE RELIEVER tab.");
     return;
   }
   if (state.savingRow || state.deletingRow) return;
@@ -5768,7 +5932,11 @@ async function deleteRow(rowIndex) {
   state.deletingRow = true;
   try {
     await api(
-      isPlantillaCrossTraining ? "plantillaRowDelete" : "delete",
+      isPlantillaCrossTraining
+        ? "plantillaRowDelete"
+        : isPlantillaAttendanceReliever
+        ? "attendanceRelieverRowDelete"
+        : "delete",
       { sheetName: state.sheetName, empCode },
     );
     const refreshed = await loadSheetData();
@@ -6093,8 +6261,15 @@ function isManningCrossTrainingSheet() {
     normalizeHeader(state.sheetName) === "attendancecrosstraining";
 }
 
+function isManningAttendanceRelieverSheet() {
+  return state.activeDashboard === "manning" &&
+    normalizeHeader(getActiveSource()?.spreadsheetName) === "mainfile" &&
+    normalizeHeader(state.sheetName) === "attendancereliever";
+}
+
 function canEditManningRows() {
-  return isManningSheet() || isManningCrossTrainingSheet();
+  return isManningSheet() || isManningCrossTrainingSheet() ||
+    isManningAttendanceRelieverSheet();
 }
 
 function getManningReferenceSource() {
@@ -6319,7 +6494,8 @@ function isConsolidatedSheet() {
 
 function isEmployeeSummarySheet() {
   return isManningSheet() || isManningCrossTrainingSheet() ||
-    isMasterlistDashboard() || isConsolidatedSheet();
+    isManningAttendanceRelieverSheet() || isMasterlistDashboard() ||
+    isConsolidatedSheet();
 }
 
 function isTardinessSummaryDashboard() {
