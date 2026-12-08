@@ -764,6 +764,8 @@ function parsePlantillaRowChanges(
     const canonicalField = ["area", "areaassignment", "section"]
       .includes(field)
       ? "areaassignmentsection"
+      : field === "postingnonposting"
+      ? "posting"
       : field;
     if (
       !allowedFields.has(canonicalField) ||
@@ -1878,6 +1880,16 @@ Deno.serve(async (request: Request) => {
         ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
         "FULL NAME",
       );
+      const statusColumnIndex = plantillaColumnIndex(
+        table,
+        ["STATUS"],
+        "STATUS",
+      );
+      const postingColumnIndex = plantillaColumnIndex(
+        table,
+        ["POSTING/NON-POSTING", "POSTING"],
+        "POSTING/NON-POSTING",
+      );
       const areaColumnIndex = plantillaColumnIndex(
         table,
         ["AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "AREA", "SECTION"],
@@ -1895,6 +1907,8 @@ Deno.serve(async (request: Request) => {
           new Set([
             "empcode",
             "fullname",
+            "status",
+            "posting",
             "areaassignmentsection",
             "position",
           ]),
@@ -1903,12 +1917,14 @@ Deno.serve(async (request: Request) => {
           changes.find((change) => change.field === field)?.value || "";
         const empCode = requireEmployeeCode(valueFor("empcode"));
         const fullname = valueFor("fullname");
+        const status = valueFor("status");
+        const posting = valueFor("posting");
         const area = valueFor("areaassignmentsection");
         const position = valueFor("position");
-        if (!fullname || !area || !position) {
+        if (!fullname || !status || !posting || !area || !position) {
           throw new HttpError(
             400,
-            "FULL NAME, AREA ASSIGNMENT/SECTION, and POSITION are required.",
+            "FULL NAME, STATUS, POSTING/NON-POSTING, AREA ASSIGNMENT/SECTION, and POSITION are required.",
           );
         }
         if (matchingEmployeeRows(table, empCode).length) {
@@ -1935,6 +1951,8 @@ Deno.serve(async (request: Request) => {
         for (const [columnIndex, value] of [
           [empCodeColumnIndex, empCode],
           [fullNameColumnIndex, fullname],
+          [statusColumnIndex, status],
+          [postingColumnIndex, posting],
           [areaColumnIndex, area],
           [positionColumnIndex, position],
         ] as Array<[number, string]>) {
@@ -1962,12 +1980,17 @@ Deno.serve(async (request: Request) => {
       if (action === "plantillaRowUpdate") {
         const changes = parsePlantillaRowChanges(
           body.changes,
-          new Set(["areaassignmentsection", "position"]),
+          new Set([
+            "status",
+            "posting",
+            "areaassignmentsection",
+            "position",
+          ]),
         );
         if (changes.some((change) => !change.value)) {
           throw new HttpError(
             400,
-            "AREA ASSIGNMENT/SECTION and POSITION cannot be blank.",
+            "A selected employee field cannot be blank.",
           );
         }
         const empCode = requireEmployeeCode(body.empCode);
@@ -1980,10 +2003,18 @@ Deno.serve(async (request: Request) => {
               endRowIndex: rowIndex + 1,
               startColumnIndex: change.field === "position"
                 ? positionColumnIndex
-                : areaColumnIndex,
+                : change.field === "areaassignmentsection"
+                ? areaColumnIndex
+                : change.field === "posting"
+                ? postingColumnIndex
+                : statusColumnIndex,
               endColumnIndex: change.field === "position"
                 ? positionColumnIndex + 1
-                : areaColumnIndex + 1,
+                : change.field === "areaassignmentsection"
+                ? areaColumnIndex + 1
+                : change.field === "posting"
+                ? postingColumnIndex + 1
+                : statusColumnIndex + 1,
             },
             rows: [{
               values: [{

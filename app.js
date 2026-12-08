@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v134",
+  "./app.js?v=pwa-v135",
   "./styles.css?v=pwa-v60",
   "./login-background.svg",
   "./login.html",
@@ -423,6 +423,8 @@ const state = {
   rawRows: [],
   manningReferenceEmployees: new Map(),
   manningReferenceMissingCodes: [],
+  manningReferenceAreaOptions: [],
+  manningReferencePositionOptions: [],
   masterlistStatusCounts: null,
   dashboardDropdownOptions: {},
   dashboardHiddenDropdownOptions: {},
@@ -1353,6 +1355,8 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
 async function loadManningReferenceEmployees(dataLoadId) {
   state.manningReferenceEmployees = new Map();
   state.manningReferenceMissingCodes = [];
+  state.manningReferenceAreaOptions = [];
+  state.manningReferencePositionOptions = [];
   if (!isManningCrossTrainingSheet()) return;
 
   const referenceSource = getManningReferenceSource();
@@ -1396,6 +1400,8 @@ async function loadManningReferenceEmployees(dataLoadId) {
     "AREA ASSIGNMENT/SECTION",
   );
   const positionIndex = findColumnIndex(["POSITION"], "POSITION");
+  const areas = new Map();
+  const positions = new Map();
   values.slice(headerRowNumber).forEach((row) => {
     const empCode = String(row[empCodeIndex] ?? "").trim().toUpperCase();
     if (!empCode) return;
@@ -1404,11 +1410,16 @@ async function loadManningReferenceEmployees(dataLoadId) {
         `Employee code "${empCode}" appears more than once in the MANNING reference sheet.`,
       );
     }
-    state.manningReferenceEmployees.set(empCode, {
-      area: String(row[areaIndex] ?? "").trim(),
-      position: String(row[positionIndex] ?? "").trim(),
-    });
+    const area = String(row[areaIndex] ?? "").trim();
+    const position = String(row[positionIndex] ?? "").trim();
+    state.manningReferenceEmployees.set(empCode, { area, position });
+    if (area && !areas.has(area.toUpperCase())) areas.set(area.toUpperCase(), area);
+    if (position && !positions.has(position.toUpperCase())) {
+      positions.set(position.toUpperCase(), position);
+    }
   });
+  state.manningReferenceAreaOptions = [...areas.values()];
+  state.manningReferencePositionOptions = [...positions.values()];
 
   const targetEmpCodeIndexes = state.headers.flatMap((header, index) =>
     ["empcode", "employeecode"].includes(normalizeHeader(header))
@@ -2357,46 +2368,11 @@ async function lookupRowEmployee(empCode, requestId, control) {
       return;
     }
     if (isManningCrossTrainingSheet()) {
-      const referenceEmployee = state.manningReferenceEmployees.get(empCode);
-      if (
-        !referenceEmployee?.area ||
-        !referenceEmployee?.position
-      ) {
-        if (fullNameControl instanceof HTMLInputElement) {
-          fullNameControl.value = result.employee.fullname;
-        }
-        if (fullNamePreview instanceof HTMLSpanElement) {
-          fullNamePreview.textContent =
-            "AREA OR POSITION NOT FOUND IN THE MANNING REFERENCE.";
-          fullNamePreview.classList.add("error");
-          fullNamePreview.classList.remove("success", "hidden");
-        } else {
-          els.rowMessage.textContent =
-            "AREA OR POSITION NOT FOUND IN THE MANNING REFERENCE.";
-          els.rowMessage.classList.add("error");
-          els.rowMessage.classList.remove("success", "hidden");
-        }
-        return;
-      }
       if (fullNameControl instanceof HTMLInputElement) {
         fullNameControl.value = result.employee.fullname;
       }
-      const areaControl = els.rowFields.querySelector(
-        '[data-field="areaassignmentsection"]',
-      );
-      const positionControl = els.rowFields.querySelector(
-        '[data-field="position"]',
-      );
-      if (
-        areaControl instanceof HTMLInputElement &&
-        positionControl instanceof HTMLInputElement
-      ) {
-        areaControl.value = referenceEmployee.area;
-        positionControl.value = referenceEmployee.position;
-      }
       if (fullNamePreview instanceof HTMLSpanElement) {
-        fullNamePreview.textContent =
-          `${result.employee.fullname} — MANNING details found`;
+        fullNamePreview.textContent = `${result.employee.fullname} — FOUND IN MIKA`;
         fullNamePreview.classList.add("success");
         fullNamePreview.classList.remove("error", "hidden");
       }
@@ -4872,16 +4848,63 @@ function renderEmployeeFields(
 
 function renderPlantillaCrossTrainingFields(row, isEditing) {
   const fieldDefinitions = [
-    { field: "empcode", label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
-    { field: "fullname", label: "FULL NAME", aliases: ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"] },
+    {
+      field: "empcode",
+      label: "EMPCODE",
+      aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+      type: "text",
+    },
+    {
+      field: "status",
+      label: "STATUS",
+      aliases: ["STATUS"],
+      options: getDashboardDropdownOptionValues(
+        "status",
+        ["ACTIVE", "INACTIVE", "AWOL"],
+      ),
+      placeholder: "Select status",
+      normalizeChoice: true,
+    },
+    {
+      field: "posting",
+      label: "POSTING/NON-POSTING",
+      aliases: ["POSTING/NON-POSTING", "POSTING"],
+      options: getDashboardDropdownOptionValues(
+        "posting",
+        ["POSTING", "NON-POSTING"],
+      ),
+      placeholder: "Select posting",
+      normalizeChoice: true,
+    },
     {
       field: "areaassignmentsection",
       label: "AREA ASSIGNMENT/SECTION",
       aliases: ["AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "AREA", "SECTION"],
+      options: getDashboardDropdownOptionValues(
+        "areaassignmentsection",
+        state.manningReferenceAreaOptions,
+      ),
+      placeholder: "Select area assignment",
     },
-    { field: "position", label: "POSITION", aliases: ["POSITION"] },
+    {
+      field: "position",
+      label: "POSITION",
+      aliases: ["POSITION"],
+      options: getDashboardDropdownOptionValues(
+        "position",
+        state.manningReferencePositionOptions,
+      ),
+      placeholder: "Select position",
+    },
   ];
-  fieldDefinitions.forEach(({ field, label, aliases }) => {
+  fieldDefinitions.forEach(({
+    field,
+    label,
+    aliases,
+    options,
+    placeholder,
+    normalizeChoice,
+  }) => {
     const aliasSet = new Set(aliases.map(normalizeHeader));
     const matchingIndexes = state.headers.flatMap((header, index) =>
       aliasSet.has(normalizeHeader(header)) ? [index] : []
@@ -4893,28 +4916,38 @@ function renderPlantillaCrossTrainingFields(row, isEditing) {
     }
     const index = matchingIndexes[0];
     const value = String(row[index] ?? "");
-    const input = document.createElement("input");
-    input.type = "text";
-    input.maxLength = 5000;
-    input.autocomplete = "off";
-    input.value = value;
-    input.name = `column-${index}`;
-    input.required = !isEditing ||
-      ["areaassignmentsection", "position"].includes(field);
-    input.dataset.field = field;
-    input.dataset.originalValue = value;
-    if (
-      field === "fullname" ||
-      (field === "empcode" && isEditing)
-    ) {
-      input.readOnly = true;
+    let control;
+    if (field === "empcode") {
+      control = document.createElement("input");
+      control.type = "text";
+      control.maxLength = 100;
+      control.value = value;
+      control.readOnly = isEditing;
+      control.required = !isEditing;
+      if (!isEditing) {
+        control.addEventListener("input", () =>
+          scheduleRowEmployeeLookup(control)
+        );
+      }
+    } else {
+      control = createSelectControl(
+        options,
+        value,
+        placeholder,
+        Boolean(normalizeChoice),
+        field,
+      );
+      control.required = true;
     }
-    if (field === "empcode" && !isEditing) {
-      input.addEventListener("input", () => scheduleRowEmployeeLookup(input));
-    }
+    control.autocomplete = "off";
+    control.name = `column-${index}`;
+    control.dataset.field = field;
+    control.dataset.originalValue = value;
     const labelElement = document.createElement("label");
     labelElement.textContent = state.headers[index] || label;
-    labelElement.appendChild(input);
+    labelElement.appendChild(field === "empcode"
+      ? control
+      : addDropdownOptionEditor(control, field, label));
     if (field === "empcode" && !isEditing) {
       const preview = document.createElement("span");
       preview.className = "form-message employee-lookup-name hidden";
@@ -4923,6 +4956,24 @@ function renderPlantillaCrossTrainingFields(row, isEditing) {
     }
     els.rowFields.appendChild(labelElement);
   });
+
+  const fullNameAliases = new Set(
+    ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"].map(normalizeHeader),
+  );
+  const fullNameIndexes = state.headers.flatMap((header, index) =>
+    fullNameAliases.has(normalizeHeader(header)) ? [index] : []
+  );
+  if (fullNameIndexes.length !== 1) {
+    throw new Error(
+      "The ATTENDANCE CROSS TRAINING tab must contain exactly one FULL NAME column.",
+    );
+  }
+  const fullNameInput = document.createElement("input");
+  fullNameInput.type = "hidden";
+  fullNameInput.dataset.field = "fullname";
+  fullNameInput.dataset.originalValue = String(row[fullNameIndexes[0]] ?? "");
+  fullNameInput.value = fullNameInput.dataset.originalValue;
+  els.rowFields.appendChild(fullNameInput);
 }
 
 function duplicateEmployeeCodeExists(value) {
@@ -5550,12 +5601,18 @@ async function saveRow(event) {
   if (
     isPlantillaCrossTraining &&
     !isEditing &&
-    ["fullname", "areaassignmentsection", "position"].some((field) =>
+    [
+      "fullname",
+      "status",
+      "posting",
+      "areaassignmentsection",
+      "position",
+    ].some((field) =>
       !controls.find((control) => control.dataset.field === field)?.value.trim()
     )
   ) {
     els.rowMessage.textContent =
-      "Look up a valid MIKA employee with matching MANNING AREA and POSITION before adding the row.";
+      "Enter an EMPCODE, confirm its FULL NAME from MIKA, and select STATUS, POSTING, AREA, and POSITION before adding the row.";
     els.rowMessage.classList.add("error");
     els.rowMessage.classList.remove("hidden");
     return;
