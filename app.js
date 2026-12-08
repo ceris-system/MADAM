@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v145",
+  "./app.js?v=pwa-v147",
   "./styles.css?v=pwa-v61",
   "./login-background.svg",
   "./login.html",
@@ -315,6 +315,7 @@ const MASTERLIST_STATUS_COLUMN_INDEX = 42;
 const REPORT_DATE_COLUMN_START_INDEX = 6;
 const REPORT_DATE_COLUMN_END_INDEX = 377;
 const MEMBER_REPORT_SEPARATED_SHEET_NAME = "SEPARATED*";
+const ATTENDANCE_MAX_COLUMN_INDEX = 701;
 const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
   { label: "FULL NAME", aliases: ["FULL NAME", "EMPLOYEE NAME", "NAME"] },
@@ -2822,9 +2823,7 @@ function filteredRows() {
   const term = isReportsSil || isSummaryReport || isMomDashboard
     ? ""
     : els.searchInput.value.trim().toLowerCase();
-  const sectionFilterIndex = isMainFileSource()
-    ? getAreaAssignmentColumnIndex()
-    : -1;
+  const sectionFilterIndex = getSectionFilterColumnIndex();
   const selectedSection = sectionFilterIndex >= 0
     ? els.sectionFilterSelect.value.trim().toLowerCase()
     : "";
@@ -5994,8 +5993,15 @@ function getAttendanceMasterlistColumns() {
 
 function getAttendanceDateColumns() {
   const rawHeaderRow = state.rawRows[state.headerRowNumber - 1] || [];
+  const baseColumnIndexes = new Set(
+    getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS)
+      .map((column) => column.index)
+      .filter((index) => index >= 0),
+  );
   return state.headers.flatMap((label, index) => {
-    if (index < 23 || index > 387) return [];
+    if (baseColumnIndexes.has(index) || index > ATTENDANCE_MAX_COLUMN_INDEX) {
+      return [];
+    }
     const date = parseDashboardDate(label, rawHeaderRow[index]);
     if (!date) return [];
     return [{ label, index, date }];
@@ -6053,7 +6059,7 @@ function getAttendanceVisibleDateColumns() {
   state.rawRows.forEach((row) => {
     for (
       let index = 23;
-      index <= 387 && index < row.length;
+      index <= ATTENDANCE_MAX_COLUMN_INDEX && index < row.length;
       index += 1
     ) {
       if (String(row[index] ?? "").trim()) occupiedDateColumns.add(index);
@@ -6063,7 +6069,7 @@ function getAttendanceVisibleDateColumns() {
     existingDateColumns.map((column) => column.index),
   );
   const availableIndexes = [];
-  for (let index = 23; index <= 387; index += 1) {
+  for (let index = 23; index <= ATTENDANCE_MAX_COLUMN_INDEX; index += 1) {
     if (
       !existingIndexes.has(index) &&
       !occupiedDateColumns.has(index)
@@ -6349,9 +6355,7 @@ function updateSectionFilterOptions() {
   const previousValue = els.sectionFilterSelect.value;
   els.sectionFilterSelect.innerHTML = "";
 
-  const sectionIndex = isMainFileSource()
-    ? getAreaAssignmentColumnIndex()
-    : -1;
+  const sectionIndex = getSectionFilterColumnIndex();
   const showFilter = sectionIndex >= 0;
   els.sectionFilterLabel.classList.toggle("hidden", !showFilter);
   if (sectionIndex < 0) {
@@ -6388,6 +6392,14 @@ function updateSectionFilterOptions() {
 
 function getAreaAssignmentColumnIndex() {
   return getAreaAssignmentColumnIndexFor(state.headers);
+}
+
+function getSectionFilterColumnIndex() {
+  const isCrossTrainingAttendance = isAttendanceDashboard() &&
+    normalizeHeader(state.sheetName) === "attendancecrosstraining";
+  return isMainFileSource() && !isCrossTrainingAttendance
+    ? getAreaAssignmentColumnIndex()
+    : -1;
 }
 
 function getDisplayedAreaAssignment(row, sectionIndex = getAreaAssignmentColumnIndex()) {

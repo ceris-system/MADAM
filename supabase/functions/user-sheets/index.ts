@@ -48,6 +48,7 @@ type EmployeeTable = {
 };
 
 const dashboardDateNumberFormat = "mmmm d, yyyy";
+const attendanceMaxColumnIndex = 701;
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
@@ -1222,7 +1223,7 @@ function findAttendanceHeader(values: unknown[][]): {
       normalizeHeader(cell) === "shift"
     );
     const hasDateHeader = row.some((cell, index) =>
-      index >= 23 && index <= 387 && hasDateValue(cell)
+      index >= 23 && index <= attendanceMaxColumnIndex && hasDateValue(cell)
     );
     if (
       empCodeColumns.length === 1 && empCodeColumns[0] < 23 &&
@@ -2679,7 +2680,7 @@ Deno.serve(async (request: Request) => {
       }
       if (
         typeof columnIndex !== "number" || !Number.isInteger(columnIndex) ||
-        columnIndex < 0 || columnIndex > 387
+        columnIndex < 0 || columnIndex > attendanceMaxColumnIndex
       ) {
         throw new HttpError(400, "Choose a valid attendance column.");
       }
@@ -2690,7 +2691,7 @@ Deno.serve(async (request: Request) => {
         : "";
       const headerResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(sheetName, "A1:NX50")
+          sheetRange(sheetName, "A1:ZZ50")
         }`,
       );
       const headerValues = Array.isArray(headerResult.values)
@@ -2705,10 +2706,12 @@ Deno.serve(async (request: Request) => {
         .filter((index) => index >= 0);
       const isShiftColumn = shiftColumnIndexes.length === 1 &&
         shiftColumnIndexes[0] === columnIndex;
-      const isDateColumn = columnIndex >= 23 && columnIndex <= 387 &&
+      const isDateColumn = columnIndex >= 23 &&
+        columnIndex <= attendanceMaxColumnIndex &&
         hasDateValue(headerRow[columnIndex]);
       const createDateHeader = !isShiftColumn && !isDateColumn &&
-        columnIndex >= 23 && columnIndex <= 387 &&
+        columnIndex >= 23 &&
+        columnIndex <= attendanceMaxColumnIndex &&
         !hasCellData(headerRow[columnIndex]) && Boolean(attendanceDate) &&
         normalizeHeader(sheetName) === "attendancecrosstraining";
       if (!isShiftColumn && !isDateColumn && !createDateHeader) {
@@ -3513,7 +3516,7 @@ Deno.serve(async (request: Request) => {
         isSilMasterlist || isReportsSilMasterlist
           ? "A1:AG10000"
           : isAttendanceDashboard
-          ? "A1:NX10000"
+          ? "A1:ZZ10000"
           : isReportsMasterlistTemplate || isReportsSeparatedSheet ||
               isMasterlistTemplate
           ? "A1:AQ10000"
