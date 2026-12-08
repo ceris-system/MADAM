@@ -14,7 +14,7 @@ type SheetMetadata = {
     properties?: {
       sheetId?: number;
       title?: string;
-      gridProperties?: { rowCount?: number };
+      gridProperties?: { rowCount?: number; columnCount?: number };
     };
   }>;
 };
@@ -49,6 +49,7 @@ type EmployeeTable = {
 
 const dashboardDateNumberFormat = "mmmm d, yyyy";
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
+const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
   wipcompliance: ["WIP", "COMPLIANCE", "WIP - SEASONAL"],
   coordinatorsalesmarketing: ["COORDINATOR", "SALES"],
@@ -777,6 +778,61 @@ function findMikaEmployee(
   };
 }
 
+function validateMikaUploadRows(value: unknown): string[][] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new HttpError(400, "Upload at least one employee row.");
+  }
+  if (value.length > 5000) {
+    throw new HttpError(400, "Upload no more than 5,000 employee rows at a time.");
+  }
+
+  const rows: string[][] = [];
+  const seenEmployeeCodes = new Set<string>();
+  let totalCharacters = 0;
+  for (const [index, rawRow] of value.entries()) {
+    if (!Array.isArray(rawRow) || rawRow.length !== 6) {
+      throw new HttpError(
+        400,
+        `Row ${index + 1} must contain exactly six columns.`,
+      );
+    }
+    const row: string[] = [];
+    for (const rawCell of rawRow) {
+      if (typeof rawCell !== "string") {
+        throw new HttpError(400, `Row ${index + 1} contains invalid data.`);
+      }
+      const cell = rawCell.trim();
+      if (cell.length > 1000) {
+        throw new HttpError(
+          400,
+          `Row ${index + 1} contains a cell longer than 1,000 characters.`,
+        );
+      }
+      totalCharacters += cell.length;
+      if (totalCharacters > 2_000_000) {
+        throw new HttpError(400, "The upload data is too large.");
+      }
+      row.push(cell);
+    }
+    if (!row[0]) {
+      throw new HttpError(400, `Row ${index + 1} is missing the Employee No.`);
+    }
+    if (!row[1]) {
+      throw new HttpError(400, `Row ${index + 1} is missing the Full Name.`);
+    }
+    const employeeCode = row[0].toUpperCase();
+    if (seenEmployeeCodes.has(employeeCode)) {
+      throw new HttpError(
+        400,
+        `Employee No. "${row[0]}" appears more than once.`,
+      );
+    }
+    seenEmployeeCodes.add(employeeCode);
+    rows.push(row);
+  }
+  return rows;
+}
+
 function getTardinessLateRange(label: string): string {
   const match = /(?:^|\D)([0-6])(?=\D|$)/.exec(label);
   return match ? tardinessLateRanges[match[1]] : "";
@@ -1089,11 +1145,15 @@ function findAttendanceHeader(values: unknown[][]): {
           : -1
       )
       .filter((index) => index >= 0);
+    const hasShiftHeader = row.some((cell) =>
+      normalizeHeader(cell) === "shift"
+    );
     const hasDateHeader = row.some((cell, index) =>
       index >= 23 && index <= 387 && hasDateValue(cell)
     );
     if (
-      empCodeColumns.length === 1 && empCodeColumns[0] < 23 && hasDateHeader
+      empCodeColumns.length === 1 && empCodeColumns[0] < 23 &&
+      (hasShiftHeader || hasDateHeader)
     ) {
       candidates.push({
         rowNumber: rowIndex + 1,
@@ -1104,7 +1164,7 @@ function findAttendanceHeader(values: unknown[][]): {
   if (candidates.length === 1) return candidates[0];
   throw new HttpError(
     400,
-    "Could not uniquely locate the EMPCODE header and date columns in the first 50 rows.",
+    "Could not uniquely locate the EMPCODE and SHIFT/attendance columns in the first 50 rows.",
   );
 }
 
@@ -1419,6 +1479,7 @@ Deno.serve(async (request: Request) => {
         "masterlistRowAppend",
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
+        "mikaDataReplace",
       ]
         .includes(action)
     ) {
@@ -1529,6 +1590,7 @@ Deno.serve(async (request: Request) => {
         "masterlistRowAppend",
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
+        "mikaDataReplace",
       ].includes(action) &&
       normalizeHeader(assignment.category) !== "masterlist"
     ) {
@@ -1599,6 +1661,7 @@ Deno.serve(async (request: Request) => {
         "masterlistRowAppend",
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
+        "mikaDataReplace",
       ].includes(action) &&
       normalizeHeader(sheetName) !== "masterlisttemplate"
     ) {
@@ -1619,6 +1682,95 @@ Deno.serve(async (request: Request) => {
         "Editing and deletion are only allowed in the MANNING dashboard on the MANNING tab.",
       );
     }
+    if (action === "mikaDataReplace") {
+      const uploadRows = validateMikaUploadRows(body.rows);
+      const targetMetadata = await getDashboardSpreadsheet(
+        mikaUploadSpreadsheetId,
+      );
+      const mikaSheets = (targetMetadata.sheets || []).filter((item) =>
+        ["mika", "mikasheet"].includes(
+          normalizeHeader(item.properties?.title),
+        )
+      );
+      if (mikaSheets.length !== 1) {
+        throw new HttpError(
+          404,
+          'Could not uniquely find the "MIKA" tab in the upload spreadsheet.',
+        );
+      }
+      const mikaSheet = mikaSheets[0].properties;
+      const mikaSheetId = mikaSheet?.sheetId;
+      const gridRowCount = mikaSheet?.gridProperties?.rowCount;
+      const mikaSheetName = mikaSheet?.title;
+      if (
+        typeof mikaSheetId !== "number" ||
+        typeof gridRowCount !== "number" ||
+        !mikaSheetName
+      ) {
+        throw new HttpError(500, "Could not read the MIKA sheet details.");
+      }
+
+      const oldValuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}/values/${
+          sheetRange(mikaSheetName, "A3:F")
+        }`,
+      );
+      const oldValues = Array.isArray(oldValuesResult.values)
+        ? oldValuesResult.values as unknown[][]
+        : [];
+      const rowsToReplace = Math.max(oldValues.length, uploadRows.length);
+      const requiredRowCount = uploadRows.length + 2;
+      const requests: Record<string, unknown>[] = [];
+      if (requiredRowCount > gridRowCount) {
+        requests.push({
+          appendDimension: {
+            sheetId: mikaSheetId,
+            dimension: "ROWS",
+            length: requiredRowCount - gridRowCount,
+          },
+        });
+      }
+      requests.push({
+        repeatCell: {
+          range: {
+            sheetId: mikaSheetId,
+            startRowIndex: 2,
+            endRowIndex: 2 + rowsToReplace,
+            startColumnIndex: 0,
+            endColumnIndex: 6,
+          },
+          cell: {},
+          fields: "userEnteredValue",
+        },
+      });
+      requests.push({
+        updateCells: {
+          start: {
+            sheetId: mikaSheetId,
+            rowIndex: 2,
+            columnIndex: 0,
+          },
+          rows: uploadRows.map((row) => ({
+            values: row.map((value) =>
+              value ? { userEnteredValue: { stringValue: value } } : {}
+            ),
+          })),
+          fields: "userEnteredValue",
+        },
+      });
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({
+        updatedRows: uploadRows.length,
+        range: "MIKA!A3:F",
+      });
+    }
+
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
 
@@ -1986,6 +2138,9 @@ Deno.serve(async (request: Request) => {
       }
 
       const empCode = requireEmployeeCode(body.empCode);
+      const attendanceDate = typeof body.attendanceDate === "string"
+        ? body.attendanceDate
+        : "";
       const headerResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
           sheetRange(sheetName, "A1:NX50")
@@ -2005,7 +2160,11 @@ Deno.serve(async (request: Request) => {
         shiftColumnIndexes[0] === columnIndex;
       const isDateColumn = columnIndex >= 23 && columnIndex <= 387 &&
         hasDateValue(headerRow[columnIndex]);
-      if (!isShiftColumn && !isDateColumn) {
+      const createDateHeader = !isShiftColumn && !isDateColumn &&
+        columnIndex >= 23 && columnIndex <= 387 &&
+        !hasCellData(headerRow[columnIndex]) && Boolean(attendanceDate) &&
+        normalizeHeader(sheetName) === "attendancecrosstraining";
+      if (!isShiftColumn && !isDateColumn && !createDateHeader) {
         throw new HttpError(
           400,
           "Only the SHIFT column and attendance date columns can be edited.",
@@ -2037,10 +2196,61 @@ Deno.serve(async (request: Request) => {
             : "Choose a category from the attendance list.",
         );
       }
+      if (createDateHeader && !value) {
+        throw new HttpError(
+          400,
+          "Choose an attendance category before creating a new date column.",
+        );
+      }
+      const newDateSerial = createDateHeader
+        ? masterlistDateSerial(attendanceDate)
+        : 0;
 
       const lastRowNumber = Math.min(rowCount, 10000);
       if (attendanceHeader.rowNumber >= lastRowNumber) {
         throw new HttpError(404, "No employee rows were found in this attendance sheet.");
+      }
+      if (createDateHeader) {
+        if (rowCount > 10000) {
+          throw new HttpError(
+            400,
+            "Cannot safely add a date column to a sheet with more than 10,000 rows.",
+          );
+        }
+        const columnCount = sheet.gridProperties?.columnCount;
+        if (
+          typeof sheet.sheetId !== "number" ||
+          typeof columnCount !== "number"
+        ) {
+          throw new HttpError(
+            500,
+            "Could not determine the attendance sheet dimensions.",
+          );
+        }
+        if (columnIndex < columnCount) {
+          const targetColumn = spreadsheetColumnName(columnIndex);
+          const targetColumnResult = await googleApi(
+            `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+              sheetRange(
+                sheetName,
+                `${targetColumn}${attendanceHeader.rowNumber}:${targetColumn}${lastRowNumber}`,
+              )
+            }?valueRenderOption=FORMULA`,
+          );
+          const targetColumnValues = Array.isArray(targetColumnResult.values)
+            ? targetColumnResult.values as unknown[][]
+            : [];
+          if (
+            targetColumnValues.some((row) =>
+              hasCellData(Array.isArray(row) ? row[0] : row)
+            )
+          ) {
+            throw new HttpError(
+              409,
+              `Cannot create a date header in column ${targetColumn} because it already contains data.`,
+            );
+          }
+        }
       }
       const empCodeColumn = spreadsheetColumnName(
         attendanceHeader.empCodeColumnIndex,
@@ -2078,28 +2288,72 @@ Deno.serve(async (request: Request) => {
       const cellData = value
         ? { userEnteredValue: { stringValue: value } }
         : {};
+      const requests: Record<string, unknown>[] = [];
+      if (createDateHeader) {
+        const columnCount = sheet.gridProperties?.columnCount;
+        if (
+          typeof sheet.sheetId !== "number" ||
+          typeof columnCount !== "number"
+        ) {
+          throw new HttpError(
+            500,
+            "Could not determine the attendance sheet dimensions.",
+          );
+        }
+        if (columnCount < columnIndex + 1) {
+          requests.push({
+            appendDimension: {
+              sheetId: sheet.sheetId,
+              dimension: "COLUMNS",
+              length: columnIndex + 1 - columnCount,
+            },
+          });
+        }
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: attendanceHeader.rowNumber - 1,
+              endRowIndex: attendanceHeader.rowNumber,
+              startColumnIndex: columnIndex,
+              endColumnIndex: columnIndex + 1,
+            },
+            rows: [{
+              values: [{
+                userEnteredValue: { numberValue: newDateSerial },
+                userEnteredFormat: {
+                  numberFormat: {
+                    type: "DATE",
+                    pattern: dashboardDateNumberFormat,
+                  },
+                },
+              }],
+            }],
+            fields: "userEnteredValue,userEnteredFormat.numberFormat",
+          },
+        });
+      }
+      requests.push({
+        updateCells: {
+          range: {
+            sheetId: sheet.sheetId,
+            startRowIndex: rowNumber - 1,
+            endRowIndex: rowNumber,
+            startColumnIndex: columnIndex,
+            endColumnIndex: columnIndex + 1,
+          },
+          rows: [{ values: [cellData] }],
+          fields: "userEnteredValue",
+        },
+      });
       await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
         {
           method: "POST",
-          body: JSON.stringify({
-            requests: [{
-              updateCells: {
-                range: {
-                  sheetId: sheet.sheetId,
-                  startRowIndex: rowNumber - 1,
-                  endRowIndex: rowNumber,
-                  startColumnIndex: columnIndex,
-                  endColumnIndex: columnIndex + 1,
-                },
-                rows: [{ values: [cellData] }],
-                fields: "userEnteredValue",
-              },
-            }],
-          }),
+          body: JSON.stringify({ requests }),
         },
       );
-      return jsonResponse({ updated: true, rowNumber });
+      return jsonResponse({ updated: true, rowNumber, createdDateHeader: createDateHeader });
     }
 
     if (action === "tardinessRowUpdate") {

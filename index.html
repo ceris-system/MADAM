@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v58" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v60" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -352,6 +352,7 @@
             SUMMARY REPORT
           </button>
           <p id="readOnlyNotice" class="read-only-notice hidden" role="status"></p>
+          <button id="mikaUploadButton" class="secondary-button compact hidden" type="button" disabled>MIKA UPLOAD</button>
           <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
         </div>
         <div class="table-scroll">
@@ -659,6 +660,31 @@
       </form>
     </dialog>
 
+    <dialog id="mikaUploadDialog" class="mika-upload-dialog" aria-labelledby="mikaUploadTitle">
+      <form id="mikaUploadForm">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">Masterlist data</p>
+            <h2 id="mikaUploadTitle">MIKA Upload</h2>
+          </div>
+          <button id="closeMikaUploadButton" class="close-button" type="button" aria-label="Close">×</button>
+        </div>
+        <p id="mikaUploadInstructions" class="dialog-message">
+          Select one Excel workbook (.xlsx) containing these columns in order: Employee No., Full Name, Client, Position, Work Status, Work Type.
+          The workbook is read in your browser. This replaces values in MIKA!A3:F; rows 1–2 and cell formatting are preserved.
+        </p>
+        <label for="mikaUploadFile">Choose Excel workbook</label>
+        <input id="mikaUploadFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="mikaUploadInstructions mikaUploadFileName" required />
+        <p id="mikaUploadFileName" class="field-help">No file selected.</p>
+        <p id="mikaUploadRowCount" class="field-help hidden" role="status" aria-live="polite"></p>
+        <p id="mikaUploadMessage" class="form-message hidden" role="status" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button id="cancelMikaUploadButton" class="secondary-button" type="button">Cancel</button>
+          <button id="submitMikaUploadButton" class="primary-button" type="submit" disabled>Upload and replace</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="detailsDrawer" class="side-drawer" aria-labelledby="detailsTitle">
       <div class="drawer-panel">
         <div class="profile-header">
@@ -742,6 +768,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v131"></script>
+    <script src="app.js?v=pwa-v133"></script>
   </body>
 </html>

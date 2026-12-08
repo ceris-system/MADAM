@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v131",
-  "./styles.css?v=pwa-v58",
+  "./app.js?v=pwa-v133",
+  "./styles.css?v=pwa-v60",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -19,6 +19,13 @@ const APP_UPDATE_ASSETS = [
   "./icons/mama-sita-192.png",
   "./icons/mama-sita-512.png"
 ];
+
+const MIKA_XLSX_CDN_URL =
+  "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+const MIKA_XLSX_INTEGRITY =
+  "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
+const MAX_MIKA_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+let mikaXlsxLibraryPromise = null;
 
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
 const DASHBOARD_MONTH_FORMATTER = new Intl.DateTimeFormat("en-US", {
@@ -433,6 +440,10 @@ const state = {
   masterlistEditMode: null,
   openingRow: false,
   savingRow: false,
+  readingMikaUpload: false,
+  savingMikaUpload: false,
+  mikaUploadRows: null,
+  mikaUploadReadToken: 0,
   deletingRow: false,
   isRefreshing: false,
   tardinessEditRowIndex: null,
@@ -502,12 +513,22 @@ const els = {
   tableProgressBar: document.querySelector("#tableProgressBar"),
   searchInput: document.querySelector("#searchInput"),
   tableAddButton: document.querySelector("#tableAddButton"),
+  mikaUploadButton: document.querySelector("#mikaUploadButton"),
   momCurrentMeetingSection: document.querySelector("#momCurrentMeetingSection"),
   momCurrentMeetingHead: document.querySelector("#momCurrentMeetingHead"),
   momCurrentMeetingBody: document.querySelector("#momCurrentMeetingBody"),
   momAddRowButton: document.querySelector("#momAddRowButton"),
   momSaveRowsButton: document.querySelector("#momSaveRowsButton"),
   rowDialog: document.querySelector("#rowDialog"),
+  mikaUploadDialog: document.querySelector("#mikaUploadDialog"),
+  mikaUploadForm: document.querySelector("#mikaUploadForm"),
+  mikaUploadFile: document.querySelector("#mikaUploadFile"),
+  mikaUploadFileName: document.querySelector("#mikaUploadFileName"),
+  mikaUploadRowCount: document.querySelector("#mikaUploadRowCount"),
+  mikaUploadMessage: document.querySelector("#mikaUploadMessage"),
+  closeMikaUploadButton: document.querySelector("#closeMikaUploadButton"),
+  cancelMikaUploadButton: document.querySelector("#cancelMikaUploadButton"),
+  submitMikaUploadButton: document.querySelector("#submitMikaUploadButton"),
   rowForm: document.querySelector("#rowForm"),
   rowAddHeader: document.querySelector("#rowAddHeader"),
   rowEditHeader: document.querySelector("#rowEditHeader"),
@@ -641,6 +662,16 @@ document.addEventListener("visibilitychange", () => {
 });
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
 els.rowDialog.addEventListener("close", applyPendingAppUpdate);
+els.mikaUploadDialog.addEventListener("close", () => {
+  state.mikaUploadReadToken += 1;
+  state.readingMikaUpload = false;
+  state.mikaUploadRows = null;
+  updateCrudControls();
+  applyPendingAppUpdate();
+});
+els.mikaUploadDialog.addEventListener("cancel", (event) => {
+  if (state.savingMikaUpload) event.preventDefault();
+});
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
 els.tardinessSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.tardinessEntryDialog.addEventListener("close", applyPendingAppUpdate);
@@ -749,6 +780,11 @@ els.silPrintButton.addEventListener("click", () => printSilReport());
 els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
 els.tableAddButton.addEventListener("click", () => openRowDialog());
+els.mikaUploadButton.addEventListener("click", openMikaUploadDialog);
+els.mikaUploadForm.addEventListener("submit", saveMikaUpload);
+els.mikaUploadFile.addEventListener("change", updateMikaUploadPreview);
+els.closeMikaUploadButton.addEventListener("click", closeMikaUploadDialog);
+els.cancelMikaUploadButton.addEventListener("click", closeMikaUploadDialog);
 els.rowForm.addEventListener("submit", saveRow);
 els.rowFields.addEventListener("input", (event) => {
   if (
@@ -971,6 +1007,10 @@ function updateCrudControls() {
   els.tableAddButton.classList.toggle("hidden", !canAddRow);
   els.tableAddButton.textContent = canAddMasterlist ? "ADD NEW ENTRY" : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
+  els.mikaUploadButton.classList.toggle("hidden", !canAddMasterlist);
+  els.mikaUploadButton.disabled =
+    !canAddMasterlist || !state.headers.length || state.readingMikaUpload ||
+    state.savingMikaUpload;
   els.readOnlyNotice.classList.toggle(
     "hidden",
     canAddRow || isAttendanceDashboard() || isMom ||
@@ -1550,11 +1590,13 @@ async function checkForAppAssetUpdates() {
 
 function reloadForAppUpdate() {
   if (
-    els.rowDialog.open || els.summaryReportDialog.open ||
+    els.rowDialog.open || els.mikaUploadDialog.open ||
+    els.summaryReportDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
     els.confirmDialog.open ||
-    state.isRefreshing || state.savingRow || state.deletingRow ||
+    state.isRefreshing || state.savingRow || state.savingMikaUpload ||
+    state.deletingRow ||
     state.savingMomRows || state.savingMomCells > 0 ||
     state.savingTardinessEntry || state.savingDropdownOption
   ) {
@@ -1568,11 +1610,13 @@ function reloadForAppUpdate() {
 function applyPendingAppUpdate() {
   if (
     !state.appUpdatePending || state.isRefreshing || state.savingRow ||
+    state.savingMikaUpload ||
     state.deletingRow || state.savingMomRows || state.savingMomCells > 0
     || state.savingTardinessEntry || state.savingDropdownOption
   ) return;
   if (
-    els.rowDialog.open || els.summaryReportDialog.open ||
+    els.rowDialog.open || els.mikaUploadDialog.open ||
+    els.summaryReportDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
     els.confirmDialog.open
@@ -2795,8 +2839,14 @@ function renderTable() {
   const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard();
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
+  const attendanceDateColumns = isAttendance
+    ? getAttendanceVisibleDateColumns()
+    : [];
   const attendanceColumns = new Set(
-    isAttendance ? getAttendanceDateColumns().map((column) => column.index) : [],
+    attendanceDateColumns.map((column) => column.index),
+  );
+  const attendanceDateColumnsByIndex = new Map(
+    attendanceDateColumns.map((column) => [column.index, column]),
   );
   const attendanceMappedColumns = isAttendance
     ? getAttendanceMasterlistColumns()
@@ -2857,6 +2907,7 @@ function renderTable() {
       }
       const isShiftCell = isAttendance && index === shiftIndex;
       const isAttendanceDateCell = isAttendance && attendanceColumns.has(index);
+      const attendanceDateColumn = attendanceDateColumnsByIndex.get(index);
       if (isShiftCell || isAttendanceDateCell) {
         const select = document.createElement("select");
         const value = String(row[index] ?? "");
@@ -2906,7 +2957,13 @@ function renderTable() {
           select.value = value;
         }
         select.addEventListener("change", () =>
-          saveAttendanceCell(select, empCode, index, dateLabel)
+          saveAttendanceCell(
+            select,
+            empCode,
+            index,
+            dateLabel,
+            attendanceDateColumn?.isoDate || "",
+          )
         );
         td.appendChild(addDropdownOptionEditor(
           select,
@@ -3630,7 +3687,13 @@ function renderSummaryReport(rows) {
   );
 }
 
-async function saveAttendanceCell(select, empCode, columnIndex, dateLabel) {
+async function saveAttendanceCell(
+  select,
+  empCode,
+  columnIndex,
+  dateLabel,
+  attendanceDate = "",
+) {
   const value = select.value.toUpperCase();
   const previousValue = select.dataset.savedValue ?? "";
   if (value === previousValue) return;
@@ -3652,11 +3715,17 @@ async function saveAttendanceCell(select, empCode, columnIndex, dateLabel) {
       empCode,
       columnIndex,
       value,
+      attendanceDate,
     });
     if (
       state.spreadsheetId === spreadsheetId &&
       state.sheetName === sheetName
     ) {
+      if (result?.createdDateHeader) {
+        state.headers[columnIndex] = dateLabel;
+        const headerRow = state.rawRows[state.headerRowNumber - 1];
+        if (headerRow) headerRow[columnIndex] = dateLabel;
+      }
       const empCodeIndex = getAttendanceMasterlistColumns()
         .find((column) => column.label === "EMPCODE")?.index ?? -1;
       const matchingRows = state.rows.filter((row) =>
@@ -3915,6 +3984,337 @@ function renderMemberReport() {
 
   els.memberReportNotice.textContent = [...new Set(warnings)].join(" ");
   els.memberReportNotice.classList.toggle("hidden", warnings.length === 0);
+}
+
+function loadMikaXlsx() {
+  if (
+    globalThis.XLSX && globalThis.XLSX.read && globalThis.XLSX.utils
+  ) {
+    return Promise.resolve(globalThis.XLSX);
+  }
+  if (!mikaXlsxLibraryPromise) {
+    mikaXlsxLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = MIKA_XLSX_CDN_URL;
+      script.integrity = MIKA_XLSX_INTEGRITY;
+      script.crossOrigin = "anonymous";
+      script.onload = () => {
+        if (
+          !globalThis.XLSX || !globalThis.XLSX.read ||
+          !globalThis.XLSX.utils
+        ) {
+          script.remove();
+          reject(new Error("The Excel reader did not initialize. Reload and try again."));
+          return;
+        }
+        resolve(globalThis.XLSX);
+      };
+      script.onerror = () => {
+        script.remove();
+        reject(
+          new Error("Could not load the Excel reader. Check your internet connection and try again."),
+        );
+      };
+      document.head.append(script);
+    }).catch((error) => {
+      mikaXlsxLibraryPromise = null;
+      throw error;
+    });
+  }
+  return mikaXlsxLibraryPromise;
+}
+
+function openMikaUploadDialog() {
+  if (!isMasterlistTemplateSheet() || !state.headers.length) return;
+  state.mikaUploadReadToken += 1;
+  state.readingMikaUpload = false;
+  state.mikaUploadRows = null;
+  els.mikaUploadForm.reset();
+  els.mikaUploadFileName.textContent = "No file selected.";
+  els.mikaUploadRowCount.textContent = "";
+  els.mikaUploadRowCount.classList.add("hidden");
+  els.mikaUploadMessage.textContent = "";
+  els.mikaUploadMessage.classList.remove("error", "success");
+  els.mikaUploadMessage.classList.add("hidden");
+  els.submitMikaUploadButton.disabled = true;
+  els.mikaUploadDialog.showModal();
+}
+
+function closeMikaUploadDialog() {
+  if (state.savingMikaUpload) return;
+  if (els.mikaUploadDialog.open) els.mikaUploadDialog.close();
+}
+
+function validateMikaUploadRows(rows) {
+  const expectedHeaders = [
+    "Employee No.",
+    "Full Name",
+    "Client",
+    "Position",
+    "Work Status",
+    "Work Type",
+  ];
+  const expectedNormalizedHeaders = expectedHeaders.map(normalizeHeader);
+  const normalizedRows = rows
+    .map((row) => row.map((cell) => String(cell ?? "").trim()))
+    .map((row) => {
+      while (row.length && !row[row.length - 1]) row.pop();
+      return row;
+    })
+    .filter((row) => row.some(Boolean));
+  if (!normalizedRows.length) {
+    throw new Error("The workbook does not contain any employee rows.");
+  }
+
+  const firstRowHeaders = normalizedRows[0].map(normalizeHeader);
+  if (firstRowHeaders[0] === expectedNormalizedHeaders[0]) {
+    if (
+      firstRowHeaders.length !== expectedNormalizedHeaders.length ||
+      firstRowHeaders.some((header, index) =>
+        header !== expectedNormalizedHeaders[index]
+      )
+    ) {
+      throw new Error(
+        "The header row must be Employee No., Full Name, Client, Position, Work Status, Work Type.",
+      );
+    }
+    normalizedRows.shift();
+  }
+  if (!normalizedRows.length) {
+    throw new Error("The workbook does not contain any employee rows.");
+  }
+  if (normalizedRows.length > 5000) {
+    throw new Error("Upload no more than 5,000 employee rows at a time.");
+  }
+
+  const seenEmployeeCodes = new Set();
+  let totalCharacters = 0;
+  return normalizedRows.map((row, index) => {
+    if (row.length !== expectedHeaders.length) {
+      throw new Error(`Row ${index + 1} must contain exactly six columns.`);
+    }
+    if (!row[0]) {
+      throw new Error(`Row ${index + 1} is missing the Employee No.`);
+    }
+    if (!row[1]) {
+      throw new Error(`Row ${index + 1} is missing the Full Name.`);
+    }
+    for (const cell of row) {
+      if (cell.length > 1000) {
+        throw new Error(
+          `Row ${index + 1} contains a cell longer than 1,000 characters.`,
+        );
+      }
+      totalCharacters += cell.length;
+      if (totalCharacters > 2_000_000) {
+        throw new Error("The workbook data is too large to upload.");
+      }
+    }
+    const employeeCode = row[0].toUpperCase();
+    if (seenEmployeeCodes.has(employeeCode)) {
+      throw new Error(`Employee No. "${row[0]}" appears more than once.`);
+    }
+    seenEmployeeCodes.add(employeeCode);
+    return row;
+  });
+}
+
+function parseMikaUploadWorkbook(XLSX, workbook) {
+  const expectedHeaders = [
+    "Employee No.",
+    "Full Name",
+    "Client",
+    "Position",
+    "Work Status",
+    "Work Type",
+  ].map(normalizeHeader);
+  const worksheets = workbook.SheetNames.map((name) => {
+    const worksheet = workbook.Sheets[name];
+    const rows = XLSX.utils.sheet_to_json(worksheet, {
+      header: 1,
+      raw: false,
+      defval: "",
+      blankrows: false,
+    }).map((row) => row.map((cell) => String(cell ?? "").trim()));
+    return {
+      name,
+      rows: rows.map((row) => {
+        while (row.length && !row[row.length - 1]) row.pop();
+        return row;
+      }).filter((row) => row.some(Boolean)),
+    };
+  }).filter((sheet) => sheet.rows.length);
+  if (!worksheets.length) {
+    throw new Error("The workbook has no non-empty worksheets.");
+  }
+
+  const headerMatches = [];
+  let malformedHeaderFound = false;
+  for (const worksheet of worksheets) {
+    worksheet.rows.forEach((row, rowIndex) => {
+      const headers = row.map(normalizeHeader);
+      if (headers[0] !== expectedHeaders[0]) return;
+      if (
+        headers.length === expectedHeaders.length &&
+        headers.every((header, index) => header === expectedHeaders[index])
+      ) {
+        headerMatches.push({ worksheet, rowIndex });
+      } else {
+        malformedHeaderFound = true;
+      }
+    });
+  }
+
+  let rows;
+  if (headerMatches.length > 1) {
+    throw new Error("The workbook has more than one sheet with the MIKA headers.");
+  }
+  if (headerMatches.length === 1) {
+    const match = headerMatches[0];
+    rows = match.worksheet.rows.slice(match.rowIndex + 1);
+  } else if (malformedHeaderFound) {
+    throw new Error(
+      "The header row must be Employee No., Full Name, Client, Position, Work Status, Work Type.",
+    );
+  } else if (worksheets.length === 1) {
+    rows = worksheets[0].rows;
+  } else {
+    throw new Error(
+      "Include the six column headers so the correct worksheet can be identified, or use a workbook with one non-empty sheet.",
+    );
+  }
+  return validateMikaUploadRows(rows);
+}
+
+async function parseMikaUploadFile(file) {
+  const XLSX = await loadMikaXlsx();
+  const workbook = XLSX.read(await file.arrayBuffer(), {
+    type: "array",
+    sheetRows: 5005,
+  });
+  return parseMikaUploadWorkbook(XLSX, workbook);
+}
+
+async function updateMikaUploadPreview() {
+  const readToken = ++state.mikaUploadReadToken;
+  const file = els.mikaUploadFile.files[0];
+  state.mikaUploadRows = null;
+  els.mikaUploadFileName.textContent = file
+    ? file.name
+    : "No file selected.";
+  els.mikaUploadRowCount.textContent = "";
+  els.mikaUploadRowCount.classList.add("hidden");
+  els.mikaUploadMessage.textContent = "";
+  els.mikaUploadMessage.classList.remove("error", "success");
+  els.mikaUploadMessage.classList.add("hidden");
+  els.submitMikaUploadButton.disabled = true;
+
+  if (!file) {
+    state.readingMikaUpload = false;
+    updateCrudControls();
+    return;
+  }
+  if (!file.name.toLowerCase().endsWith(".xlsx")) {
+    els.mikaUploadMessage.textContent = "Choose an Excel workbook with the .xlsx extension.";
+    els.mikaUploadMessage.classList.remove("hidden", "success");
+    els.mikaUploadMessage.classList.add("error");
+    state.readingMikaUpload = false;
+    updateCrudControls();
+    return;
+  }
+  if (!file.size || file.size > MAX_MIKA_UPLOAD_FILE_BYTES) {
+    els.mikaUploadMessage.textContent = file.size
+      ? "The workbook must be 10 MB or smaller."
+      : "The selected workbook is empty.";
+    els.mikaUploadMessage.classList.remove("hidden", "success");
+    els.mikaUploadMessage.classList.add("error");
+    state.readingMikaUpload = false;
+    updateCrudControls();
+    return;
+  }
+
+  state.readingMikaUpload = true;
+  els.mikaUploadRowCount.textContent = "Reading workbook...";
+  els.mikaUploadRowCount.classList.remove("hidden");
+  updateCrudControls();
+  try {
+    const rows = await parseMikaUploadFile(file);
+    if (readToken !== state.mikaUploadReadToken) return;
+    state.mikaUploadRows = rows;
+    els.mikaUploadRowCount.textContent =
+      `${rows.length} employee ${rows.length === 1 ? "row" : "rows"} ready to upload.`;
+  } catch (error) {
+    if (readToken !== state.mikaUploadReadToken) return;
+    els.mikaUploadRowCount.textContent = "";
+    els.mikaUploadRowCount.classList.add("hidden");
+    els.mikaUploadMessage.textContent = error.message ||
+      "Could not read the Excel workbook.";
+    els.mikaUploadMessage.classList.remove("hidden", "success");
+    els.mikaUploadMessage.classList.add("error");
+  } finally {
+    if (readToken === state.mikaUploadReadToken) {
+      state.readingMikaUpload = false;
+      els.submitMikaUploadButton.disabled =
+        !state.mikaUploadRows || state.savingMikaUpload;
+      updateCrudControls();
+    }
+  }
+}
+
+async function saveMikaUpload(event) {
+  event.preventDefault();
+  if (state.savingMikaUpload || state.readingMikaUpload) return;
+
+  const rows = state.mikaUploadRows;
+  const file = els.mikaUploadFile.files[0];
+  if (!rows || !file) {
+    els.mikaUploadMessage.textContent = "Choose a valid .xlsx workbook first.";
+    els.mikaUploadMessage.classList.remove("hidden", "success");
+    els.mikaUploadMessage.classList.add("error");
+    return;
+  }
+
+  const confirmed = await confirmModal(
+    `Upload "${file.name}" and replace the existing data in MIKA!A3:F with ${rows.length} employee rows? Rows 1–2 and formatting will be preserved.`,
+  );
+  if (!confirmed || !els.mikaUploadDialog.open) return;
+
+  state.savingMikaUpload = true;
+  els.mikaUploadFile.disabled = true;
+  els.closeMikaUploadButton.disabled = true;
+  els.cancelMikaUploadButton.disabled = true;
+  els.submitMikaUploadButton.disabled = true;
+  els.submitMikaUploadButton.textContent = "Uploading...";
+  els.mikaUploadMessage.textContent = "Replacing MIKA data...";
+  els.mikaUploadMessage.classList.remove("hidden", "error", "success");
+  try {
+    const result = await api("mikaDataReplace", {
+      sheetName: state.sheetName,
+      rows,
+    });
+    els.mikaUploadDialog.close();
+    toast(
+      `${result.updatedRows} employee ${
+        result.updatedRows === 1 ? "row was" : "rows were"
+      } uploaded to MIKA.`,
+    );
+  } catch (error) {
+    els.mikaUploadMessage.textContent =
+      error.message || "Could not replace the MIKA data.";
+    els.mikaUploadMessage.classList.remove("hidden", "success");
+    els.mikaUploadMessage.classList.add("error");
+  } finally {
+    state.savingMikaUpload = false;
+    els.mikaUploadFile.disabled = false;
+    els.closeMikaUploadButton.disabled = false;
+    els.cancelMikaUploadButton.disabled = false;
+    els.submitMikaUploadButton.textContent = "Upload and replace";
+    if (els.mikaUploadDialog.open) {
+      els.submitMikaUploadButton.disabled = !state.mikaUploadRows;
+    }
+    updateCrudControls();
+    applyPendingAppUpdate();
+  }
 }
 
 async function openRowDialog(rowIndex = null, masterlistMode = "active") {
@@ -5064,23 +5464,7 @@ function getTardinessColumnIndex(aliases) {
 
 function getAttendanceMasterlistColumns() {
   const columns = getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS);
-  const dateColumns = getAttendanceDateColumns();
-  const fromDate = parseDashboardDate(
-    els.attendanceFromDate.value,
-    els.attendanceFromDate.value,
-  );
-  const toDate = parseDashboardDate(
-    els.attendanceToDate.value,
-    els.attendanceToDate.value,
-  );
-  const selectedDateColumns = dateColumns
-    .filter(({ date }) =>
-      Boolean(els.attendanceFromDate.value || els.attendanceToDate.value) &&
-      (!fromDate || date >= fromDate) &&
-      (!toDate || date <= toDate)
-    )
-    .map(({ label, index }) => ({ label, index }));
-  return [...columns, ...selectedDateColumns];
+  return [...columns, ...getAttendanceVisibleDateColumns()];
 }
 
 function getAttendanceDateColumns() {
@@ -5090,6 +5474,93 @@ function getAttendanceDateColumns() {
     const date = parseDashboardDate(label, rawHeaderRow[index]);
     if (!date) return [];
     return [{ label, index, date }];
+  });
+}
+
+function getAttendanceVisibleDateColumns() {
+  const existingDateColumns = getAttendanceDateColumns();
+  const fromDate = parseDashboardDate(
+    els.attendanceFromDate.value,
+    els.attendanceFromDate.value,
+  );
+  const toDate = parseDashboardDate(
+    els.attendanceToDate.value,
+    els.attendanceToDate.value,
+  );
+  if (!fromDate && !toDate) return [];
+
+  const matchesRange = (date) =>
+    (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
+  if (normalizeHeader(state.sheetName) !== "attendancecrosstraining") {
+    return existingDateColumns.filter(({ date }) => matchesRange(date));
+  }
+
+  const existingByDate = new Map();
+  existingDateColumns.forEach((column) => {
+    const key = column.date.toISOString().slice(0, 10);
+    if (!existingByDate.has(key)) existingByDate.set(key, []);
+    existingByDate.get(key).push(column);
+  });
+
+  let selectedDates = [];
+  if (fromDate && toDate) {
+    const dayCount = Math.floor(
+      (toDate.getTime() - fromDate.getTime()) / 86_400_000,
+    ) + 1;
+    if (dayCount < 1) return [];
+    if (dayCount > 365) {
+      return existingDateColumns.filter(({ date }) => matchesRange(date));
+    }
+    for (let day = 0; day < dayCount; day += 1) {
+      selectedDates.push(
+        new Date(fromDate.getTime() + day * 86_400_000),
+      );
+    }
+  } else {
+    const filteredExisting = existingDateColumns.filter(({ date }) =>
+      matchesRange(date)
+    );
+    if (filteredExisting.length) return filteredExisting;
+    selectedDates = [fromDate || toDate];
+  }
+
+  const occupiedDateColumns = new Set();
+  state.rawRows.forEach((row) => {
+    for (
+      let index = 23;
+      index <= 387 && index < row.length;
+      index += 1
+    ) {
+      if (String(row[index] ?? "").trim()) occupiedDateColumns.add(index);
+    }
+  });
+  const existingIndexes = new Set(
+    existingDateColumns.map((column) => column.index),
+  );
+  const availableIndexes = [];
+  for (let index = 23; index <= 387; index += 1) {
+    if (
+      !existingIndexes.has(index) &&
+      !occupiedDateColumns.has(index)
+    ) {
+      availableIndexes.push(index);
+    }
+  }
+
+  let nextAvailableIndex = 0;
+  return selectedDates.flatMap((date) => {
+    const key = date.toISOString().slice(0, 10);
+    const existing = existingByDate.get(key);
+    if (existing) return existing;
+    const index = availableIndexes[nextAvailableIndex];
+    if (index === undefined) return [];
+    nextAvailableIndex += 1;
+    return [{
+      label: formatDashboardDate(date),
+      index,
+      date,
+      isoDate: key,
+    }];
   });
 }
 

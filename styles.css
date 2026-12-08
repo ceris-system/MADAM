@@ -1046,6 +1046,30 @@ dialog.dropdown-options-dialog {
   border-radius: 16px;
   box-shadow: 0 24px 70px rgba(23, 35, 60, .24);
 }
+dialog.mika-upload-dialog {
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+#mikaUploadFile {
+  height: auto;
+  min-height: 48px;
+  padding: 8px;
+  border-style: dashed;
+  background: #f8faff;
+}
+#mikaUploadFile::file-selector-button {
+  margin-right: 12px;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: #e9efff;
+  color: #3558b5;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+#mikaUploadFileName { overflow-wrap: anywhere; }
 .dropdown-options-dialog form { display: flex; flex-direction: column; padding: 24px; }
 .dropdown-options-header { margin-bottom: 18px; }
 .dropdown-options-header .eyebrow { margin: 0 0 5px; }
