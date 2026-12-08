@@ -1285,6 +1285,10 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
       ? (values[state.headerRowNumber - 1] || []).map((header) => String(header ?? "").trim())
       : [];
     while (state.headers.length && !state.headers[state.headers.length - 1]) state.headers.pop();
+    const isAttendanceReliever = isManningAttendanceRelieverSheet();
+    const relieverEmpCodeIndex = isAttendanceReliever
+      ? state.headers.findIndex((header) => normalizeHeader(header) === "empcode")
+      : -1;
     state.rows = [];
     state.rowNumbers = [];
     state.momCurrentMeetingStartRowNumber = null;
@@ -1303,7 +1307,10 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
           }
           return;
         }
-        if (row.some((cell) => String(cell ?? "").trim())) {
+        const rowHasData = isAttendanceReliever && relieverEmpCodeIndex >= 0
+          ? Boolean(String(row[relieverEmpCodeIndex] ?? "").trim())
+          : row.some((cell) => String(cell ?? "").trim());
+        if (rowHasData) {
           state.rows.push(row);
           state.rowNumbers.push(rowNumber);
         }
@@ -5924,7 +5931,10 @@ async function deleteRow(rowIndex) {
     toast("This employee has no EMPCODE. Refresh the table and try again.");
     return;
   }
-  const confirmed = await confirmModal(`Permanently delete the employee with EMPCODE ${empCode}?`);
+  const confirmationMessage = isPlantillaAttendanceReliever
+    ? `Delete the Attendance Reliever data for EMPCODE ${empCode}, starting from column B?`
+    : `Permanently delete the employee with EMPCODE ${empCode}?`;
+  const confirmed = await confirmModal(confirmationMessage);
   if (!confirmed) {
     applyPendingAppUpdate();
     return;

@@ -2086,19 +2086,28 @@ Deno.serve(async (request: Request) => {
 
       const empCode = requireEmployeeCode(body.empCode);
       const rowIndex = uniqueEmployeeRow(table, empCode);
+      if (empCodeColumnIndex < 1) {
+        throw new HttpError(
+          400,
+          "The ATTENDANCE RELIEVER EMPCODE must be in column B or later to remove data starting in column B.",
+        );
+      }
       const result = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
         {
           method: "POST",
           body: JSON.stringify({
             requests: [{
-              deleteDimension: {
+              repeatCell: {
                 range: {
                   sheetId: sheet.sheetId,
-                  dimension: "ROWS",
-                  startIndex: rowIndex,
-                  endIndex: rowIndex + 1,
+                  startRowIndex: rowIndex,
+                  endRowIndex: rowIndex + 1,
+                  startColumnIndex: 1,
+                  endColumnIndex: table.headers.length,
                 },
+                cell: {},
+                fields: "userEnteredValue",
               },
             }],
           }),
