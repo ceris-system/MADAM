@@ -745,6 +745,38 @@ function findEmployeeInLookupSheet(
   };
 }
 
+function findMikaEmployee(
+  values: unknown[][],
+  empCode: string,
+): {
+  found: boolean;
+  employee: { fullname: string; sectionbldg: string; position: string };
+  missingFields: string[];
+} {
+  const matches = values.filter((row) =>
+    String(row?.[0] ?? "").trim().toUpperCase() === empCode
+  );
+  if (!matches.length) {
+    return {
+      found: false,
+      employee: { fullname: "", sectionbldg: "", position: "" },
+      missingFields: [],
+    };
+  }
+  if (matches.length > 1) {
+    throw new HttpError(
+      409,
+      `Employee code "${empCode}" appears more than once in the MIKA sheet.`,
+    );
+  }
+  const fullname = String(matches[0]?.[1] ?? "").trim();
+  return {
+    found: true,
+    employee: { fullname, sectionbldg: "", position: "" },
+    missingFields: fullname ? [] : ["FULLNAME"],
+  };
+}
+
 function getTardinessLateRange(label: string): string {
   const match = /(?:^|\D)([0-6])(?=\D|$)/.exec(label);
   return match ? tardinessLateRanges[match[1]] : "";
@@ -1922,12 +1954,15 @@ Deno.serve(async (request: Request) => {
       }
       const result = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(lookupSheetName, "A1:ZZ10000")
+          sheetRange(lookupSheetName, useMikaSheet ? "A3:B" : "A1:ZZ10000")
         }`,
       );
       const values = Array.isArray(result.values)
         ? result.values as unknown[][]
         : [];
+      if (useMikaSheet) {
+        return jsonResponse(findMikaEmployee(values, empCode));
+      }
       return jsonResponse(
         findEmployeeInLookupSheet(values, empCode, lookupSheetLabel),
       );

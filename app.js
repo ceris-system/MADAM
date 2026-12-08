@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v129",
-  "./styles.css?v=pwa-v57",
+  "./app.js?v=pwa-v131",
+  "./styles.css?v=pwa-v58",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2144,6 +2144,14 @@ function scheduleTardinessEmployeeLookup(empCode) {
 function scheduleRowEmployeeLookup(control) {
   clearTimeout(state.rowEmployeeLookupTimer);
   const requestId = ++state.rowEmployeeLookupRequest;
+  const fullNamePreview = els.rowFields.querySelector(
+    "[data-employee-lookup-name]",
+  );
+  if (fullNamePreview instanceof HTMLSpanElement) {
+    fullNamePreview.textContent = "";
+    fullNamePreview.classList.remove("error", "success");
+    fullNamePreview.classList.add("hidden");
+  }
   const fullNameControl = els.rowFields.querySelector('[data-field="fullname"]');
   if (fullNameControl instanceof HTMLInputElement) {
     fullNameControl.value = "";
@@ -2176,12 +2184,39 @@ async function lookupRowEmployee(empCode, requestId, control) {
       control.value.trim().toUpperCase() !== empCode
     ) return;
     const fullNameControl = els.rowFields.querySelector('[data-field="fullname"]');
+    const fullNamePreview = els.rowFields.querySelector(
+      "[data-employee-lookup-name]",
+    );
     if (!result.found) {
       if (fullNameControl instanceof HTMLInputElement) {
         fullNameControl.placeholder = "EMPLOYEE NOT FOUND IN MIKA";
       }
-      els.rowMessage.textContent = "EMPLOYEE NOT FOUND IN MIKA.";
-      els.rowMessage.classList.add("error");
+      if (fullNamePreview instanceof HTMLSpanElement) {
+        fullNamePreview.textContent = "EMPLOYEE NOT FOUND IN MIKA.";
+        fullNamePreview.classList.add("error");
+        fullNamePreview.classList.remove("success", "hidden");
+        els.rowMessage.textContent = "";
+        els.rowMessage.classList.add("hidden");
+      } else {
+        els.rowMessage.textContent = "EMPLOYEE NOT FOUND IN MIKA.";
+        els.rowMessage.classList.add("error");
+      }
+      return;
+    }
+    if (!result.employee.fullname) {
+      if (fullNameControl instanceof HTMLInputElement) {
+        fullNameControl.placeholder = "FULL NAME IS BLANK IN MIKA";
+      }
+      if (fullNamePreview instanceof HTMLSpanElement) {
+        fullNamePreview.textContent = "FULL NAME IS BLANK IN MIKA.";
+        fullNamePreview.classList.add("error");
+        fullNamePreview.classList.remove("success", "hidden");
+        els.rowMessage.textContent = "";
+        els.rowMessage.classList.add("hidden");
+      } else {
+        els.rowMessage.textContent = "FULL NAME IS BLANK IN MIKA.";
+        els.rowMessage.classList.add("error");
+      }
       return;
     }
     if (
@@ -2190,9 +2225,17 @@ async function lookupRowEmployee(empCode, requestId, control) {
     ) {
       fullNameControl.value = result.employee.fullname || "";
     }
-    els.rowMessage.textContent = "Employee details found in MIKA.";
-    els.rowMessage.classList.remove("error");
-    els.rowMessage.classList.add("success");
+    if (fullNamePreview instanceof HTMLSpanElement) {
+      fullNamePreview.textContent = result.employee.fullname;
+      fullNamePreview.classList.add("success");
+      fullNamePreview.classList.remove("error", "hidden");
+      els.rowMessage.textContent = "";
+      els.rowMessage.classList.add("hidden");
+    } else {
+      els.rowMessage.textContent = "Employee details found in MIKA.";
+      els.rowMessage.classList.remove("error", "hidden");
+      els.rowMessage.classList.add("success");
+    }
   } catch (error) {
     if (
       requestId !== state.rowEmployeeLookupRequest ||
@@ -4234,6 +4277,13 @@ function renderEmployeeFields(
       ));
     } else {
       label.appendChild(control);
+    }
+    if (field === "empcode" && !isEditing && !isMasterlistForm) {
+      const fullNamePreview = document.createElement("span");
+      fullNamePreview.className =
+        "form-message employee-lookup-name hidden";
+      fullNamePreview.dataset.employeeLookupName = "";
+      label.appendChild(fullNamePreview);
     }
     els.rowFields.appendChild(label);
   });

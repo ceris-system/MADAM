@@ -1203,6 +1203,7 @@ body.auth-page {
 .form-message { min-height: 16px; margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .form-message.error { color: #b54747; }
 .form-message.success { color: #25754d; }
+#rowFields .employee-lookup-name { display: block; min-height: 0; margin: 6px 0 0; }
 .password-change-note { display: grid; gap: 5px; margin-bottom: 4px; padding: 12px; border: 1px solid #e3e9fb; border-radius: 9px; background: #f7f8ff; }
 .password-change-note strong { color: var(--ink); font-size: 12px; }
 .password-change-note span { color: var(--muted); font-size: 11px; line-height: 1.5; }
