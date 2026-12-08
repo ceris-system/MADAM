@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v135",
+  "./app.js?v=pwa-v138",
   "./styles.css?v=pwa-v60",
   "./login-background.svg",
   "./login.html",
@@ -422,7 +422,7 @@ const state = {
   rows: [],
   rawRows: [],
   manningReferenceEmployees: new Map(),
-  manningReferenceMissingCodes: [],
+  manningReferenceIncompleteCodes: [],
   manningReferenceAreaOptions: [],
   manningReferencePositionOptions: [],
   masterlistStatusCounts: null,
@@ -1334,9 +1334,12 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     if (isReportsMainFileReportSheet() && !getReportsDateColumns().length) {
       dataWarnings.push("The REPORT tab has no date headers in columns G:NN, so the From/To filters cannot filter date columns.");
     }
-    if (state.manningReferenceMissingCodes.length) {
+    if (state.manningReferenceIncompleteCodes.length) {
+      const count = state.manningReferenceIncompleteCodes.length;
       dataWarnings.push(
-        `${state.manningReferenceMissingCodes.length} employee code(s) were not found in the MANNING reference; AREA and POSITION are blank for those rows.`,
+        `${count} employee code${count === 1 ? "" : "s"} ${
+          count === 1 ? "still has" : "still have"
+        } blank AREA or POSITION data after checking the ATTENDANCE CROSS TRAINING row and MANNING reference.`,
       );
     }
     if (dataWarnings.length) toast(dataWarnings.join(" "));
@@ -1354,7 +1357,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
 
 async function loadManningReferenceEmployees(dataLoadId) {
   state.manningReferenceEmployees = new Map();
-  state.manningReferenceMissingCodes = [];
+  state.manningReferenceIncompleteCodes = [];
   state.manningReferenceAreaOptions = [];
   state.manningReferencePositionOptions = [];
   if (!isManningCrossTrainingSheet()) return;
@@ -1432,15 +1435,34 @@ async function loadManningReferenceEmployees(dataLoadId) {
     );
   }
   const targetEmpCodeIndex = targetEmpCodeIndexes[0];
-  state.manningReferenceMissingCodes = [
+  const targetAreaIndex = getAreaAssignmentColumnIndexFor(state.headers);
+  const targetPositionIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "position"
+  );
+  state.manningReferenceIncompleteCodes = [
     ...new Set(
       state.rows
-        .map((row) => String(row[targetEmpCodeIndex] ?? "").trim().toUpperCase())
-        .filter((empCode) => {
+        .filter((row) => {
+          const empCode = String(row[targetEmpCodeIndex] ?? "")
+            .trim()
+            .toUpperCase();
           if (!empCode) return false;
-          const employee = state.manningReferenceEmployees.get(empCode);
-          return !employee?.area || !employee?.position;
-        }),
+          return (
+            !getDisplayedCrossTrainingFieldValue(
+              row,
+              targetAreaIndex,
+              "areaassignmentsection",
+            ).trim() ||
+            !getDisplayedCrossTrainingFieldValue(
+              row,
+              targetPositionIndex,
+              "position",
+            ).trim()
+          );
+        })
+        .map((row) =>
+          String(row[targetEmpCodeIndex] ?? "").trim().toUpperCase()
+        )
     ),
   ];
 }
@@ -2956,9 +2978,6 @@ function renderTable() {
   updateCrudControls();
   const canEdit = canEditManningRows();
   const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard();
-  const manningEmpCodeIndex = isManningCrossTrainingSheet()
-    ? state.headers.findIndex((header) => normalizeHeader(header) === "empcode")
-    : -1;
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
   const attendanceDateColumns = isAttendance
@@ -3112,20 +3131,14 @@ function renderTable() {
           value,
         );
       } else {
-        const isManningReferenceField = isManningCrossTrainingSheet() &&
+        const isCrossTrainingLookupField = isManningCrossTrainingSheet() &&
           ["areaassignmentsection", "position"].includes(normalizeHeader(label));
-        const referenceEmployee = isManningCrossTrainingSheet()
-          ? state.manningReferenceEmployees.get(
-            String(row[manningEmpCodeIndex] ?? "").trim().toUpperCase(),
+        td.textContent = isCrossTrainingLookupField
+          ? getDisplayedCrossTrainingFieldValue(
+            row,
+            index,
+            normalizeHeader(label),
           )
-          : null;
-        const referenceValue = normalizeHeader(label) === "areaassignmentsection"
-          ? referenceEmployee?.area
-          : normalizeHeader(label) === "position"
-          ? referenceEmployee?.position
-          : undefined;
-        td.textContent = isManningReferenceField
-          ? referenceValue || ""
           : calculation === "sil-amount"
           ? calculateSilAmount(row[index], rawRow[index])
           : formatDashboardCell(row[index], rawRow[index], state.headers[index]);
@@ -4580,8 +4593,18 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
         const positionIndex = state.headers.findIndex((header) =>
           normalizeHeader(header) === "position"
         );
-        if (referenceEmployee) {
+        if (
+          referenceEmployee &&
+          areaIndex >= 0 &&
+          !String(formRow[areaIndex] ?? "").trim()
+        ) {
           formRow[areaIndex] = referenceEmployee.area;
+        }
+        if (
+          referenceEmployee &&
+          positionIndex >= 0 &&
+          !String(formRow[positionIndex] ?? "").trim()
+        ) {
           formRow[positionIndex] = referenceEmployee.position;
         }
       }
@@ -6026,6 +6049,16 @@ function getEmployeeSummaryColumns() {
     .filter((column) => column.index >= 0);
 }
 
+function getManningColumnsThroughCompleteAddress() {
+  const completeAddressIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "completeaddress"
+  );
+  if (completeAddressIndex < 0) return getEmployeeSummaryColumns();
+  return state.headers
+    .slice(0, completeAddressIndex + 1)
+    .map((label, index) => ({ index, label }));
+}
+
 function getVisibleColumns() {
   if (isSilMasterlistSheet() || isReportsSilSheet()) {
     return getSilColumns().filter((column) => column.index >= 0);
@@ -6046,7 +6079,7 @@ function getVisibleColumns() {
     state.activeDashboard === "manning" &&
     !isManningConsolidatedSheet()
   ) {
-    return getEmployeeSummaryColumns();
+    return getManningColumnsThroughCompleteAddress();
   }
   if (!isEmployeeSummarySheet()) {
     return state.headers.map((label, index) => ({ index, label }));
@@ -6176,16 +6209,28 @@ function getAreaAssignmentColumnIndex() {
 }
 
 function getDisplayedAreaAssignment(row, sectionIndex = getAreaAssignmentColumnIndex()) {
-  if (!isManningCrossTrainingSheet()) {
-    return String(row[sectionIndex] ?? "");
-  }
+  return getDisplayedCrossTrainingFieldValue(
+    row,
+    sectionIndex,
+    "areaassignmentsection",
+  );
+}
+
+function getDisplayedCrossTrainingFieldValue(row, columnIndex, field) {
+  const value = String(row[columnIndex] ?? "");
+  if (!isManningCrossTrainingSheet() || value.trim()) return value;
   const empCodeIndex = state.headers.findIndex((header) =>
-    normalizeHeader(header) === "empcode"
+    ["empcode", "employeecode", "employeeno"].includes(normalizeHeader(header))
   );
   const empCode = empCodeIndex >= 0
     ? String(row[empCodeIndex] ?? "").trim().toUpperCase()
     : "";
-  return state.manningReferenceEmployees.get(empCode)?.area || "";
+  const referenceEmployee = state.manningReferenceEmployees.get(empCode);
+  return field === "areaassignmentsection"
+    ? referenceEmployee?.area || value
+    : field === "position"
+    ? referenceEmployee?.position || value
+    : value;
 }
 
 function getAreaAssignmentColumnIndexFor(headers) {
@@ -6351,11 +6396,6 @@ function openDetailsDrawer(rowIndex) {
     ? new Set(TARDINESS_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
     : new Set(["empcode", "fullname", "lastday", "transferstatus"]);
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
-  const referenceEmployee = isManningCrossTrainingSheet()
-    ? state.manningReferenceEmployees.get(
-      String(row[employeeCodeIndex] ?? "").trim().toUpperCase(),
-    )
-    : null;
   state.headers.forEach((header, index) => {
     const normalizedHeader = normalizeHeader(header);
     if (hiddenColumns.has(normalizedHeader) || /^no\d*$/.test(normalizedHeader) || String(header).trim() === "%") return;
@@ -6364,14 +6404,10 @@ function openDetailsDrawer(rowIndex) {
     const label = document.createElement("dt");
     label.textContent = formatDetailLabel(header || `Column ${index + 1}`);
     const value = document.createElement("dd");
-    const referenceValue = normalizedHeader === "areaassignmentsection"
-      ? referenceEmployee?.area
-      : normalizedHeader === "position"
-      ? referenceEmployee?.position
-      : undefined;
     value.textContent = (
-      referenceValue !== undefined
-        ? referenceValue
+      isManningCrossTrainingSheet() &&
+          ["areaassignmentsection", "position"].includes(normalizedHeader)
+        ? getDisplayedCrossTrainingFieldValue(row, index, normalizedHeader)
         : formatDashboardCell(row[index], rawRow[index], header)
     ).trim() || "—";
     item.append(label, value);

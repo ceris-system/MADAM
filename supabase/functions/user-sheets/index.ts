@@ -353,6 +353,17 @@ function sheetRange(sheetName: string, suffix: string): string {
   }`;
 }
 
+function spreadsheetColumnName(columnIndex: number): string {
+  let columnNumber = columnIndex + 1;
+  let columnName = "";
+  while (columnNumber > 0) {
+    const remainder = (columnNumber - 1) % 26;
+    columnName = String.fromCharCode(65 + remainder) + columnName;
+    columnNumber = Math.floor((columnNumber - 1) / 26);
+  }
+  return columnName;
+}
+
 function normalizeHeader(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -3243,17 +3254,44 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(sheetName) === "masterlisttemplate";
       const isAttendanceDashboard =
         normalizeHeader(assignment.category) === "attendance";
-      const range = sheetRange(
-        sheetName,
-        isSilMasterlist || isReportsSilMasterlist
-          ? "A1:AG10000"
-          : isAttendanceDashboard
-          ? "A1:NX10000"
-          : isReportsMasterlistTemplate || isReportsSeparatedSheet ||
-              isMasterlistTemplate
-          ? "A1:AQ10000"
-          : "A1:Z10000",
-      );
+      let rangeSuffix = isSilMasterlist || isReportsSilMasterlist
+        ? "A1:AG10000"
+        : isAttendanceDashboard
+        ? "A1:NX10000"
+        : isReportsMasterlistTemplate || isReportsSeparatedSheet ||
+            isMasterlistTemplate
+        ? "A1:AQ10000"
+        : "A1:Z10000";
+      const isManningDashboard = normalizeHeader(assignment.category) ===
+        "manning";
+      const isManningConsolidated = [
+        "consolidated",
+        "consolidatedsheet",
+        "mainconsolidated",
+        "mainconsolidatedsheet",
+      ].includes(normalizeHeader(sheetName));
+      if (isManningDashboard && !isManningConsolidated) {
+        const headerProbe = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+            sheetRange(sheetName, "A1:ZZ50")
+          }`,
+        );
+        const headerRows = Array.isArray(headerProbe.values)
+          ? headerProbe.values as unknown[][]
+          : [];
+        const completeAddressIndex = headerRows
+          .slice(0, 50)
+          .map((row) =>
+            row.findIndex((cell) =>
+              normalizeHeader(cell) === "completeaddress"
+            )
+          )
+          .find((index) => index >= 0);
+        rangeSuffix = completeAddressIndex === undefined
+          ? "A1:Z10000"
+          : `A1:${spreadsheetColumnName(completeAddressIndex)}10000`;
+      }
+      const range = sheetRange(sheetName, rangeSuffix);
       const masterlistTemplateName = normalizeHeader(assignment.category) === "masterlist"
         ? metadata.sheets?.find((item) =>
           normalizeHeader(item.properties?.title) === "masterlisttemplate"
