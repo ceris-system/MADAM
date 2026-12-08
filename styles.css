@@ -922,6 +922,36 @@ tbody tr:hover { background: #fafcff; }
   border: 1px solid var(--line);
   text-align: center;
 }
+.table-card.attendance-table thead tr:first-child .attendance-date-group-header {
+  z-index: 3;
+  background: #eef2f8;
+  color: var(--ink);
+}
+.table-card.attendance-table thead tr:nth-child(2) th.attendance-date-subheader {
+  top: 44px;
+  z-index: 2;
+  min-width: 128px;
+  background: #fafbfc;
+  color: #778196;
+}
+.attendance-text-input {
+  width: 100%;
+  min-width: 128px;
+  height: 30px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0 6px;
+  text-align: center;
+  text-transform: none;
+}
+.attendance-text-input.attendance-remarks { min-width: 160px; }
+.attendance-text-input:focus {
+  border: 1px solid #91a6ea;
+  box-shadow: none;
+}
+.attendance-text-input:disabled { cursor: wait; opacity: .65; }
 .table-card.reports-summary-table-card th,
 .table-card.reports-summary-table-card td {
   border: 1px solid var(--line);

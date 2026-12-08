@@ -49,6 +49,11 @@ type EmployeeTable = {
 
 const dashboardDateNumberFormat = "mmmm d, yyyy";
 const attendanceMaxColumnIndex = 701;
+const attendanceCrossTrainingFields = [
+  { field: "astat", label: "A.STAT", offset: 0 },
+  { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
+  { field: "remarks", label: "REMARKS", offset: 2 },
+];
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
@@ -1223,7 +1228,7 @@ function findAttendanceHeader(values: unknown[][]): {
       normalizeHeader(cell) === "shift"
     );
     const hasDateHeader = row.some((cell, index) =>
-      index >= 23 && index <= attendanceMaxColumnIndex && hasDateValue(cell)
+      index >= 5 && index <= attendanceMaxColumnIndex && hasDateValue(cell)
     );
     if (
       empCodeColumns.length === 1 && empCodeColumns[0] < 23 &&
@@ -1286,6 +1291,72 @@ function hasDateValue(value: unknown): boolean {
       isValidDate(year, second, first);
   }
   return !Number.isNaN(Date.parse(text));
+}
+
+function attendanceHeaderDateSerial(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.floor(value);
+  }
+  if (typeof value !== "string") return null;
+
+  const text = value.trim();
+  const toSerial = (year: number, month: number, day: number) => {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return (date.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000;
+  };
+  const isoDate = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(text);
+  if (isoDate) {
+    return toSerial(Number(isoDate[1]), Number(isoDate[2]), Number(isoDate[3]));
+  }
+
+  const localeDate = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
+  if (localeDate) {
+    const first = Number(localeDate[1]);
+    const second = Number(localeDate[2]);
+    const year = Number(localeDate[3]);
+    return first > 12
+      ? toSerial(year, second, first)
+      : toSerial(year, first, second);
+  }
+
+  const monthNames = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+  ];
+  let namedDate = /^([a-z]+)[\s,./-]+(\d{1,2}),?[\s,./-]+(\d{4})(?:$|\s.*)/i
+    .exec(text);
+  if (!namedDate) {
+    namedDate = /^(\d{1,2})[\s,./-]+([a-z]+),?[\s,./-]+(\d{4})(?:$|\s.*)/i
+      .exec(text);
+  }
+  if (!namedDate) return null;
+
+  const monthName = (
+    /^[a-z]/i.test(namedDate[1]) ? namedDate[1] : namedDate[2]
+  ).toLowerCase();
+  const month = monthNames.findIndex((name) =>
+    monthName.length >= 3 && name.startsWith(monthName)
+  ) + 1;
+  const day = Number(/^[a-z]/i.test(namedDate[1]) ? namedDate[2] : namedDate[1]);
+  const year = Number(namedDate[3]);
+  return month ? toSerial(year, month, day) : null;
 }
 
 function inactiveTransferColumnIndexes(table: EmployeeTable) {
@@ -2671,7 +2742,6 @@ Deno.serve(async (request: Request) => {
     if (action === "attendanceCellUpdate") {
       const columnIndex = body.columnIndex;
       let value = body.value;
-      if (typeof value === "string") value = value.toUpperCase();
       const rowCount = sheet.gridProperties?.rowCount;
       if (
         typeof rowCount !== "number" || rowCount < 1
@@ -2692,7 +2762,7 @@ Deno.serve(async (request: Request) => {
       const headerResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
           sheetRange(sheetName, "A1:ZZ50")
-        }`,
+        }?valueRenderOption=UNFORMATTED_VALUE`,
       );
       const headerValues = Array.isArray(headerResult.values)
         ? headerResult.values as unknown[][]
@@ -2706,19 +2776,78 @@ Deno.serve(async (request: Request) => {
         .filter((index) => index >= 0);
       const isShiftColumn = shiftColumnIndexes.length === 1 &&
         shiftColumnIndexes[0] === columnIndex;
-      const isDateColumn = columnIndex >= 23 &&
-        columnIndex <= attendanceMaxColumnIndex &&
+      const attendanceField = typeof body.field === "string"
+        ? normalizeHeader(body.field)
+        : isShiftColumn
+        ? "shift"
+        : "astat";
+      const fieldConfig = attendanceCrossTrainingFields.find(({ field }) =>
+        field === attendanceField
+      );
+      const subheaderRow = headerValues[attendanceHeader.rowNumber] || [];
+      const groupStartColumnIndex = fieldConfig
+        ? columnIndex - fieldConfig.offset
+        : -1;
+      const hasDateHeader = groupStartColumnIndex >= 5 &&
+        groupStartColumnIndex + 2 <= attendanceMaxColumnIndex &&
+        hasDateValue(headerRow[groupStartColumnIndex]);
+      const hasMatchingSubheader = Boolean(fieldConfig) &&
+        normalizeHeader(subheaderRow[columnIndex]) ===
+          normalizeHeader(fieldConfig?.label);
+      const isStructuredDateColumn = hasDateHeader && hasMatchingSubheader;
+      const hasStructuredHeaderTemplate =
+        normalizeHeader(sheetName) === "attendancecrosstraining" &&
+        headerRow.some((header, index) =>
+          hasDateValue(header) &&
+          attendanceCrossTrainingFields.every(({ label, offset }) =>
+            normalizeHeader(subheaderRow[index + offset]) ===
+              normalizeHeader(label)
+          )
+        );
+      const isLegacyDateColumn = attendanceField === "astat" &&
+        !hasStructuredHeaderTemplate &&
         hasDateValue(headerRow[columnIndex]);
+      const isDateColumn = Boolean(fieldConfig) &&
+        (isStructuredDateColumn || isLegacyDateColumn);
+      const firstEmployeeRowNumber = attendanceHeader.rowNumber +
+        (hasStructuredHeaderTemplate ? 2 : 1);
       const createDateHeader = !isShiftColumn && !isDateColumn &&
-        columnIndex >= 23 &&
-        columnIndex <= attendanceMaxColumnIndex &&
-        !hasCellData(headerRow[columnIndex]) && Boolean(attendanceDate) &&
+        Boolean(fieldConfig) &&
+        groupStartColumnIndex >= 23 &&
+        groupStartColumnIndex + 2 <= attendanceMaxColumnIndex &&
+        !hasCellData(headerRow[groupStartColumnIndex]) &&
+        Boolean(attendanceDate) &&
+        hasStructuredHeaderTemplate &&
         normalizeHeader(sheetName) === "attendancecrosstraining";
-      if (!isShiftColumn && !isDateColumn && !createDateHeader) {
+      if (
+        (attendanceField === "shift") !== isShiftColumn ||
+        (!isShiftColumn && !isDateColumn && !createDateHeader)
+      ) {
         throw new HttpError(
           400,
-          "Only the SHIFT column and attendance date columns can be edited.",
+          "Only SHIFT and the A.STAT, AREA OF CROSS TRAIN, or REMARKS date columns can be edited.",
         );
+      }
+      const requestedDateSerial = attendanceDate
+        ? masterlistDateSerial(attendanceDate)
+        : null;
+      if (isDateColumn) {
+        if (requestedDateSerial === null) {
+          throw new HttpError(400, "A date is required for this attendance column.");
+        }
+        if (
+          attendanceHeaderDateSerial(
+            headerRow[isStructuredDateColumn
+              ? groupStartColumnIndex
+              : columnIndex],
+          ) !==
+            requestedDateSerial
+        ) {
+          throw new HttpError(
+            409,
+            "The selected date does not match this column. Refresh the table and try again.",
+          );
+        }
       }
       const attendanceDropdownOptions = await getDashboardDropdownOptions(
         normalizeHeader(assignment.category),
@@ -2730,34 +2859,43 @@ Deno.serve(async (request: Request) => {
           ["AM", "PM"],
           attendanceDropdownOptions,
         )
-        : getActiveDropdownValues(
+        : attendanceField === "astat"
+        ? getActiveDropdownValues(
           "attendancecategory",
           attendanceCellCategories,
           attendanceDropdownOptions,
-        );
+        )
+        : [];
+      if (typeof value === "string" && ["shift", "astat"].includes(attendanceField)) {
+        value = value.toUpperCase();
+      }
       if (
         typeof value !== "string" ||
-        (value !== "" && !allowedCellValues.includes(value))
+        value.length > 5000 ||
+        (["shift", "astat"].includes(attendanceField) &&
+          value !== "" && !allowedCellValues.includes(value))
       ) {
         throw new HttpError(
           400,
           isShiftColumn
             ? "Choose AM or PM for SHIFT."
-            : "Choose a category from the attendance list.",
+            : attendanceField === "astat"
+            ? "Choose a category from the attendance list."
+            : "Enter a value no longer than 5,000 characters.",
         );
       }
       if (createDateHeader && !value) {
         throw new HttpError(
           400,
-          "Choose an attendance category before creating a new date column.",
+          "Enter a value before creating a new date group.",
         );
       }
       const newDateSerial = createDateHeader
-        ? masterlistDateSerial(attendanceDate)
+        ? requestedDateSerial ?? masterlistDateSerial(attendanceDate)
         : 0;
 
       const lastRowNumber = Math.min(rowCount, 10000);
-      if (attendanceHeader.rowNumber >= lastRowNumber) {
+      if (firstEmployeeRowNumber > lastRowNumber) {
         throw new HttpError(404, "No employee rows were found in this attendance sheet.");
       }
       if (createDateHeader) {
@@ -2777,13 +2915,49 @@ Deno.serve(async (request: Request) => {
             "Could not determine the attendance sheet dimensions.",
           );
         }
-        if (columnIndex < columnCount) {
-          const targetColumn = spreadsheetColumnName(columnIndex);
+        const groupEndColumnIndex = groupStartColumnIndex + 2;
+        if (
+          headerRow.slice(groupStartColumnIndex, groupEndColumnIndex + 1)
+            .some(hasCellData)
+        ) {
+          throw new HttpError(
+            409,
+            "Cannot create this date group because its header columns already contain data.",
+          );
+        }
+        const conflictingSubheader = attendanceCrossTrainingFields.some(
+          ({ label, offset }) => {
+            const existing = subheaderRow[groupStartColumnIndex + offset];
+            return hasCellData(existing) &&
+              normalizeHeader(existing) !== normalizeHeader(label);
+          },
+        );
+        if (conflictingSubheader) {
+          throw new HttpError(
+            409,
+            "Cannot create this date group because its subheader columns are in use.",
+          );
+        }
+        const firstDataRowNumber = firstEmployeeRowNumber;
+        const lastExistingColumnIndex = Math.min(
+          groupEndColumnIndex,
+          columnCount - 1,
+        );
+        if (
+          groupStartColumnIndex < columnCount &&
+          firstDataRowNumber <= lastRowNumber
+        ) {
+          const targetStartColumn = spreadsheetColumnName(
+            groupStartColumnIndex,
+          );
+          const targetEndColumn = spreadsheetColumnName(
+            lastExistingColumnIndex,
+          );
           const targetColumnResult = await googleApi(
             `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
               sheetRange(
                 sheetName,
-                `${targetColumn}${attendanceHeader.rowNumber}:${targetColumn}${lastRowNumber}`,
+                `${targetStartColumn}${firstDataRowNumber}:${targetEndColumn}${lastRowNumber}`,
               )
             }?valueRenderOption=FORMULA`,
           );
@@ -2792,12 +2966,12 @@ Deno.serve(async (request: Request) => {
             : [];
           if (
             targetColumnValues.some((row) =>
-              hasCellData(Array.isArray(row) ? row[0] : row)
+              Array.isArray(row) && row.some(hasCellData)
             )
           ) {
             throw new HttpError(
               409,
-              `Cannot create a date header in column ${targetColumn} because it already contains data.`,
+              "Cannot create this date group because its employee cells already contain data.",
             );
           }
         }
@@ -2809,7 +2983,7 @@ Deno.serve(async (request: Request) => {
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
           sheetRange(
             sheetName,
-            `${empCodeColumn}${attendanceHeader.rowNumber + 1}:${empCodeColumn}${lastRowNumber}`,
+            `${empCodeColumn}${firstEmployeeRowNumber}:${empCodeColumn}${lastRowNumber}`,
           )
         }`,
       );
@@ -2822,7 +2996,7 @@ Deno.serve(async (request: Request) => {
           .trim()
           .toUpperCase();
         return code === normalizedEmpCode
-          ? [attendanceHeader.rowNumber + index + 1]
+          ? [firstEmployeeRowNumber + index]
           : [];
       });
       if (!matchingRowNumbers.length) {
@@ -2850,12 +3024,13 @@ Deno.serve(async (request: Request) => {
             "Could not determine the attendance sheet dimensions.",
           );
         }
-        if (columnCount < columnIndex + 1) {
+        const groupEndColumnIndex = groupStartColumnIndex + 2;
+        if (columnCount < groupEndColumnIndex + 1) {
           requests.push({
             appendDimension: {
               sheetId: sheet.sheetId,
               dimension: "COLUMNS",
-              length: columnIndex + 1 - columnCount,
+              length: groupEndColumnIndex + 1 - columnCount,
             },
           });
         }
@@ -2865,21 +3040,42 @@ Deno.serve(async (request: Request) => {
               sheetId: sheet.sheetId,
               startRowIndex: attendanceHeader.rowNumber - 1,
               endRowIndex: attendanceHeader.rowNumber,
-              startColumnIndex: columnIndex,
-              endColumnIndex: columnIndex + 1,
+              startColumnIndex: groupStartColumnIndex,
+              endColumnIndex: groupEndColumnIndex + 1,
             },
             rows: [{
-              values: [{
-                userEnteredValue: { numberValue: newDateSerial },
-                userEnteredFormat: {
-                  numberFormat: {
-                    type: "DATE",
-                    pattern: dashboardDateNumberFormat,
+              values: [
+                {
+                  userEnteredValue: { numberValue: newDateSerial },
+                  userEnteredFormat: {
+                    numberFormat: {
+                      type: "DATE",
+                      pattern: dashboardDateNumberFormat,
+                    },
                   },
                 },
-              }],
+                {},
+                {},
+              ],
             }],
             fields: "userEnteredValue,userEnteredFormat.numberFormat",
+          },
+        });
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: attendanceHeader.rowNumber,
+              endRowIndex: attendanceHeader.rowNumber + 1,
+              startColumnIndex: groupStartColumnIndex,
+              endColumnIndex: groupEndColumnIndex + 1,
+            },
+            rows: [{
+              values: attendanceCrossTrainingFields.map(({ label }) => ({
+                userEnteredValue: { stringValue: label },
+              })),
+            }],
+            fields: "userEnteredValue",
           },
         });
       }
@@ -2903,7 +3099,14 @@ Deno.serve(async (request: Request) => {
           body: JSON.stringify({ requests }),
         },
       );
-      return jsonResponse({ updated: true, rowNumber, createdDateHeader: createDateHeader });
+      return jsonResponse({
+        updated: true,
+        rowNumber,
+        createdDateHeader: createDateHeader,
+        dateStartColumnIndex: createDateHeader
+          ? groupStartColumnIndex
+          : undefined,
+      });
     }
 
     if (action === "tardinessRowUpdate") {
