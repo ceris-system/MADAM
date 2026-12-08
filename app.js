@@ -3159,7 +3159,7 @@ function renderTable() {
         select.title = isUniqueEmpCode
           ? `${employeeName ? `${employeeName} — ` : ""}${isShiftCell ? "SHIFT" : `${dateLabel} — ${fieldLabel}`}`
           : "Cannot edit: EMPCODE is missing or not unique.";
-        editor.dataset.savedValue = value;
+        select.dataset.savedValue = value;
         const emptyOption = document.createElement("option");
         emptyOption.value = "";
         emptyOption.hidden = true;
@@ -4037,7 +4037,7 @@ async function saveAttendanceCell(
         await loadSheetData();
       }
     }
-    select.dataset.savedValue = value;
+    editor.dataset.savedValue = value;
     if (cell) cell.dataset.saveState = "saved";
     window.setTimeout(() => {
       if (cell?.dataset.saveState === "saved") delete cell.dataset.saveState;
