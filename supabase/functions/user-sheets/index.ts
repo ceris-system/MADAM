@@ -2804,21 +2804,43 @@ Deno.serve(async (request: Request) => {
               normalizeHeader(label)
           )
         );
+      let hasAttendanceSubheaderRow = hasStructuredHeaderTemplate;
+      if (
+        !hasAttendanceSubheaderRow &&
+        normalizeHeader(sheetName) === "attendancecrosstraining"
+      ) {
+        for (
+          let index = 23;
+          index <= attendanceMaxColumnIndex - 2;
+          index += 1
+        ) {
+          if (
+            attendanceCrossTrainingFields.every(({ label, offset }) =>
+              normalizeHeader(subheaderRow[index + offset]) ===
+                normalizeHeader(label)
+            )
+          ) {
+            hasAttendanceSubheaderRow = true;
+            break;
+          }
+        }
+      }
       const isLegacyDateColumn = attendanceField === "astat" &&
-        !hasStructuredHeaderTemplate &&
+        !hasAttendanceSubheaderRow &&
         hasDateValue(headerRow[columnIndex]);
       const isDateColumn = Boolean(fieldConfig) &&
         (isStructuredDateColumn || isLegacyDateColumn);
       const firstEmployeeRowNumber = attendanceHeader.rowNumber +
-        (hasStructuredHeaderTemplate ? 2 : 1);
+        (hasAttendanceSubheaderRow ? 2 : 1);
       const createDateHeader = !isShiftColumn && !isDateColumn &&
         Boolean(fieldConfig) &&
         groupStartColumnIndex >= 23 &&
         groupStartColumnIndex + 2 <= attendanceMaxColumnIndex &&
         !hasCellData(headerRow[groupStartColumnIndex]) &&
         Boolean(attendanceDate) &&
-        hasStructuredHeaderTemplate &&
         normalizeHeader(sheetName) === "attendancecrosstraining";
+      const insertSubheaderRow = createDateHeader &&
+        !hasAttendanceSubheaderRow;
       if (
         (attendanceField === "shift") !== isShiftColumn ||
         (!isShiftColumn && !isDateColumn && !createDateHeader)
@@ -2899,7 +2921,7 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(404, "No employee rows were found in this attendance sheet.");
       }
       if (createDateHeader) {
-        if (rowCount > 10000) {
+        if (rowCount > 10000 || (insertSubheaderRow && rowCount >= 10000)) {
           throw new HttpError(
             400,
             "Cannot safely add a date column to a sheet with more than 10,000 rows.",
@@ -3008,7 +3030,8 @@ Deno.serve(async (request: Request) => {
           `EMPCODE "${empCode}" is not unique. Correct the duplicate codes before editing.`,
         );
       }
-      const rowNumber = matchingRowNumbers[0];
+      const rowNumber = matchingRowNumbers[0] +
+        (insertSubheaderRow ? 1 : 0);
       const cellData = value
         ? { userEnteredValue: { stringValue: value } }
         : {};
@@ -3023,6 +3046,19 @@ Deno.serve(async (request: Request) => {
             500,
             "Could not determine the attendance sheet dimensions.",
           );
+        }
+        if (insertSubheaderRow) {
+          requests.push({
+            insertDimension: {
+              range: {
+                sheetId: sheet.sheetId,
+                dimension: "ROWS",
+                startIndex: attendanceHeader.rowNumber,
+                endIndex: attendanceHeader.rowNumber + 1,
+              },
+              inheritFromBefore: true,
+            },
+          });
         }
         const groupEndColumnIndex = groupStartColumnIndex + 2;
         if (columnCount < groupEndColumnIndex + 1) {

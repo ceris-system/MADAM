@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v150",
+  "./app.js?v=pwa-v151",
   "./styles.css?v=pwa-v62",
   "./login-background.svg",
   "./login.html",
@@ -3018,8 +3018,7 @@ function renderTable() {
   const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard();
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
-  const attendanceDateGroups = isAttendanceCrossTrainingSheet() &&
-      getAttendanceDateSubheaderRowNumber() > 0
+  const attendanceDateGroups = isAttendanceCrossTrainingSheet()
     ? getAttendanceVisibleDateGroups()
     : [];
   const hasGroupedAttendanceHeaders = attendanceDateGroups.length > 0;
@@ -6120,7 +6119,17 @@ function getAttendanceDateSubheaderRowNumber() {
       normalizeHeader(subheaderRow[index + offset]) === normalizeHeader(label)
     )
   );
-  return hasDateSubheaders ? state.headerRowNumber + 1 : -1;
+  const hasStandaloneSubheaders = Array.from(
+    { length: ATTENDANCE_MAX_COLUMN_INDEX - 24 },
+    (_, offset) => offset + 23,
+  ).some((index) =>
+    ATTENDANCE_CROSS_TRAINING_FIELDS.every(({ label, offset }) =>
+      normalizeHeader(subheaderRow[index + offset]) === normalizeHeader(label)
+    )
+  );
+  return hasDateSubheaders || hasStandaloneSubheaders
+    ? state.headerRowNumber + 1
+    : -1;
 }
 
 function getAttendanceDateColumns() {
@@ -6266,10 +6275,7 @@ function getAttendanceVisibleDateGroups() {
 }
 
 function getAttendanceVisibleDateColumns() {
-  if (
-    isAttendanceCrossTrainingSheet() &&
-    getAttendanceDateSubheaderRowNumber() > 0
-  ) {
+  if (isAttendanceCrossTrainingSheet()) {
     return getAttendanceVisibleDateGroups().flatMap(({ columns }) => columns);
   }
 
@@ -6286,108 +6292,14 @@ function getAttendanceVisibleDateColumns() {
 
   const matchesRange = (date) =>
     (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
-  if (normalizeHeader(state.sheetName) !== "attendancecrosstraining") {
-    return existingDateColumns.filter(({ date }) => matchesRange(date)).map(
-      (column) => ({
-        ...column,
-        field: "astat",
-        fieldLabel: "A.STAT",
-        groupStartIndex: column.index,
-      }),
-    );
-  }
-
-  const existingByDate = new Map();
-  existingDateColumns.forEach((column) => {
-    const key = column.date.toISOString().slice(0, 10);
-    if (!existingByDate.has(key)) existingByDate.set(key, []);
-    existingByDate.get(key).push(column);
-  });
-
-  let selectedDates = [];
-  if (fromDate && toDate) {
-    const dayCount = Math.floor(
-      (toDate.getTime() - fromDate.getTime()) / 86_400_000,
-    ) + 1;
-    if (dayCount < 1) return [];
-    if (dayCount > 365) {
-      return existingDateColumns.filter(({ date }) => matchesRange(date)).map(
-        (column) => ({
-          ...column,
-          field: "astat",
-          fieldLabel: "A.STAT",
-          groupStartIndex: column.index,
-        }),
-      );
-    }
-    for (let day = 0; day < dayCount; day += 1) {
-      selectedDates.push(
-        new Date(fromDate.getTime() + day * 86_400_000),
-      );
-    }
-  } else {
-    const filteredExisting = existingDateColumns.filter(({ date }) =>
-      matchesRange(date)
-    );
-    if (filteredExisting.length) {
-      return filteredExisting.map((column) => ({
-        ...column,
-        field: "astat",
-        fieldLabel: "A.STAT",
-        groupStartIndex: column.index,
-      }));
-    }
-    selectedDates = [fromDate || toDate];
-  }
-
-  const occupiedDateColumns = new Set();
-  state.rawRows.forEach((row) => {
-    for (
-      let index = 23;
-      index <= ATTENDANCE_MAX_COLUMN_INDEX && index < row.length;
-      index += 1
-    ) {
-      if (String(row[index] ?? "").trim()) occupiedDateColumns.add(index);
-    }
-  });
-  const existingIndexes = new Set(
-    existingDateColumns.map((column) => column.index),
-  );
-  const availableIndexes = [];
-  for (let index = 23; index <= ATTENDANCE_MAX_COLUMN_INDEX; index += 1) {
-    if (
-      !existingIndexes.has(index) &&
-      !occupiedDateColumns.has(index)
-    ) {
-      availableIndexes.push(index);
-    }
-  }
-
-  let nextAvailableIndex = 0;
-  return selectedDates.flatMap((date) => {
-    const key = date.toISOString().slice(0, 10);
-    const existing = existingByDate.get(key);
-    if (existing) {
-      return existing.map((column) => ({
-        ...column,
-        field: "astat",
-        fieldLabel: "A.STAT",
-        groupStartIndex: column.index,
-      }));
-    }
-    const index = availableIndexes[nextAvailableIndex];
-    if (index === undefined) return [];
-    nextAvailableIndex += 1;
-    return [{
-      label: formatDashboardDate(date),
-      index,
-      date,
-      isoDate: key,
+  return existingDateColumns.filter(({ date }) => matchesRange(date)).map(
+    (column) => ({
+      ...column,
       field: "astat",
       fieldLabel: "A.STAT",
-      groupStartIndex: index,
-    }];
-  });
+      groupStartIndex: column.index,
+    }),
+  );
 }
 
 function updateAttendanceDateDefaults() {
