@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v153",
-  "./styles.css?v=pwa-v63",
+  "./app.js?v=pwa-v161",
+  "./styles.css?v=pwa-v71",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -316,6 +316,8 @@ const REPORT_DATE_COLUMN_START_INDEX = 6;
 const REPORT_DATE_COLUMN_END_INDEX = 377;
 const MEMBER_REPORT_SEPARATED_SHEET_NAME = "SEPARATED*";
 const ATTENDANCE_MAX_COLUMN_INDEX = 701;
+const ATTENDANCE_DATE_COLUMN_START_INDEX = 23;
+const ATTENDANCE_DATE_COLUMN_END_INDEX = 42;
 const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
   { label: "FULL NAME", aliases: ["FULL NAME", "EMPLOYEE NAME", "NAME"] },
@@ -759,8 +761,29 @@ els.tardinessEntryFields.addEventListener("change", (event) => {
 });
 els.sourceSelect.addEventListener("change", () => selectSource(els.sourceSelect.value));
 els.sheetSelect.addEventListener("change", () => selectSheet(els.sheetSelect.value));
-els.attendanceFromDate.addEventListener("change", renderTable);
-els.attendanceToDate.addEventListener("change", renderTable);
+els.attendanceFromDate.addEventListener("change", () => {
+  syncFormattedDatePicker(els.attendanceFromDate);
+  renderTable();
+});
+els.attendanceToDate.addEventListener("change", () => {
+  syncFormattedDatePicker(els.attendanceToDate);
+  renderTable();
+});
+document.addEventListener("input", (event) => {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  if (
+    ["text", "search", "tel", "url"].includes(event.target.type) &&
+    !event.target.readOnly &&
+    event.target !== els.searchInput
+  ) {
+    const start = event.target.selectionStart;
+    const end = event.target.selectionEnd;
+    event.target.value = event.target.value.toUpperCase();
+    if (typeof start === "number" && typeof end === "number") {
+      event.target.setSelectionRange(start, end);
+    }
+  }
+});
 els.momWeekFilter.addEventListener("change", () => {
   state.momWeekFilterManuallySelected = true;
   renderTable();
@@ -1253,7 +1276,15 @@ async function selectSheet(name, dataLoadId) {
     dataLoadId = ++state.dataLoadId;
     startTableProgress();
   }
-  if (state.sheetName !== name) state.momDraftRows = [];
+  if (state.sheetName !== name) {
+    state.momDraftRows = [];
+    if (isAttendanceDashboard()) {
+      els.attendanceFromDate.value = "";
+      els.attendanceToDate.value = "";
+      syncFormattedDatePicker(els.attendanceFromDate);
+      syncFormattedDatePicker(els.attendanceToDate);
+    }
+  }
   state.sheetName = name;
   updateReportsDateFilterVisibility();
   updateMemberReportVisibility();
@@ -3231,6 +3262,10 @@ function renderTable() {
         input.maxLength = 5000;
         input.disabled = !isUniqueEmpCode;
         input.dataset.savedValue = value;
+        input.value = value.toUpperCase();
+        input.addEventListener("input", () => {
+          input.value = input.value.toUpperCase();
+        });
         input.setAttribute(
           "aria-label",
           `${dateLabel} ${fieldLabel}${employeeName ? ` for ${employeeName}` : ""}`,
@@ -3984,8 +4019,8 @@ async function saveAttendanceCell(
   attendanceField = "astat",
 ) {
   const value = ["shift", "astat"].includes(attendanceField)
-    ? editor.value.toUpperCase()
-    : editor.value.trim();
+    ? editor.value.trim().toUpperCase()
+    : editor.value.trim().toUpperCase();
   const previousValue = editor.dataset.savedValue ?? "";
   if (value === previousValue) return;
 
@@ -6133,8 +6168,11 @@ function getAttendanceDateSubheaderRowNumber() {
     )
   );
   const hasStandaloneSubheaders = Array.from(
-    { length: ATTENDANCE_MAX_COLUMN_INDEX - 24 },
-    (_, offset) => offset + 23,
+    {
+      length: ATTENDANCE_DATE_COLUMN_END_INDEX -
+        ATTENDANCE_DATE_COLUMN_START_INDEX + 1,
+    },
+    (_, offset) => offset + ATTENDANCE_DATE_COLUMN_START_INDEX,
   ).some((index) =>
     ATTENDANCE_CROSS_TRAINING_FIELDS.every(({ label, offset }) =>
       normalizeHeader(subheaderRow[index + offset]) === normalizeHeader(label)
@@ -6147,13 +6185,23 @@ function getAttendanceDateSubheaderRowNumber() {
 
 function getAttendanceDateColumns() {
   const rawHeaderRow = state.rawRows[state.headerRowNumber - 1] || [];
+  const firstDateColumnIndex = isAttendanceCrossTrainingSheet()
+    ? ATTENDANCE_DATE_COLUMN_START_INDEX
+    : 5;
+  const lastDateColumnIndex = isAttendanceCrossTrainingSheet()
+    ? ATTENDANCE_DATE_COLUMN_END_INDEX
+    : ATTENDANCE_MAX_COLUMN_INDEX;
   const baseColumnIndexes = new Set(
     getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS)
       .map((column) => column.index)
       .filter((index) => index >= 0),
   );
   return state.headers.flatMap((label, index) => {
-    if (baseColumnIndexes.has(index) || index > ATTENDANCE_MAX_COLUMN_INDEX) {
+    if (
+      baseColumnIndexes.has(index) ||
+      index < firstDateColumnIndex ||
+      index > lastDateColumnIndex
+    ) {
       return [];
     }
     const date = parseDashboardDate(label, rawHeaderRow[index]);
@@ -6202,89 +6250,13 @@ function getAttendanceVisibleDateGroups() {
   );
   if (!fromDate && !toDate) return [];
 
+  if (fromDate && toDate && fromDate > toDate) return [];
   const existingDateGroups = getAttendanceDateGroups();
   const matchesRange = (date) =>
     (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
-  if (fromDate && toDate) {
-    const dayCount = Math.floor(
-      (toDate.getTime() - fromDate.getTime()) / 86_400_000,
-    ) + 1;
-    if (dayCount < 1) return [];
-    if (dayCount > 365) {
-      return existingDateGroups.filter(({ date }) => matchesRange(date));
-    }
-  }
-
-  const existingByDate = new Map(
-    existingDateGroups.map((group) => [group.isoDate, group]),
-  );
-  let selectedDates = [];
-  if (fromDate && toDate) {
-    const dayCount = Math.floor(
-      (toDate.getTime() - fromDate.getTime()) / 86_400_000,
-    ) + 1;
-    for (let day = 0; day < dayCount; day += 1) {
-      selectedDates.push(
-        new Date(fromDate.getTime() + day * 86_400_000),
-      );
-    }
-  } else {
-    const filteredExisting = existingDateGroups.filter(({ date }) =>
-      matchesRange(date)
-    );
-    if (filteredExisting.length) return filteredExisting;
-    selectedDates = [fromDate || toDate];
-  }
-
-  const occupiedColumns = new Set();
-  state.rawRows.forEach((row) => {
-    for (
-      let index = 23;
-      index <= ATTENDANCE_MAX_COLUMN_INDEX && index < row.length;
-      index += 1
-    ) {
-      if (String(row[index] ?? "").trim()) occupiedColumns.add(index);
-    }
-  });
-  const availableStarts = [];
-  for (
-    let index = 23;
-    index <= ATTENDANCE_MAX_COLUMN_INDEX - 2;
-    index += 1
-  ) {
-    if (
-      !occupiedColumns.has(index) &&
-      !occupiedColumns.has(index + 1) &&
-      !occupiedColumns.has(index + 2)
-    ) {
-      availableStarts.push(index);
-    }
-  }
-
-  let nextAvailableStart = 0;
-  return selectedDates.flatMap((date) => {
-    const isoDate = date.toISOString().slice(0, 10);
-    const existing = existingByDate.get(isoDate);
-    if (existing) return [existing];
-    const index = availableStarts[nextAvailableStart];
-    if (index === undefined) return [];
-    nextAvailableStart += 1;
-    return [{
-      label: formatDashboardDate(date),
-      index,
-      date,
-      isoDate,
-      columns: ATTENDANCE_CROSS_TRAINING_FIELDS.map((field) => ({
-        label: formatDashboardDate(date),
-        date,
-        isoDate,
-        field: field.field,
-        fieldLabel: field.label,
-        index: index + field.offset,
-        groupStartIndex: index,
-      })),
-    }];
-  });
+  return existingDateGroups
+    .filter(({ date }) => matchesRange(date))
+    .sort((first, second) => first.date - second.date);
 }
 
 function getAttendanceVisibleDateColumns() {
@@ -6317,14 +6289,24 @@ function getAttendanceVisibleDateColumns() {
 
 function updateAttendanceDateDefaults() {
   if (!isAttendanceDashboard()) return;
-  if (els.attendanceFromDate.value || els.attendanceToDate.value) return;
+  if (els.attendanceFromDate.value && els.attendanceToDate.value) return;
   const dateColumns = getAttendanceDateColumns();
-  if (!dateColumns.length) return;
+  if (!dateColumns.length) {
+    els.attendanceFromDate.value = "";
+    els.attendanceToDate.value = "";
+    syncFormattedDatePicker(els.attendanceFromDate);
+    syncFormattedDatePicker(els.attendanceToDate);
+    return;
+  }
+  const sortedDates = dateColumns
+    .map(({ date }) => date)
+    .filter((date, index, dates) =>
+      dates.findIndex((item) => item.getTime() === date.getTime()) === index
+    )
+    .sort((first, second) => first.getTime() - second.getTime());
   const formatInputDate = (date) => date.toISOString().slice(0, 10);
-  els.attendanceFromDate.value = formatInputDate(dateColumns[0].date);
-  els.attendanceToDate.value = formatInputDate(
-    dateColumns[Math.min(6, dateColumns.length - 1)].date,
-  );
+  els.attendanceFromDate.value = formatInputDate(sortedDates[0]);
+  els.attendanceToDate.value = formatInputDate(sortedDates[sortedDates.length - 1]);
   syncFormattedDatePicker(els.attendanceFromDate);
   syncFormattedDatePicker(els.attendanceToDate);
 }

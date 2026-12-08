@@ -2740,7 +2740,7 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "attendanceCellUpdate") {
-      const columnIndex = body.columnIndex;
+      let columnIndex = body.columnIndex;
       let value = body.value;
       const rowCount = sheet.gridProperties?.rowCount;
       if (
@@ -2781,14 +2781,43 @@ Deno.serve(async (request: Request) => {
         : isShiftColumn
         ? "shift"
         : "astat";
+      const isCrossTrainingSheet =
+        normalizeHeader(sheetName) === "attendancecrosstraining";
       const fieldConfig = attendanceCrossTrainingFields.find(({ field }) =>
         field === attendanceField
       );
       const subheaderRow = headerValues[attendanceHeader.rowNumber] || [];
+      const requestedDateSerial = attendanceDate
+        ? masterlistDateSerial(attendanceDate)
+        : null;
+      if (
+        fieldConfig &&
+        isCrossTrainingSheet &&
+        requestedDateSerial !== null
+      ) {
+        for (
+          let dateStartIndex = 23;
+          dateStartIndex <= 42;
+          dateStartIndex += 1
+        ) {
+          if (
+            attendanceHeaderDateSerial(headerRow[dateStartIndex]) ===
+              requestedDateSerial &&
+            normalizeHeader(subheaderRow[
+              dateStartIndex + fieldConfig.offset
+            ]) === normalizeHeader(fieldConfig.label)
+          ) {
+            columnIndex = dateStartIndex + fieldConfig.offset;
+            break;
+          }
+        }
+      }
       const groupStartColumnIndex = fieldConfig
         ? columnIndex - fieldConfig.offset
         : -1;
-      const hasDateHeader = groupStartColumnIndex >= 5 &&
+      const hasDateHeader = groupStartColumnIndex >=
+        (isCrossTrainingSheet ? 23 : 5) &&
+        groupStartColumnIndex <= (isCrossTrainingSheet ? 42 : attendanceMaxColumnIndex) &&
         groupStartColumnIndex + 2 <= attendanceMaxColumnIndex &&
         hasDateValue(headerRow[groupStartColumnIndex]);
       const hasMatchingSubheader = Boolean(fieldConfig) &&
@@ -2796,8 +2825,9 @@ Deno.serve(async (request: Request) => {
           normalizeHeader(fieldConfig?.label);
       const isStructuredDateColumn = hasDateHeader && hasMatchingSubheader;
       const hasStructuredHeaderTemplate =
-        normalizeHeader(sheetName) === "attendancecrosstraining" &&
+        isCrossTrainingSheet &&
         headerRow.some((header, index) =>
+          index >= 23 && index <= 42 &&
           hasDateValue(header) &&
           attendanceCrossTrainingFields.every(({ label, offset }) =>
             normalizeHeader(subheaderRow[index + offset]) ===
@@ -2807,11 +2837,11 @@ Deno.serve(async (request: Request) => {
       let hasAttendanceSubheaderRow = hasStructuredHeaderTemplate;
       if (
         !hasAttendanceSubheaderRow &&
-        normalizeHeader(sheetName) === "attendancecrosstraining"
+        isCrossTrainingSheet
       ) {
         for (
           let index = 23;
-          index <= attendanceMaxColumnIndex - 2;
+          index <= 42;
           index += 1
         ) {
           if (
@@ -2827,6 +2857,8 @@ Deno.serve(async (request: Request) => {
       }
       const isLegacyDateColumn = attendanceField === "astat" &&
         !hasAttendanceSubheaderRow &&
+        columnIndex >= (isCrossTrainingSheet ? 23 : 5) &&
+        columnIndex <= (isCrossTrainingSheet ? 42 : attendanceMaxColumnIndex) &&
         hasDateValue(headerRow[columnIndex]);
       const isDateColumn = Boolean(fieldConfig) &&
         (isStructuredDateColumn || isLegacyDateColumn);
@@ -2835,10 +2867,11 @@ Deno.serve(async (request: Request) => {
       const createDateHeader = !isShiftColumn && !isDateColumn &&
         Boolean(fieldConfig) &&
         groupStartColumnIndex >= 23 &&
+        groupStartColumnIndex <= 42 &&
         groupStartColumnIndex + 2 <= attendanceMaxColumnIndex &&
         !hasCellData(headerRow[groupStartColumnIndex]) &&
         Boolean(attendanceDate) &&
-        normalizeHeader(sheetName) === "attendancecrosstraining";
+        isCrossTrainingSheet;
       const insertSubheaderRow = createDateHeader &&
         !hasAttendanceSubheaderRow;
       if (
@@ -2850,9 +2883,6 @@ Deno.serve(async (request: Request) => {
           "Only SHIFT and the A.STAT, AREA OF CROSS TRAIN, or REMARKS date columns can be edited.",
         );
       }
-      const requestedDateSerial = attendanceDate
-        ? masterlistDateSerial(attendanceDate)
-        : null;
       if (isDateColumn) {
         if (requestedDateSerial === null) {
           throw new HttpError(400, "A date is required for this attendance column.");
@@ -2888,7 +2918,7 @@ Deno.serve(async (request: Request) => {
           attendanceDropdownOptions,
         )
         : [];
-      if (typeof value === "string" && ["shift", "astat"].includes(attendanceField)) {
+      if (typeof value === "string") {
         value = value.toUpperCase();
       }
       if (

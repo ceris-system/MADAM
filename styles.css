@@ -955,7 +955,7 @@ tbody tr:hover { background: #fafcff; }
   background: transparent;
   padding: 0 6px;
   text-align: center;
-  text-transform: none;
+  text-transform: uppercase;
 }
 .attendance-text-input.attendance-remarks { min-width: 160px; }
 .attendance-text-input:focus {
