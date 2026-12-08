@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v151",
-  "./styles.css?v=pwa-v62",
+  "./app.js?v=pwa-v153",
+  "./styles.css?v=pwa-v63",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -3076,9 +3076,14 @@ function renderTable() {
         rawHeaderRow[group.index],
       );
       headRow.appendChild(th);
-      group.columns.forEach((column) => {
+      group.columns.forEach((column, subcolumnIndex) => {
         const subheader = document.createElement("th");
         subheader.className = "attendance-date-subheader";
+        if (subcolumnIndex === 0) {
+          subheader.classList.add("attendance-date-subheader-start");
+        } else if (subcolumnIndex === group.columns.length - 1) {
+          subheader.classList.add("attendance-date-subheader-end");
+        }
         subheader.textContent = column.fieldLabel;
         subheaderRow.appendChild(subheader);
       });
@@ -3134,6 +3139,14 @@ function renderTable() {
       const attendanceField = attendanceDateColumn?.field || "astat";
       const isAttendanceStatusCell = isAttendanceDateCell &&
         attendanceField === "astat";
+      if (isAttendanceDateCell) {
+        td.classList.add("attendance-date-cell");
+        if (attendanceField === "astat") {
+          td.classList.add("attendance-date-cell-start");
+        } else if (attendanceField === "remarks") {
+          td.classList.add("attendance-date-cell-end");
+        }
+      }
       if (isShiftCell || isAttendanceStatusCell) {
         const select = document.createElement("select");
         const value = String(row[index] ?? "");

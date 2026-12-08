@@ -924,15 +924,26 @@ tbody tr:hover { background: #fafcff; }
 }
 .table-card.attendance-table thead tr:first-child .attendance-date-group-header {
   z-index: 3;
+  height: 44px;
+  min-width: 384px;
+  border: 2px solid #cdd7e8;
+  border-bottom: 1px solid #cdd7e8;
   background: #eef2f8;
   color: var(--ink);
+  font-weight: 700;
+  padding: 8px;
 }
 .table-card.attendance-table thead tr:nth-child(2) th.attendance-date-subheader {
   top: 44px;
   z-index: 2;
   min-width: 128px;
+  height: 44px;
+  border: 1px solid #cdd7e8;
+  border-top: 0;
   background: #fafbfc;
   color: #778196;
+  padding: 8px 6px;
+  font-weight: 700;
 }
 .attendance-text-input {
   width: 100%;
@@ -952,6 +963,22 @@ tbody tr:hover { background: #fafcff; }
   box-shadow: none;
 }
 .attendance-text-input:disabled { cursor: wait; opacity: .65; }
+.table-card.attendance-table td.attendance-date-cell {
+  min-width: 128px;
+  border: 1px solid #cdd7e8;
+  border-top: 0;
+  border-bottom: 2px solid #cdd7e8;
+  background: #fff;
+  padding: 4px 6px;
+}
+.table-card.attendance-table td.attendance-date-cell-start {
+  border-left: 2px solid #cdd7e8;
+}
+.table-card.attendance-table td.attendance-date-cell-end {
+  min-width: 160px;
+  border-right: 2px solid #cdd7e8;
+  border-bottom: 2px solid #cdd7e8;
+}
 .table-card.reports-summary-table-card th,
 .table-card.reports-summary-table-card td {
   border: 1px solid var(--line);
