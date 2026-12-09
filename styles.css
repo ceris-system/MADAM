@@ -624,15 +624,18 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .table-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .idr-dashboard-summaries {
   display: grid;
-  gap: 14px;
-  padding: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--line);
   background: #f5f8fa;
 }
+.idr-summary-section { min-width: 0; }
 .idr-summary-section h2 {
-  margin: 0 0 7px;
+  margin: 0 0 6px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: 11px;
   letter-spacing: .03em;
 }
 .idr-summary-table-scroll {
@@ -644,15 +647,21 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .idr-summary-table {
   width: 100%;
-  min-width: 720px;
+  min-width: 0;
   table-layout: fixed;
   border-collapse: collapse;
 }
 .idr-summary-table th,
 .idr-summary-table td {
   border: 1px dotted #60747a;
-  padding: 6px 8px;
-  font-size: 11px;
+  padding: 4px 5px;
+  font-size: 10px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
 }
 .idr-summary-table th:first-child,
 .idr-summary-table td:first-child {
@@ -677,16 +686,17 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .idr-summary-table thead tr.idr-summary-totals-row td select {
   width: 100%;
-  min-width: 100px;
-  height: 30px;
+  min-width: 0;
+  height: 28px;
   margin: 0;
   border: 0;
   background: #edf1f3;
   color: #17233c;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 700;
   text-align: center;
 }
+.idr-summary-table thead th { position: static; }
 .idr-summary-table thead tr:not(.idr-summary-totals-row) th {
   background: #07545d;
   color: #fff;
@@ -1593,6 +1603,7 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 @media (max-width: 1050px) {
   .source-bar { flex-wrap: wrap; }
   .source-bar label { flex-basis: calc(50% - 6px); min-width: 180px; }
+  .idr-dashboard-summaries { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 620px) {
