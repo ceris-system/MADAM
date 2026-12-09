@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v198",
+  "./app.js?v=pwa-v199",
   "./styles.css?v=pwa-v103",
   "./login-background.svg",
   "./login.html",
@@ -7801,23 +7801,16 @@ function loadAttendanceSummary() {
 function updateAttendanceDateDefaults() {
   if (!isAttendanceDashboard()) return;
   if (els.attendanceFromDate.value && els.attendanceToDate.value) return;
-  const dateColumns = getAttendanceDateColumns();
-  if (!dateColumns.length) {
-    els.attendanceFromDate.value = "";
-    els.attendanceToDate.value = "";
-    syncFormattedDatePicker(els.attendanceFromDate);
-    syncFormattedDatePicker(els.attendanceToDate);
-    return;
-  }
-  const sortedDates = dateColumns
-    .map(({ date }) => date)
-    .filter((date, index, dates) =>
-      dates.findIndex((item) => item.getTime() === date.getTime()) === index
-    )
-    .sort((first, second) => first.getTime() - second.getTime());
-  const formatInputDate = (date) => date.toISOString().slice(0, 10);
-  els.attendanceFromDate.value = formatInputDate(sortedDates[0]);
-  els.attendanceToDate.value = formatInputDate(sortedDates[sortedDates.length - 1]);
+  const fromDate = new Date();
+  fromDate.setHours(0, 0, 0, 0);
+  const toDate = new Date(fromDate);
+  toDate.setDate(toDate.getDate() + 6);
+  const formatInputDate = (date) => {
+    const pad = (part) => String(part).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+  els.attendanceFromDate.value = formatInputDate(fromDate);
+  els.attendanceToDate.value = formatInputDate(toDate);
   syncFormattedDatePicker(els.attendanceFromDate);
   syncFormattedDatePicker(els.attendanceToDate);
 }
