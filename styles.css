@@ -622,6 +622,78 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   white-space: nowrap;
 }
 .table-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.idr-dashboard-summaries {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border-bottom: 1px solid var(--line);
+  background: #f5f8fa;
+}
+.idr-summary-section h2 {
+  margin: 0 0 7px;
+  color: var(--ink);
+  font-size: 13px;
+  letter-spacing: .03em;
+}
+.idr-summary-table-scroll {
+  width: 100%;
+  overflow: auto;
+  border: 1px solid #7a9299;
+  border-radius: 5px;
+  background: #fff;
+}
+.idr-summary-table {
+  width: 100%;
+  min-width: 720px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.idr-summary-table th,
+.idr-summary-table td {
+  border: 1px dotted #60747a;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+.idr-summary-table th:first-child,
+.idr-summary-table td:first-child {
+  width: 46%;
+  text-align: left;
+}
+.idr-summary-table th:not(:first-child),
+.idr-summary-table td:not(:first-child) {
+  width: 10.8%;
+  text-align: center;
+}
+.idr-summary-table thead tr.idr-summary-totals-row th,
+.idr-summary-table thead tr.idr-summary-totals-row td {
+  background: #7da8b0;
+  color: #17233c;
+  font-size: 13px;
+  font-weight: 700;
+}
+.idr-summary-table thead tr.idr-summary-totals-row th:first-child,
+.idr-summary-table thead tr.idr-summary-totals-row td:first-child {
+  padding: 3px 5px;
+}
+.idr-summary-table thead tr.idr-summary-totals-row td select {
+  width: 100%;
+  min-width: 100px;
+  height: 30px;
+  margin: 0;
+  border: 0;
+  background: #edf1f3;
+  color: #17233c;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.idr-summary-table thead tr:not(.idr-summary-totals-row) th {
+  background: #07545d;
+  color: #fff;
+  font-weight: 700;
+}
+.idr-summary-table tbody tr:nth-child(even) { background: #dce8eb; }
+.idr-summary-table tbody td:first-child { font-weight: 600; }
 .summary-report-open-button { margin-right: auto; }
 .tardiness-summary-action { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .tardiness-summary-button { display: inline-flex; align-items: center; gap: 8px; }

@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v193",
+  "./app.js?v=pwa-v194",
   "./styles.css?v=pwa-v95",
   "./login-background.svg",
   "./login.html",
@@ -526,6 +526,12 @@ const IDR_SUMMARY_COLUMNS = [
   },
   { key: "remarks", label: "Remarks", aliases: ["REMARKS"] },
 ];
+const IDR_SUMMARY_STATUS_COLUMNS = [
+  { key: "servedclosed", label: "Served/Closed" },
+  { key: "ongoing", label: "On Going" },
+  { key: "pending", label: "Pending" },
+  { key: "resigned", label: "Resigned" },
+];
 const IDR_MONTH_NAMES = [
   "JANUARY",
   "FEBRUARY",
@@ -979,6 +985,13 @@ const els = {
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
   idrSummaryNotice: document.querySelector("#idrSummaryNotice"),
+  idrDashboardSummaries: document.querySelector("#idrDashboardSummaries"),
+  idrDashboardSummaryNotice: document.querySelector("#idrDashboardSummaryNotice"),
+  idrSummaryAreaFilter: document.querySelector("#idrSummaryAreaFilter"),
+  idrCaseSummaryTable: document.querySelector("#idrCaseSummaryTable"),
+  idrCaseSummaryBody: document.querySelector("#idrCaseSummaryBody"),
+  idrAreaSummaryTable: document.querySelector("#idrAreaSummaryTable"),
+  idrAreaSummaryBody: document.querySelector("#idrAreaSummaryBody"),
   closeMasterlistSummaryButton: document.querySelector("#closeMasterlistSummaryButton"),
   masterlistAttritionButton: document.querySelector("#masterlistAttritionButton"),
   masterlistAttritionView: document.querySelector("#masterlistAttritionView"),
@@ -1354,6 +1367,7 @@ els.reportsSilYearSelect.addEventListener("change", renderTable);
 els.silPrintButton.addEventListener("click", () => printSilReport());
 els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
+els.idrSummaryAreaFilter.addEventListener("change", renderIdrDashboardSummaries);
 els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
@@ -3610,6 +3624,9 @@ function renderTable() {
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
+  const isIdr = isIdrSheet();
+  els.idrDashboardSummaries.classList.toggle("hidden", !isIdr);
+  if (isIdr) renderIdrDashboardSummaries();
   els.tableSearchWrap.classList.toggle("hidden", isSummaryReport || isMom);
   els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
   els.tableCard.classList.toggle("reports-summary-table-card", isSummaryReport);
@@ -4567,6 +4584,205 @@ function getIdrAgingValue(rawDate) {
     Math.floor((todaySerial - offenseDateSerial) / 86_400_000),
   );
   return `${days} days`;
+}
+
+function renderIdrDashboardSummaries() {
+  const areaIndex = getIdrSummaryColumnIndex([
+    "AREA",
+    "AREA ASSIGNMENT",
+    "AREA ASSIGNMENT/SECTION",
+    "SECTION",
+    "SECTION-BLDG",
+    "SECTION/BLDG",
+  ]);
+  const caseIndex = getIdrSummaryColumnIndex(["INFRACTIONS"]);
+  const remarksIndex = getIdrSummaryColumnIndex(["REMARKS"]);
+  const missingHeaders = [
+    ["AREA", areaIndex],
+    ["INFRACTIONS", caseIndex],
+    ["REMARKS", remarksIndex],
+  ].filter(([, index]) => index < 0).map(([label]) => label);
+  els.idrDashboardSummaryNotice.textContent = missingHeaders.length
+    ? `Could not build IDR summaries because these columns are missing: ${missingHeaders.join(", ")}.`
+    : "";
+  els.idrDashboardSummaryNotice.classList.toggle(
+    "hidden",
+    !missingHeaders.length,
+  );
+
+  const areaGroups = new Map();
+  state.rows.forEach((sourceRow) => {
+    const area = getIdrSummaryGroup(
+      areaIndex < 0 ? "" : sourceRow[areaIndex],
+      "UNSPECIFIED",
+    );
+    let group = areaGroups.get(area.key);
+    if (!group) {
+      group = createIdrSummaryAggregate(area.label, area.key);
+      areaGroups.set(area.key, group);
+    }
+    incrementIdrSummaryAggregate(
+      group,
+      remarksIndex < 0 ? "" : sourceRow[remarksIndex],
+    );
+  });
+
+  const previousArea = els.idrSummaryAreaFilter.value;
+  const allAreasOption = document.createElement("option");
+  allAreasOption.value = "__ALL_AREAS__";
+  allAreasOption.textContent = "ALL";
+  els.idrSummaryAreaFilter.replaceChildren(allAreasOption);
+  areaGroups.forEach((group) => {
+    const option = document.createElement("option");
+    option.value = group.key;
+    option.textContent = group.label;
+    els.idrSummaryAreaFilter.appendChild(option);
+  });
+  const selectedArea = areaGroups.has(previousArea)
+    ? previousArea
+    : "__ALL_AREAS__";
+  els.idrSummaryAreaFilter.value = selectedArea;
+
+  const caseGroups = new Map();
+  state.rows.forEach((sourceRow) => {
+    const area = getIdrSummaryGroup(
+      areaIndex < 0 ? "" : sourceRow[areaIndex],
+      "UNSPECIFIED",
+    );
+    if (selectedArea !== "__ALL_AREAS__" && area.key !== selectedArea) return;
+
+    const caseValue = getIdrSummaryGroup(
+      caseIndex < 0 ? "" : sourceRow[caseIndex],
+      "UNSPECIFIED",
+    );
+    let group = caseGroups.get(caseValue.key);
+    if (!group) {
+      group = createIdrSummaryAggregate(caseValue.label, caseValue.key);
+      caseGroups.set(caseValue.key, group);
+    }
+    incrementIdrSummaryAggregate(
+      group,
+      remarksIndex < 0 ? "" : sourceRow[remarksIndex],
+    );
+  });
+
+  const caseOrder = new Map(
+    IDR_DROPDOWN_OPTIONS.infractions.map((value, index) => [
+      normalizeIdrSummaryText(value),
+      index,
+    ]),
+  );
+  const sortedCaseGroups = [...caseGroups.values()].sort((first, second) => {
+    const firstOrder = caseOrder.get(first.key);
+    const secondOrder = caseOrder.get(second.key);
+    if (firstOrder !== undefined || secondOrder !== undefined) {
+      if (firstOrder === undefined) return 1;
+      if (secondOrder === undefined) return -1;
+      return firstOrder - secondOrder;
+    }
+    return first.label.localeCompare(second.label, undefined, {
+      sensitivity: "base",
+    });
+  });
+  renderIdrSummaryAggregateTable(
+    els.idrCaseSummaryTable,
+    els.idrCaseSummaryBody,
+    sortedCaseGroups,
+    "No case records for this area.",
+  );
+  renderIdrSummaryAggregateTable(
+    els.idrAreaSummaryTable,
+    els.idrAreaSummaryBody,
+    [...areaGroups.values()],
+    "No IDR area records.",
+  );
+}
+
+function getIdrSummaryColumnIndex(aliases) {
+  return aliases
+    .map((alias) =>
+      state.headers.findIndex((header) =>
+        normalizeHeader(header) === normalizeHeader(alias)
+      )
+    )
+    .find((index) => index >= 0) ?? -1;
+}
+
+function normalizeIdrSummaryText(value) {
+  return String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+function getIdrSummaryGroup(value, blankLabel) {
+  const label = String(value ?? "").trim().replace(/\s+/g, " ") || blankLabel;
+  return { key: normalizeIdrSummaryText(label), label };
+}
+
+function createIdrSummaryAggregate(label, key) {
+  return {
+    label,
+    key,
+    counts: new Map(IDR_SUMMARY_STATUS_COLUMNS.map(({ key: statusKey }) => [
+      statusKey,
+      0,
+    ])),
+    overall: 0,
+  };
+}
+
+function incrementIdrSummaryAggregate(group, remarks) {
+  group.overall += 1;
+  const statusKey = normalizeHeader(remarks);
+  if (group.counts.has(statusKey)) {
+    group.counts.set(statusKey, group.counts.get(statusKey) + 1);
+  }
+}
+
+function renderIdrSummaryAggregateTable(table, bodyElement, groups, emptyMessage) {
+  const totals = createIdrSummaryAggregate("", "");
+  groups.forEach((group) => {
+    totals.overall += group.overall;
+    IDR_SUMMARY_STATUS_COLUMNS.forEach(({ key }) => {
+      totals.counts.set(
+        key,
+        totals.counts.get(key) + group.counts.get(key),
+      );
+    });
+  });
+  table.querySelectorAll("[data-idr-total]").forEach((cell) => {
+    const key = cell.dataset.idrTotal;
+    cell.textContent = key === "overall"
+      ? String(totals.overall)
+      : String(totals.counts.get(key) || 0);
+  });
+
+  if (!groups.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = IDR_SUMMARY_STATUS_COLUMNS.length + 2;
+    cell.textContent = emptyMessage;
+    row.appendChild(cell);
+    bodyElement.replaceChildren(row);
+    return;
+  }
+
+  const body = document.createDocumentFragment();
+  groups.forEach((group) => {
+    const row = document.createElement("tr");
+    const label = document.createElement("td");
+    label.textContent = group.label;
+    row.appendChild(label);
+    IDR_SUMMARY_STATUS_COLUMNS.forEach(({ key }) => {
+      const cell = document.createElement("td");
+      const count = group.counts.get(key);
+      cell.textContent = count ? String(count) : "";
+      row.appendChild(cell);
+    });
+    const overall = document.createElement("td");
+    overall.textContent = String(group.overall);
+    row.appendChild(overall);
+    body.appendChild(row);
+  });
+  bodyElement.replaceChildren(body);
 }
 
 function renderSummaryReport(rows) {
