@@ -429,6 +429,18 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   gap: 14px;
   margin-top: 16px;
 }
+.member-report-toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.member-report-toolbar h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
 .member-report-notice {
   grid-column: 1 / -1;
   margin: 0;
@@ -586,6 +598,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   justify-content: flex-end;
 }
 .table-toolbar.summary-toolbar-layout #mikaUploadButton,
+.table-toolbar.summary-toolbar-layout #masterlistSummaryButton,
 .table-toolbar.summary-toolbar-layout #tableAddButton {
   width: auto;
   min-width: 0;

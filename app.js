@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v174",
-  "./styles.css?v=pwa-v83",
+  "./app.js?v=pwa-v176",
+  "./styles.css?v=pwa-v84",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -448,6 +448,7 @@ const state = {
   rowNumbers: [],
   memberReportSeparatedTable: null,
   memberReportNotice: "",
+  masterlistSummaryOpen: false,
   reportsClientRequiredByArea: new Map(),
   reportsClientRequiredNotice: "",
   momWeekFilterManuallySelected: false,
@@ -516,6 +517,9 @@ const els = {
   sectionFilterSelect: document.querySelector("#sectionFilterSelect"),
   memberReportView: document.querySelector("#memberReportView"),
   memberReportNotice: document.querySelector("#memberReportNotice"),
+  masterlistSummaryToolbar: document.querySelector("#masterlistSummaryToolbar"),
+  masterlistSummaryButton: document.querySelector("#masterlistSummaryButton"),
+  closeMasterlistSummaryButton: document.querySelector("#closeMasterlistSummaryButton"),
   activeMemberTotalHC: document.querySelector("#activeMemberTotalHC"),
   activeMemberMonth: document.querySelector("#activeMemberMonth"),
   activeMemberYear: document.querySelector("#activeMemberYear"),
@@ -719,6 +723,17 @@ els.doneDropdownOptionsButton.addEventListener("click", closeDropdownOptionsDial
 els.summaryReportButton.addEventListener("click", () => {
   renderSummaryReport(filteredRows());
   els.summaryReportDialog.showModal();
+});
+els.masterlistSummaryButton.addEventListener("click", async () => {
+  if (!isMasterlistTemplateSheet()) return;
+  state.masterlistSummaryOpen = true;
+  updateMemberReportVisibility();
+  await loadMemberReportSeparatedSheet();
+  renderTable();
+});
+els.closeMasterlistSummaryButton.addEventListener("click", () => {
+  state.masterlistSummaryOpen = false;
+  renderTable();
 });
 els.closeSummaryReportButton.addEventListener("click", () =>
   els.summaryReportDialog.close()
@@ -944,6 +959,10 @@ function updateMomWeekOptions() {
   const dates = new Map();
   if (dateIndex >= 0) {
     state.rows.forEach((row, index) => {
+      if (
+        state.momCurrentMeetingStartRowNumber &&
+        state.rowNumbers[index] >= state.momCurrentMeetingStartRowNumber
+      ) return;
       const date = getMomDateForRow(row, index, dateIndex);
       if (!date) return;
       const weekNumber = getMomWeekNumberForRow(row, index, dateIndex);
@@ -973,9 +992,13 @@ function updateMomWeekOptions() {
   els.momWeekFilter.disabled = !weekEntries.length;
   const keepSelection = state.momWeekFilterManuallySelected &&
     (!selectedDate || dates.has(selectedDate));
+  const latestDate = weekEntries.reduce(
+    (latest, entry) => entry.date > latest ? entry.date : latest,
+    "",
+  );
   els.momWeekFilter.value = keepSelection
     ? selectedDate
-    : weekEntries[weekEntries.length - 1]?.date || "";
+    : latestDate;
   if (!keepSelection) state.momWeekFilterManuallySelected = false;
 }
 
@@ -1085,6 +1108,8 @@ function updateCrudControls() {
   els.mikaUploadButton.disabled =
     !canAddMasterlist || !state.headers.length || state.readingMikaUpload ||
     state.savingMikaUpload;
+  els.masterlistSummaryButton.classList.toggle("hidden", !canAddMasterlist);
+  els.masterlistSummaryButton.disabled = !canAddMasterlist || !state.headers.length;
   els.readOnlyNotice.classList.toggle(
     "hidden",
     canAddRow || isAttendanceDashboard() || isMom ||
@@ -1328,6 +1353,16 @@ async function selectSheet(name, dataLoadId) {
 async function loadSheetData(dataLoadId = state.dataLoadId) {
   if (!state.spreadsheetId || !state.sheetName) return false;
   try {
+    if (dashboardKey(state.activeDashboard) === "dashboard 1") {
+      const now = new Date();
+      const today = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-");
+      await api("momAdvance", { sheetName: state.sheetName, today });
+      if (dataLoadId !== state.dataLoadId) return false;
+    }
     const [data, dropdownData] = await Promise.all([
       api("values", { sheetName: state.sheetName }),
       api("dropdownOptions", { sheetName: state.sheetName }),
@@ -1373,9 +1408,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
         const rowNumber = state.headerRowNumber + index + 1;
         if (rowNumber === attendanceSubheaderRowNumber) return;
         if (isMom && isMomCurrentMeetingMarkerRow(row)) {
-          if (state.momCurrentMeetingStartRowNumber === null) {
-            state.momCurrentMeetingStartRowNumber = rowNumber;
-          }
+          state.momCurrentMeetingStartRowNumber = rowNumber;
           return;
         }
         const rowHasData = isCustomPlantillaDataSheet &&
@@ -1566,15 +1599,19 @@ async function loadManningReferenceEmployees(dataLoadId) {
 async function loadMemberReportSeparatedSheet(dataLoadId = state.dataLoadId) {
   state.memberReportSeparatedTable = null;
   state.memberReportNotice = "";
-  if (!isReportsMasterlistMemberSheet()) return;
+  if (
+    !isReportsMasterlistMemberSheet() &&
+    !(state.masterlistSummaryOpen && isMasterlistTemplateSheet())
+  ) return;
 
   const separatedSheet = state.sheets.find((sheet) =>
     normalizeHeader(sheet.properties?.title) ===
       normalizeHeader(MEMBER_REPORT_SEPARATED_SHEET_NAME)
   );
   if (!separatedSheet) {
-    state.memberReportNotice =
-      'Add the "SEPARATED*" tab to this REPORTS dashboard assignment to show separation reasons.';
+    state.memberReportNotice = isMasterlistTemplateSheet()
+      ? 'The "SEPARATED*" tab is not available in this spreadsheet; inactive members will show "Reason not found".'
+      : 'Add the "SEPARATED*" tab to this REPORTS dashboard assignment to show separation reasons.';
     return;
   }
 
@@ -1602,7 +1639,7 @@ async function loadMemberReportSeparatedSheet(dataLoadId = state.dataLoadId) {
   } catch (error) {
     if (dataLoadId !== state.dataLoadId) return;
     state.memberReportNotice =
-      `Could not load the "SEPARATED*" tab. ${error.message || "Check that the tab is assigned to this REPORTS dashboard."}`;
+      `Could not load the "SEPARATED*" tab. ${error.message || "Check that the tab is available to this dashboard."}`;
   }
 }
 
@@ -1748,6 +1785,7 @@ function clearTableData() {
   state.rowNumbers = [];
   state.memberReportSeparatedTable = null;
   state.memberReportNotice = "";
+  state.masterlistSummaryOpen = false;
   state.reportsClientRequiredByArea = new Map();
   state.reportsClientRequiredNotice = "";
   state.momCurrentMeetingStartRowNumber = null;
@@ -3003,6 +3041,8 @@ function getMomRowGroups() {
 
 function renderTable() {
   const isMemberReport = isReportsMasterlistMemberSheet();
+  const isMasterlistSummary =
+    state.masterlistSummaryOpen && isMasterlistTemplateSheet();
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
@@ -3014,7 +3054,7 @@ function renderTable() {
     isManningCrossTrainingSheet(),
   );
   updateMemberReportVisibility();
-  if (isMemberReport) {
+  if (isMemberReport || isMasterlistSummary) {
     updateDashboardStats([]);
     renderMemberReport();
     return;
@@ -3804,7 +3844,14 @@ async function saveMomDraftRows() {
     dateOfImplementation: String(draft.values[indexes[4]] ?? "").toUpperCase(),
     statusRemarks: String(draft.values[indexes[5]] ?? "").toUpperCase(),
   }));
-  if (!state.momCurrentMeetingStartRowNumber && !rows[0].dateWeek.trim()) {
+  const currentMeetingHasRows = state.momCurrentMeetingStartRowNumber &&
+    state.rowNumbers.some((rowNumber) =>
+      rowNumber > state.momCurrentMeetingStartRowNumber
+    );
+  if (
+    (!state.momCurrentMeetingStartRowNumber || !currentMeetingHasRows) &&
+    !rows[0].dateWeek.trim()
+  ) {
     toast("Enter the DATE/WEEK value in the first row before saving.");
     return;
   }
@@ -6695,10 +6742,21 @@ function isReportsMasterlistMemberSheet() {
 
 function updateMemberReportVisibility() {
   const isMemberReport = isReportsMasterlistMemberSheet();
+  const isMasterlistTemplate = isMasterlistTemplateSheet();
+  if (!isMasterlistTemplate) state.masterlistSummaryOpen = false;
+  const isMasterlistSummary =
+    state.masterlistSummaryOpen && isMasterlistTemplate;
   const isReportsSil = isReportsSilSheet();
-  els.memberReportView.classList.toggle("hidden", !isMemberReport);
+  els.memberReportView.classList.toggle(
+    "hidden",
+    !isMemberReport && !isMasterlistSummary,
+  );
+  els.masterlistSummaryToolbar.classList.toggle("hidden", !isMasterlistSummary);
   els.reportsSilChartPanel.classList.toggle("hidden", !isReportsSil);
-  els.tableCard.classList.toggle("hidden", isMemberReport || isReportsSil);
+  els.tableCard.classList.toggle(
+    "hidden",
+    isMemberReport || isMasterlistSummary || isReportsSil,
+  );
 }
 
 function updateSectionFilterOptions() {

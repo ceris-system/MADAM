@@ -485,6 +485,75 @@ function isMomCurrentMeetingMarkerRow(
       );
 }
 
+function getMomDateKey(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const text = value.trim();
+  const monthNames = [
+    "JANUARY",
+    "FEBRUARY",
+    "MARCH",
+    "APRIL",
+    "MAY",
+    "JUNE",
+    "JULY",
+    "AUGUST",
+    "SEPTEMBER",
+    "OCTOBER",
+    "NOVEMBER",
+    "DECEMBER",
+  ];
+  const monthNumber = (name: string) =>
+    monthNames.findIndex((monthName) =>
+      monthName.startsWith(name.slice(0, 3).toUpperCase())
+    ) + 1;
+  const monthPattern =
+    "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec";
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let match = new RegExp(
+    `\\b(${monthPattern})\\s+(\\d{1,2}),?\\s+(\\d{4})\\b`,
+    "i",
+  ).exec(text);
+  if (match) {
+    month = monthNumber(match[1]);
+    day = Number(match[2]);
+    year = Number(match[3]);
+  } else {
+    match = new RegExp(
+      `\\b(\\d{1,2})\\s+(${monthPattern})\\s+(\\d{4})\\b`,
+      "i",
+    ).exec(text);
+    if (match) {
+      day = Number(match[1]);
+      month = monthNumber(match[2]);
+      year = Number(match[3]);
+    } else {
+      match = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(text);
+      if (match) {
+        year = Number(match[1]);
+        month = Number(match[2]);
+        day = Number(match[3]);
+      } else {
+        match = /\b(\d{1,2})[/. -](\d{1,2})[/. -](\d{4})\b/.exec(text);
+        if (!match) return "";
+        month = Number(match[1]);
+        day = Number(match[2]);
+        year = Number(match[3]);
+      }
+    }
+  }
+  if (year < 1000 || year > 9999) return "";
+  const timestamp = Date.UTC(year, month - 1, day);
+  const date = new Date(timestamp);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) return "";
+  return date.toISOString().slice(0, 10);
+}
+
 function getMomTable(values: unknown[][]): {
   headerRowNumber: number;
   headerColumnIndexes: number[];
@@ -1625,6 +1694,7 @@ Deno.serve(async (request: Request) => {
         "absentRowAppend",
         "momCellUpdate",
         "momAppend",
+        "momAdvance",
         "tardinessEmployeeLookup",
         "masterlistFields",
         "masterlistRowAppend",
@@ -1692,7 +1762,7 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      ["momCellUpdate", "momAppend"].includes(action) &&
+      ["momCellUpdate", "momAppend", "momAdvance"].includes(action) &&
       normalizeHeader(assignment.category) !== "dashboard1"
     ) {
       throw new HttpError(
@@ -3438,11 +3508,10 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ added: true, rowNumber: rowIndex + 1 });
     }
 
-    if (action === "momCellUpdate" || action === "momAppend") {
-      const dashboardDropdownOptions = await getDashboardDropdownOptions(
-        normalizeHeader(assignment.category),
-        spreadsheetId,
-      );
+    if (
+      action === "momCellUpdate" || action === "momAppend" ||
+      action === "momAdvance"
+    ) {
       const valuesResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
           sheetRange(sheetName, "A1:Z10000")
@@ -3457,7 +3526,86 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(500, "Could not determine the M.O.M sheet row count.");
       }
 
+      if (action === "momAdvance") {
+        const currentMarkers = values.flatMap((row, index) =>
+          index + 1 > momTable.headerRowNumber &&
+            isMomCurrentMeetingMarkerRow(
+              row || [],
+              momTable.headerColumnIndexes,
+            )
+            ? [index + 1]
+            : []
+        );
+        const currentMarkerRowNumber = currentMarkers[currentMarkers.length - 1];
+        if (!currentMarkerRowNumber) {
+          return jsonResponse({ advanced: false });
+        }
+
+        let currentDateWeek = "";
+        let lastPopulatedRowNumber = currentMarkerRowNumber;
+        values.slice(currentMarkerRowNumber).forEach((row, index) => {
+          if (!row?.some((cell) => String(cell ?? "").trim())) return;
+          lastPopulatedRowNumber = currentMarkerRowNumber + index + 1;
+          if (!currentDateWeek) {
+            currentDateWeek = String(
+              row[momTable.headerColumnIndexes[0]] ?? "",
+            ).trim();
+          }
+        });
+        const currentDate = getMomDateKey(currentDateWeek);
+        const today = typeof body.today === "string" ? body.today : "";
+        googleDateSerial(
+          today,
+          "A valid current date is required to advance the M.O.M meeting.",
+        );
+        if (!currentDate || currentDate >= today) {
+          return jsonResponse({ advanced: false });
+        }
+
+        const nextMarkerRowNumber = lastPopulatedRowNumber + 1;
+        const requests: Record<string, unknown>[] = [];
+        if (nextMarkerRowNumber > rowCount) {
+          requests.push({
+            appendDimension: {
+              sheetId: sheet.sheetId,
+              dimension: "ROWS",
+              length: nextMarkerRowNumber - rowCount,
+            },
+          });
+        }
+        const dateWeekColumnIndex = momTable.headerColumnIndexes[0];
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: nextMarkerRowNumber - 1,
+              endRowIndex: nextMarkerRowNumber,
+              startColumnIndex: dateWeekColumnIndex,
+              endColumnIndex: dateWeekColumnIndex + 1,
+            },
+            rows: [{ values: [{ userEnteredValue: { stringValue: " " } }] }],
+            fields: "userEnteredValue",
+          },
+        });
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({ requests }),
+          },
+        );
+        return jsonResponse({
+          advanced: true,
+          archivedDate: currentDate,
+          currentMeetingStartRowNumber: nextMarkerRowNumber,
+        });
+      }
+
       if (action === "momCellUpdate") {
+        const dashboardDropdownOptions = await getDashboardDropdownOptions(
+          normalizeHeader(assignment.category),
+          spreadsheetId,
+        );
         const rowNumber = body.rowNumber;
         const columnIndex = body.columnIndex;
         let value = body.value;
@@ -3575,6 +3723,10 @@ Deno.serve(async (request: Request) => {
         return jsonResponse({ updated: true, rowNumber, columnIndex });
       }
 
+      const dashboardDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
       const rows = parseMomRows(
         body.rows,
         dashboardDropdownOptions.options.statusremarks || [],
@@ -3589,27 +3741,29 @@ Deno.serve(async (request: Request) => {
           ? [index + 1]
           : []
       );
-      if (currentMarkers.length > 1) {
-        throw new HttpError(409, "The M.O.M sheet contains multiple current-meeting markers.");
-      }
-      if (!currentMarkers.length && !rows[0].dateWeek.trim()) {
+      const currentMarkerRowNumber = currentMarkers[currentMarkers.length - 1];
+      const hasCurrentMarker = Boolean(currentMarkerRowNumber);
+      if (!hasCurrentMarker && !rows[0].dateWeek.trim()) {
         throw new HttpError(400, "Enter DATE/WEEK in the first row before creating a current meeting.");
       }
 
-      const markerRowNumber = currentMarkers[0] ?? values.length + 1;
-      const firstDataRowNumber = currentMarkers.length
+      const markerRowNumber = currentMarkerRowNumber ?? values.length + 1;
+      const firstDataRowNumber = hasCurrentMarker
         ? values.length + 1
         : markerRowNumber + 1;
-      const currentDateWeek = currentMarkers.length
-        ? String(
-          values[markerRowNumber]?.[momTable.headerColumnIndexes[0]] ?? "",
-        )
-        : rows[0].dateWeek;
+      const existingCurrentRows = hasCurrentMarker
+        ? values.slice(markerRowNumber)
+        : [];
+      const hasExistingCurrentRows = existingCurrentRows.some((row) =>
+        row?.some((cell) => String(cell ?? "").trim())
+      );
+      const currentDateWeek = existingCurrentRows.map((row) =>
+        String(row[momTable.headerColumnIndexes[0]] ?? "").trim()
+      ).find(Boolean) || rows[0].dateWeek;
       if (!currentDateWeek.trim()) {
-        throw new HttpError(409, "The current meeting has no DATE/WEEK value.");
+        throw new HttpError(400, "Enter DATE/WEEK in the first row before saving the current meeting.");
       }
-      if (currentMarkers.length) {
-        const existingCurrentRows = values.slice(markerRowNumber);
+      if (hasCurrentMarker) {
         const hasDifferentDateWeek = existingCurrentRows.some((row) => {
           const dateWeek = String(row[momTable.headerColumnIndexes[0]] ?? "")
             .trim();
@@ -3645,7 +3799,7 @@ Deno.serve(async (request: Request) => {
           },
         });
       }
-      if (!currentMarkers.length) {
+      if (!hasCurrentMarker) {
         const dateWeekColumnIndex = momTable.headerColumnIndexes[0];
         requests.push({
           updateCells: {
@@ -3668,8 +3822,10 @@ Deno.serve(async (request: Request) => {
           value: row[field as keyof MomRow],
         }));
         valuesForRow.forEach(({ columnIndex, value }) => {
-          if (columnIndex === momTable.headerColumnIndexes[0] &&
-            (currentMarkers.length > 0 || rowIndex > 0)) return;
+          if (
+            columnIndex === momTable.headerColumnIndexes[0] &&
+            (hasExistingCurrentRows || rowIndex > 0)
+          ) return;
           const isImplementationDate = fieldIndex === 4 && Boolean(value);
           const cellData = isImplementationDate
             ? {

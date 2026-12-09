@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v83" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v84" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -220,6 +220,10 @@
       </section>
 
       <section id="memberReportView" class="member-report-view hidden" aria-label="Active and inactive member reports">
+        <div id="masterlistSummaryToolbar" class="member-report-toolbar hidden">
+          <h2>MASTERLIST SUMMARY</h2>
+          <button id="closeMasterlistSummaryButton" class="secondary-button compact" type="button">BACK TO MASTERLIST</button>
+        </div>
         <p id="memberReportNotice" class="member-report-notice hidden" role="status"></p>
         <article class="member-report-section">
           <div class="member-report-heading">
@@ -357,6 +361,7 @@
             <p id="readOnlyNotice" class="read-only-notice hidden" role="status"></p>
             <div class="table-toolbar-actions">
               <button id="mikaUploadButton" class="secondary-button compact hidden" type="button" disabled>MIKA UPLOAD</button>
+              <button id="masterlistSummaryButton" class="secondary-button compact hidden" type="button" disabled>SUMMARY</button>
               <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
             </div>
           </div>
@@ -774,6 +779,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v174"></script>
+    <script src="app.js?v=pwa-v176"></script>
   </body>
 </html>
