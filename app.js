@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v183",
+  "./app.js?v=pwa-v184",
   "./styles.css?v=pwa-v92",
   "./login-background.svg",
   "./login.html",
@@ -6788,7 +6788,14 @@ function renderAttendanceSummaryCounts(counts) {
   els.attendanceSummaryTotal.textContent = String(total);
 }
 
-function countAttendanceSummaryRows(rows, dateColumns, fromDate, toDate, shiftIndex) {
+function countAttendanceSummaryRows(
+  rows,
+  dateColumns,
+  fromDate,
+  toDate,
+  shiftIndex,
+  employeeIndex,
+) {
   const counts = new Map(ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0]));
   const matchingDateColumns = dateColumns.filter(({ date }) =>
     (!fromDate || date >= fromDate) && (!toDate || date <= toDate)
@@ -6808,6 +6815,13 @@ function countAttendanceSummaryRows(rows, dateColumns, fromDate, toDate, shiftIn
     const shift = shiftIndex >= 0
       ? String(row[shiftIndex] ?? "").trim().toUpperCase()
       : "";
+    if (
+      counts.has(shift) &&
+      employeeIndex >= 0 &&
+      String(row[employeeIndex] ?? "").trim()
+    ) {
+      counts.set(shift, counts.get(shift) + 1);
+    }
     matchingDateColumns.forEach(({ index }) => {
       const rawStatus = String(row[index] ?? "")
         .trim()
@@ -6815,7 +6829,6 @@ function countAttendanceSummaryRows(rows, dateColumns, fromDate, toDate, shiftIn
         .toUpperCase();
       const status = rawStatus === "✓" ? "√" : rawStatus;
       if (!recognizedStatuses.has(status)) return;
-      if (counts.has(shift)) counts.set(shift, counts.get(shift) + 1);
       const dailyTotal = dailyTotalsByStatus.get(status);
       if (dailyTotal) {
         counts.set(dailyTotal, counts.get(dailyTotal) + 1);
@@ -6863,14 +6876,26 @@ function loadAttendanceSummary() {
       return;
     }
 
-    const shiftIndex = getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS)
-      .find((column) => column.label === "SHIFT")?.index ?? -1;
+    const mappedColumns = getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS);
+    const shiftIndex = mappedColumns.find((column) =>
+      column.label === "SHIFT"
+    )?.index ?? -1;
+    const employeeCodeIndex = mappedColumns.find((column) =>
+      column.label === "EMPCODE"
+    )?.index ?? -1;
+    const fullNameIndex = mappedColumns.find((column) =>
+      column.label === "FULL NAME"
+    )?.index ?? -1;
+    const employeeIndex = employeeCodeIndex >= 0
+      ? employeeCodeIndex
+      : fullNameIndex;
     const { counts, matchingDateColumnCount } = countAttendanceSummaryRows(
       state.rows,
       getAttendanceDateColumns(),
       fromDate,
       toDate,
       shiftIndex,
+      employeeIndex,
     );
     renderAttendanceSummaryCounts(counts);
     const activeSource = getActiveSource();
@@ -6882,9 +6907,9 @@ function loadAttendanceSummary() {
       els.attendanceSummaryNotice.textContent =
         `No attendance date columns found for ${rangeLabel} on ${sourceLabel}.`;
       els.attendanceSummaryNotice.hidden = false;
-    } else if (shiftIndex < 0) {
+    } else if (shiftIndex < 0 || employeeIndex < 0) {
       els.attendanceSummaryNotice.textContent =
-        "SHIFT column not found; AM/PM counts are zero.";
+        "SHIFT or employee column not found; AM/PM counts are zero.";
       els.attendanceSummaryNotice.hidden = false;
     }
   } finally {
