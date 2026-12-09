@@ -1870,7 +1870,7 @@ Deno.serve(async (request: Request) => {
     }
     if (
       action === "tardinessEmployeeLookup" &&
-      !["dashboard2", "dashboard3", "manning", "masterlist"].includes(
+      !["dashboard2", "dashboard3", "dashboard5", "manning", "masterlist"].includes(
         normalizeHeader(assignment.category),
       )
     ) {
@@ -2862,7 +2862,11 @@ Deno.serve(async (request: Request) => {
 
     if (action === "tardinessEmployeeLookup") {
       const empCode = requireEmployeeCode(body.empCode);
-      const useMikaSheet = ["manning", "masterlist"].includes(
+      const useMikaSheet = [
+        "dashboard5",
+        "manning",
+        "masterlist",
+      ].includes(
         normalizeHeader(assignment.category),
       );
       const lookupSheetLabel = useMikaSheet ? "MIKA" : "Consolidated";

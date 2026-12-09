@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v187",
+  "./app.js?v=pwa-v188",
   "./styles.css?v=pwa-v94",
   "./login-background.svg",
   "./login.html",
@@ -1072,7 +1072,10 @@ els.rowForm.addEventListener("submit", saveRow);
 els.rowFields.addEventListener("input", (event) => {
   if (
     event.target instanceof HTMLInputElement &&
-    event.target.dataset.field === "empcode"
+    (
+      event.target.dataset.field === "empcode" ||
+      (isIdrSheet() && event.target.dataset.field === "emploc")
+    )
   ) {
     event.target.value = event.target.value.toUpperCase();
     event.target.removeAttribute("aria-invalid");
@@ -5390,6 +5393,9 @@ function renderIdrEntryFields(headers = state.headers) {
       if (field.type === "number") {
         control.min = "0";
         control.step = "1";
+      }
+      if (field.field === "emploc") {
+        control.placeholder = "Enter EMPLOC to find Full Name";
       }
       if (field.type === "month") {
         control.readOnly = true;
