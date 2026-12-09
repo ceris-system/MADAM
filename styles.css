@@ -902,9 +902,68 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   padding: 16px 22px;
 }
 #idrSummaryDialog .summary-report-panel {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+#idrSummaryDialog #idrDashboardSummaries {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 42%;
+  margin-bottom: 0;
   overflow-y: auto;
 }
+#idrSummaryDialog .summary-report-table-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+#idrSummaryDialog .summary-report-table {
+  width: 1600px;
+  min-width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+#idrSummaryDialog .summary-report-table th,
+#idrSummaryDialog .summary-report-table td {
+  max-width: none;
+  padding: 8px 10px;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  vertical-align: top;
+}
+#idrSummaryDialog .summary-report-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fafbfc;
+  vertical-align: middle;
+  box-shadow: 0 1px 0 var(--line);
+}
+#idrSummaryDialog .summary-report-table th:nth-child(1),
+#idrSummaryDialog .summary-report-table td:nth-child(1) { width: 12%; }
+#idrSummaryDialog .summary-report-table th:nth-child(2),
+#idrSummaryDialog .summary-report-table td:nth-child(2) { width: 9%; }
+#idrSummaryDialog .summary-report-table th:nth-child(3),
+#idrSummaryDialog .summary-report-table td:nth-child(3) { width: 8%; }
+#idrSummaryDialog .summary-report-table th:nth-child(4),
+#idrSummaryDialog .summary-report-table td:nth-child(4) { width: 6%; }
+#idrSummaryDialog .summary-report-table th:nth-child(5),
+#idrSummaryDialog .summary-report-table td:nth-child(5) { width: 9%; }
+#idrSummaryDialog .summary-report-table th:nth-child(6),
+#idrSummaryDialog .summary-report-table td:nth-child(6) { width: 14%; }
+#idrSummaryDialog .summary-report-table th:nth-child(7),
+#idrSummaryDialog .summary-report-table td:nth-child(7) { width: 18%; }
+#idrSummaryDialog .summary-report-table th:nth-child(8),
+#idrSummaryDialog .summary-report-table td:nth-child(8) { width: 9%; }
+#idrSummaryDialog .summary-report-table th:nth-child(9),
+#idrSummaryDialog .summary-report-table td:nth-child(9) { width: 8%; }
+#idrSummaryDialog .summary-report-table th:nth-child(10),
+#idrSummaryDialog .summary-report-table td:nth-child(10) { width: 7%; }
 .summary-report-notice {
   margin: 0 0 10px;
   padding: 9px 11px;
