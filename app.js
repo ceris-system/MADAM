@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v197",
+  "./app.js?v=pwa-v198",
   "./styles.css?v=pwa-v98",
   "./login-background.svg",
   "./login.html",
@@ -861,7 +861,6 @@ const BUILT_IN_DASHBOARD_TITLES = {
   "dashboard 1": "M.O.M",
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
-  "dashboard 4": "IDR SUMMARY",
   "dashboard 5": "INCIDENT DEVIATION REPORT"
 };
 
