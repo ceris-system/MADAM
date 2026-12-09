@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v96" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v97" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -430,65 +430,6 @@
             </div>
           </div>
         </div>
-        <section id="idrDashboardSummaries" class="idr-dashboard-summaries hidden" aria-label="IDR summaries">
-          <p id="idrDashboardSummaryNotice" class="summary-report-notice hidden" role="status" aria-live="polite"></p>
-          <section class="idr-summary-section" aria-labelledby="idrCaseSummaryTitle">
-            <h2 id="idrCaseSummaryTitle">SUMMARY BY CASE</h2>
-            <div class="idr-summary-table-scroll">
-              <table id="idrCaseSummaryTable" class="idr-summary-table">
-                <thead>
-                  <tr class="idr-summary-totals-row">
-                    <td>
-                      <select id="idrSummaryAreaFilter" aria-label="Filter case summary by area">
-                        <option value="__ALL_AREAS__">ALL</option>
-                      </select>
-                    </td>
-                    <td data-idr-total="servedclosed">0</td>
-                    <td data-idr-total="ongoing">0</td>
-                    <td data-idr-total="pending">0</td>
-                    <td data-idr-total="resigned">0</td>
-                    <td data-idr-total="overall">0</td>
-                  </tr>
-                  <tr>
-                    <th scope="col">CASE</th>
-                    <th scope="col">Served/Closed</th>
-                    <th scope="col">On Going</th>
-                    <th scope="col">Pending</th>
-                    <th scope="col">Resigned</th>
-                    <th scope="col">Overall Total</th>
-                  </tr>
-                </thead>
-                <tbody id="idrCaseSummaryBody"></tbody>
-              </table>
-            </div>
-          </section>
-          <section class="idr-summary-section" aria-labelledby="idrAreaSummaryTitle">
-            <h2 id="idrAreaSummaryTitle">SUMMARY BY AREA</h2>
-            <div class="idr-summary-table-scroll">
-              <table id="idrAreaSummaryTable" class="idr-summary-table">
-                <thead>
-                  <tr class="idr-summary-totals-row">
-                    <td aria-label="All areas total"></td>
-                    <td data-idr-total="servedclosed">0</td>
-                    <td data-idr-total="ongoing">0</td>
-                    <td data-idr-total="pending">0</td>
-                    <td data-idr-total="resigned">0</td>
-                    <td data-idr-total="overall">0</td>
-                  </tr>
-                  <tr>
-                    <th scope="col">AREA</th>
-                    <th scope="col">Served/Closed</th>
-                    <th scope="col">On Going</th>
-                    <th scope="col">Pending</th>
-                    <th scope="col">Resigned</th>
-                    <th scope="col">Overall Total</th>
-                  </tr>
-                </thead>
-                <tbody id="idrAreaSummaryBody"></tbody>
-              </table>
-            </div>
-          </section>
-        </section>
         <div class="table-scroll">
           <table>
             <thead id="tableHead"></thead>
@@ -566,6 +507,65 @@
           <button id="closeIdrSummaryButton" class="secondary-button compact" type="button">Close</button>
         </header>
         <section class="summary-report-panel" aria-label="IDR summary records">
+          <section id="idrDashboardSummaries" class="idr-dashboard-summaries hidden" aria-label="IDR summaries">
+            <p id="idrDashboardSummaryNotice" class="summary-report-notice hidden" role="status" aria-live="polite"></p>
+            <section class="idr-summary-section" aria-labelledby="idrCaseSummaryTitle">
+              <h2 id="idrCaseSummaryTitle">SUMMARY BY CASE</h2>
+              <div class="idr-summary-table-scroll">
+                <table id="idrCaseSummaryTable" class="idr-summary-table">
+                  <thead>
+                    <tr class="idr-summary-totals-row">
+                      <td>
+                        <select id="idrSummaryAreaFilter" aria-label="Filter case summary by area">
+                          <option value="__ALL_AREAS__">ALL</option>
+                        </select>
+                      </td>
+                      <td data-idr-total="servedclosed">0</td>
+                      <td data-idr-total="ongoing">0</td>
+                      <td data-idr-total="pending">0</td>
+                      <td data-idr-total="resigned">0</td>
+                      <td data-idr-total="overall">0</td>
+                    </tr>
+                    <tr>
+                      <th scope="col">CASE</th>
+                      <th scope="col">Served/Closed</th>
+                      <th scope="col">On Going</th>
+                      <th scope="col">Pending</th>
+                      <th scope="col">Resigned</th>
+                      <th scope="col">Overall Total</th>
+                    </tr>
+                  </thead>
+                  <tbody id="idrCaseSummaryBody"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="idr-summary-section" aria-labelledby="idrAreaSummaryTitle">
+              <h2 id="idrAreaSummaryTitle">SUMMARY BY AREA</h2>
+              <div class="idr-summary-table-scroll">
+                <table id="idrAreaSummaryTable" class="idr-summary-table">
+                  <thead>
+                    <tr class="idr-summary-totals-row">
+                      <td aria-label="All areas total"></td>
+                      <td data-idr-total="servedclosed">0</td>
+                      <td data-idr-total="ongoing">0</td>
+                      <td data-idr-total="pending">0</td>
+                      <td data-idr-total="resigned">0</td>
+                      <td data-idr-total="overall">0</td>
+                    </tr>
+                    <tr>
+                      <th scope="col">AREA</th>
+                      <th scope="col">Served/Closed</th>
+                      <th scope="col">On Going</th>
+                      <th scope="col">Pending</th>
+                      <th scope="col">Resigned</th>
+                      <th scope="col">Overall Total</th>
+                    </tr>
+                  </thead>
+                  <tbody id="idrAreaSummaryBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
           <p id="idrSummaryNotice" class="summary-report-notice hidden" role="status" aria-live="polite"></p>
           <div class="summary-report-table-scroll">
             <table class="summary-report-table">
@@ -943,6 +943,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v194"></script>
+    <script src="app.js?v=pwa-v197"></script>
   </body>
 </html>

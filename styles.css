@@ -628,7 +628,9 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   align-items: start;
   gap: 12px;
   padding: 12px;
-  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   background: #f5f8fa;
 }
 .idr-summary-section { min-width: 0; }
@@ -898,6 +900,10 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   display: flex;
   flex-direction: column;
   padding: 16px 22px;
+}
+#idrSummaryDialog .summary-report-panel {
+  display: block;
+  overflow-y: auto;
 }
 .summary-report-notice {
   margin: 0 0 10px;

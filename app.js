@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v194",
-  "./styles.css?v=pwa-v96",
+  "./app.js?v=pwa-v197",
+  "./styles.css?v=pwa-v97",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1371,6 +1371,7 @@ els.idrSummaryAreaFilter.addEventListener("change", renderIdrDashboardSummaries)
 els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
+  renderIdrDashboardSummaries();
   renderIdrSummary(filteredRows());
   els.idrSummaryDialog.showModal();
 });
