@@ -675,12 +675,14 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .idr-summary-table thead tr.idr-summary-totals-row td {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 6;
+  background-clip: padding-box;
   background: #7da8b0;
   color: #17233c;
   font-size: 13px;
   font-weight: 700;
 }
+.idr-summary-table thead tr.idr-summary-totals-row { height: 40px; }
 .idr-summary-table thead tr.idr-summary-totals-row th:first-child,
 .idr-summary-table thead tr.idr-summary-totals-row td:first-child {
   padding: 3px 5px;
@@ -699,8 +701,9 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .idr-summary-table thead tr:not(.idr-summary-totals-row) th {
   position: sticky;
-  top: 36px;
-  z-index: 3;
+  top: 40px;
+  z-index: 5;
+  background-clip: padding-box;
   background: #07545d;
   color: #fff;
   font-weight: 700;
