@@ -676,6 +676,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .search-wrap { position: relative; width: 280px; }
 .search-wrap svg { position: absolute; left: 12px; top: 20px; width: 15px; fill: #929bad; }
 .search-wrap input { margin: 0; padding-left: 36px; background: #fafbfc; }
+.attendance-summary-button { flex: 0 0 auto; }
+.attendance-summary-footnote { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
 .table-card.mom-table .table-toolbar { height: auto; min-height: 68px; }
 .mom-summary-stats {
   display: grid;
@@ -1503,6 +1505,14 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
+  .table-card.attendance-table .table-toolbar {
+    height: auto;
+    min-height: 68px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .table-card.attendance-table #tableSearchWrap { flex: 1 1 180px; }
   .table-toolbar.tardiness-table-toolbar .search-wrap { grid-column: 1; width: auto; }
   .table-toolbar.tardiness-table-toolbar .tardiness-summary-action {
     grid-column: 1;
