@@ -758,6 +758,17 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   background: var(--canvas);
   box-shadow: none;
 }
+#attendanceSummaryDialog {
+  inset: 50% auto auto 50%;
+  width: min(760px, calc(100vw - 32px));
+  height: min(540px, calc(100dvh - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 24px 70px rgba(23, 35, 60, .22);
+}
 .summary-report-dialog[open] { display: flex; flex-direction: column; }
 .summary-report-dialog-header {
   min-height: 64px;
@@ -1480,6 +1491,12 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 }
 
 @media (max-width: 620px) {
+  #attendanceSummaryDialog {
+    width: calc(100vw - 24px);
+    height: min(540px, calc(100dvh - 24px));
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
   body { display: block; }
   .sidebar { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; min-height: calc(62px + env(safe-area-inset-bottom, 0px)); height: calc(62px + env(safe-area-inset-bottom, 0px)); padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); flex-direction: row; align-items: center; }
   .brand, .sidebar-footer { display: none; }
