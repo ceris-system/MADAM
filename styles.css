@@ -936,9 +936,11 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   top: 0;
   z-index: 2;
   background: #fafbfc;
+  font-weight: 700;
   vertical-align: middle;
   box-shadow: 0 1px 0 var(--line);
 }
+#idrSummaryDialog .summary-report-table td { font-size: 11px; }
 #idrSummaryDialog .summary-report-table th:nth-child(1),
 #idrSummaryDialog .summary-report-table td:nth-child(1) { width: 12%; }
 #idrSummaryDialog .summary-report-table th:nth-child(2),
