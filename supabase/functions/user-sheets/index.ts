@@ -796,7 +796,10 @@ function findIdrHeader(values: unknown[][]): {
       const matches = row.flatMap((header, index) =>
         normalizedAliases.has(normalizeHeader(header)) ? [index] : []
       );
-      if (matches.length !== 1) {
+      if (
+        matches.length !== 1 &&
+        !(field === "infractions" && matches.length > 1)
+      ) {
         hasAllColumns = false;
         break;
       }
