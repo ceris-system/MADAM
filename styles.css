@@ -634,12 +634,6 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   background: #f5f8fa;
 }
 .idr-summary-section { min-width: 0; }
-.idr-summary-section h2 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 11px;
-  letter-spacing: .03em;
-}
 .idr-summary-table-scroll {
   width: 100%;
   overflow: auto;
