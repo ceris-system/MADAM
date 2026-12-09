@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v86" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v89" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -370,13 +370,15 @@
         <div class="table-toolbar">
           <div class="summary-toolbar-left"></div>
           <div class="summary-toolbar-right">
-            <div id="tableSearchWrap" class="search-wrap">
-              <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
-              <input id="searchInput" type="search" placeholder="Search apps..." disabled />
+            <div class="attendance-toolbar-group">
+              <div id="tableSearchWrap" class="search-wrap">
+                <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
+                <input id="searchInput" type="search" placeholder="Search apps..." disabled />
+              </div>
+              <button id="attendanceSummaryButton" class="primary-button compact attendance-summary-button hidden" type="button" aria-haspopup="dialog">
+                SUMMARY
+              </button>
             </div>
-            <button id="attendanceSummaryButton" class="primary-button compact attendance-summary-button hidden" type="button" aria-haspopup="dialog">
-              SUMMARY
-            </button>
             <section id="tardinessSummaryAction" class="tardiness-summary-action hidden">
               <button id="tardinessSummaryButton" class="primary-button compact tardiness-summary-button" type="button" aria-haspopup="dialog">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h16v2H4z" /></svg>
@@ -504,6 +506,12 @@
           <button id="closeAttendanceSummaryButton" class="secondary-button compact" type="button">Close</button>
         </header>
         <section class="summary-report-panel" aria-label="Attendance status counts">
+          <div class="attendance-summary-date-filter">
+            <label for="attendanceSummaryDate">DATE
+              <input id="attendanceSummaryDate" type="date" aria-describedby="attendanceSummaryDateHint" />
+            </label>
+            <p id="attendanceSummaryDateHint" class="attendance-summary-date-hint">Choose one date to count only that day. Clear it to use the dashboard date range.</p>
+          </div>
           <p id="attendanceSummaryNotice" class="summary-report-notice" role="status" aria-live="polite">Select Summary to load attendance counts.</p>
           <div class="summary-report-table-scroll">
             <table class="summary-report-table">
@@ -511,13 +519,13 @@
               <tbody id="attendanceSummaryBody"></tbody>
               <tfoot>
                 <tr class="summary-report-grand-total">
-                  <th scope="row">TOTAL STATUS ENTRIES</th>
+                  <th scope="row">TOTAL OF LISTED DAILY STATUSES</th>
                   <td id="attendanceSummaryTotal">0</td>
                 </tr>
               </tfoot>
             </table>
           </div>
-          <p class="attendance-summary-footnote">Counts are status entries across the selected date range, not unique employees.</p>
+          <p class="attendance-summary-footnote">AM/PM count recognized attendance entries by shift. Daily totals use the selected legend statuses.</p>
         </section>
       </dialog>
       <dialog id="tardinessSummaryDialog" class="summary-report-dialog" aria-labelledby="tardinessSummaryDialogTitle">
@@ -862,6 +870,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v180"></script>
+    <script src="app.js?v=pwa-v183"></script>
   </body>
 </html>

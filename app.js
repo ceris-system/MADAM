@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v180",
-  "./styles.css?v=pwa-v86",
+  "./app.js?v=pwa-v183",
+  "./styles.css?v=pwa-v89",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -386,6 +386,16 @@ const TARDINESS_LATE_RANGES = {
 const TARDINESS_SUMMARY_RANGES = ["0", "1", "2", "3", "4", "5", "6"]
   .map((label) => TARDINESS_LATE_RANGES[label]);
 const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "SL", "EL", "NS", "RDOD"];
+const ATTENDANCE_SUMMARY_ROWS = [
+  { label: "AM" },
+  { label: "PM" },
+  { label: "DAILY TOTAL ABSENT", status: "AB" },
+  { label: "DAILY TOTAL UNAUTHORIZED ABSENT", status: "UA" },
+  { label: "DAILY TOTAL LEAVE", status: "LV" },
+  { label: "DAILY TOTAL SICK LEAVE", status: "SL" },
+  { label: "DAILY TOTAL EMERGENCY LEAVE", status: "EL" },
+  { label: "DAILY TOTAL SUSPENDED", status: "SPD" },
+];
 const ATTENDANCE_SHIFT_OPTIONS = ["AM", "PM"];
 const REPORT_STATUS_LEGEND = [
   { label: "PRESENT", code: "√" },
@@ -564,6 +574,7 @@ const els = {
   searchInput: document.querySelector("#searchInput"),
   attendanceSummaryButton: document.querySelector("#attendanceSummaryButton"),
   attendanceSummaryDialog: document.querySelector("#attendanceSummaryDialog"),
+  attendanceSummaryDate: document.querySelector("#attendanceSummaryDate"),
   closeAttendanceSummaryButton: document.querySelector("#closeAttendanceSummaryButton"),
   attendanceSummaryNotice: document.querySelector("#attendanceSummaryNotice"),
   attendanceSummaryBody: document.querySelector("#attendanceSummaryBody"),
@@ -792,14 +803,17 @@ els.closeMasterlistAttritionButton.addEventListener("click", () => {
 els.closeSummaryReportButton.addEventListener("click", () =>
   els.summaryReportDialog.close()
 );
-els.attendanceSummaryButton.addEventListener("click", async () => {
+els.attendanceSummaryButton.addEventListener("click", () => {
   if (!isAttendanceDashboard() || state.isAttendanceSummaryLoading) return;
   els.attendanceSummaryDialog.showModal();
-  await loadAttendanceSummary();
+  loadAttendanceSummary();
 });
 els.closeAttendanceSummaryButton.addEventListener("click", () =>
   els.attendanceSummaryDialog.close()
 );
+els.attendanceSummaryDate.addEventListener("change", () => {
+  if (els.attendanceSummaryDialog.open) loadAttendanceSummary();
+});
 els.tardinessSummaryButton.addEventListener("click", () => {
   renderTardinessSummary(filteredRows());
   els.tardinessSummaryDialog.showModal();
@@ -6754,228 +6768,118 @@ function getAttendanceVisibleDateColumns() {
   );
 }
 
-function getAttendanceSummaryTargets() {
-  const targets = new Map();
-  state.sources
-    .filter((source) => dashboardKey(source.category) === "attendance")
-    .forEach((source) => {
-      const sheetNames = Array.isArray(source.allowedSheets)
-        ? source.allowedSheets
-        : [source.sheetName];
-      sheetNames.forEach((sheetName) => {
-        const normalizedSheetName = String(sheetName ?? "").trim();
-        if (!source.spreadsheetId || !normalizedSheetName) return;
-        const key = JSON.stringify([
-          source.spreadsheetId,
-          normalizeHeader(normalizedSheetName),
-        ]);
-        if (targets.has(key)) return;
-        targets.set(key, {
-          category: source.category,
-          spreadsheetId: source.spreadsheetId,
-          spreadsheetName: source.spreadsheetName,
-          sheetName: normalizedSheetName,
-        });
-      });
-    });
-  return [...targets.values()];
-}
-
-function getAttendanceSummaryColumns(sheetName, values, rawValues) {
-  const previous = {
-    sheetName: state.sheetName,
-    headerRowNumber: state.headerRowNumber,
-    headers: state.headers,
-    rawRows: state.rawRows,
-    displayRows: state.displayRows,
-  };
-  try {
-    state.sheetName = sheetName;
-    state.displayRows = values;
-    state.rawRows = rawValues;
-    state.headerRowNumber = detectHeaderRow(values);
-    state.headers = state.headerRowNumber
-      ? (values[state.headerRowNumber - 1] || []).map((header) =>
-        String(header ?? "").trim()
-      )
-      : [];
-    while (state.headers.length && !state.headers[state.headers.length - 1]) {
-      state.headers.pop();
-    }
-
-    const grouped = isAttendanceGroupedDateSheet();
-    const columns = grouped
-      ? getAttendanceDateGroups().flatMap(({ columns }) =>
-        columns.filter((column) => column.field === "astat")
-      )
-      : getAttendanceDateColumns();
-    return {
-      headerRowNumber: state.headerRowNumber,
-      subheaderRowNumber: grouped
-        ? getAttendanceDateSubheaderRowNumber()
-        : -1,
-      columns,
-    };
-  } finally {
-    state.sheetName = previous.sheetName;
-    state.headerRowNumber = previous.headerRowNumber;
-    state.headers = previous.headers;
-    state.rawRows = previous.rawRows;
-    state.displayRows = previous.displayRows;
-  }
-}
-
-function countAttendanceStatusesForSheet(
-  sheetName,
-  data,
-  fromDate,
-  toDate,
-) {
-  const values = Array.isArray(data.values) ? data.values : [];
-  const rawValues = Array.isArray(data.rawValues) ? data.rawValues : values;
-  const { headerRowNumber, subheaderRowNumber, columns } =
-    getAttendanceSummaryColumns(sheetName, values, rawValues);
-  const counts = new Map(ATTENDANCE_CELL_CATEGORIES.map((status) => [status, 0]));
-  const matchingColumns = columns.filter(({ date }) =>
-    (!fromDate || date >= fromDate) && (!toDate || date <= toDate)
-  );
-  if (!headerRowNumber || !matchingColumns.length) {
-    return { counts, dateColumnCount: columns.length };
-  }
-
-  values.slice(headerRowNumber).forEach((row, index) => {
-    const rowNumber = headerRowNumber + index + 1;
-    if (rowNumber === subheaderRowNumber) return;
-    matchingColumns.forEach(({ index: columnIndex }) => {
-      const value = String(row?.[columnIndex] ?? "")
-        .trim()
-        .replace(/\s+/g, " ")
-        .toUpperCase();
-      const status = value === "✓" ? "√" : value;
-      if (counts.has(status)) counts.set(status, counts.get(status) + 1);
-    });
-  });
-  return { counts, dateColumnCount: columns.length };
-}
-
 function renderAttendanceSummaryCounts(counts) {
   const fragment = document.createDocumentFragment();
-  let total = 0;
-  ATTENDANCE_CELL_CATEGORIES.forEach((status) => {
-    const count = counts.get(status) || 0;
-    total += count;
+  ATTENDANCE_SUMMARY_ROWS.forEach(({ label }) => {
+    const count = counts.get(label) || 0;
     const row = document.createElement("tr");
     const statusCell = document.createElement("th");
     statusCell.scope = "row";
-    statusCell.textContent = status;
+    statusCell.textContent = label;
     const countCell = document.createElement("td");
     countCell.textContent = String(count);
     row.append(statusCell, countCell);
     fragment.appendChild(row);
   });
   els.attendanceSummaryBody.replaceChildren(fragment);
+  const total = ATTENDANCE_SUMMARY_ROWS
+    .filter(({ status }) => status)
+    .reduce((sum, { label }) => sum + (counts.get(label) || 0), 0);
   els.attendanceSummaryTotal.textContent = String(total);
 }
 
-async function loadAttendanceSummary() {
+function countAttendanceSummaryRows(rows, dateColumns, fromDate, toDate, shiftIndex) {
+  const counts = new Map(ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0]));
+  const matchingDateColumns = dateColumns.filter(({ date }) =>
+    (!fromDate || date >= fromDate) && (!toDate || date <= toDate)
+  );
+  const recognizedStatuses = new Set(
+    REPORT_STATUS_LEGEND.map(({ code }) =>
+      code.replace(/\s+/g, " ").trim().toUpperCase()
+    ),
+  );
+  const dailyTotalsByStatus = new Map(
+    ATTENDANCE_SUMMARY_ROWS.filter(({ status }) => status).map(
+      ({ label, status }) => [status, label],
+    ),
+  );
+
+  rows.forEach((row) => {
+    const shift = shiftIndex >= 0
+      ? String(row[shiftIndex] ?? "").trim().toUpperCase()
+      : "";
+    matchingDateColumns.forEach(({ index }) => {
+      const rawStatus = String(row[index] ?? "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toUpperCase();
+      const status = rawStatus === "✓" ? "√" : rawStatus;
+      if (!recognizedStatuses.has(status)) return;
+      if (counts.has(shift)) counts.set(shift, counts.get(shift) + 1);
+      const dailyTotal = dailyTotalsByStatus.get(status);
+      if (dailyTotal) {
+        counts.set(dailyTotal, counts.get(dailyTotal) + 1);
+      }
+    });
+  });
+  return { counts, matchingDateColumnCount: matchingDateColumns.length };
+}
+
+function loadAttendanceSummary() {
   state.isAttendanceSummaryLoading = true;
   els.attendanceSummaryButton.disabled = true;
-  const counts = new Map(ATTENDANCE_CELL_CATEGORIES.map((status) => [status, 0]));
-  renderAttendanceSummaryCounts(counts);
-
-  const fromDate = parseDashboardDate(
-    els.attendanceFromDate.value,
-    els.attendanceFromDate.value,
+  renderAttendanceSummaryCounts(
+    new Map(ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0])),
   );
-  const toDate = parseDashboardDate(
-    els.attendanceToDate.value,
-    els.attendanceToDate.value,
-  );
-  const rangeLabel = fromDate || toDate
-    ? `${els.attendanceFromDate.value || "earliest"} to ${
-      els.attendanceToDate.value || "latest"
-    }`
-    : "all available dates";
 
   try {
+    const selectedDate = parseDashboardDate(
+      els.attendanceSummaryDate.value,
+      els.attendanceSummaryDate.value,
+    );
+    const fromDate = selectedDate || parseDashboardDate(
+      els.attendanceFromDate.value,
+      els.attendanceFromDate.value,
+    );
+    const toDate = selectedDate || parseDashboardDate(
+      els.attendanceToDate.value,
+      els.attendanceToDate.value,
+    );
+    let rangeLabel = "all available dates";
+    if (selectedDate) {
+      rangeLabel = formatDashboardDate(selectedDate);
+    } else if (fromDate || toDate) {
+      rangeLabel = `${els.attendanceFromDate.value || "earliest"} to ${
+        els.attendanceToDate.value || "latest"
+      }`;
+    }
+
     if (fromDate && toDate && fromDate > toDate) {
       els.attendanceSummaryNotice.textContent =
         "The From date must be on or before the To date.";
       return;
     }
 
-    const targets = getAttendanceSummaryTargets();
-    if (!targets.length) {
-      els.attendanceSummaryNotice.textContent =
-        "No Attendance sheets are assigned to your account.";
-      return;
-    }
-
-    els.attendanceSummaryNotice.textContent =
-      `Loading attendance from ${targets.length} assigned sheet(s)...`;
-    const failures = [];
-    let loadedSheetCount = 0;
-    let sheetsWithoutDateColumns = 0;
-    for (let offset = 0; offset < targets.length; offset += 3) {
-      const batch = targets.slice(offset, offset + 3);
-      const results = await Promise.all(batch.map(async (target) => {
-        try {
-          const data = await api("values", {
-            category: target.category,
-            spreadsheetId: target.spreadsheetId,
-            sheetName: target.sheetName,
-          });
-          return {
-            target,
-            result: countAttendanceStatusesForSheet(
-              target.sheetName,
-              data,
-              fromDate,
-              toDate,
-            ),
-          };
-        } catch (error) {
-          return { target, error };
-        }
-      }));
-
-      results.forEach(({ target, result, error }) => {
-        if (error) {
-          failures.push({
-            name: `${target.spreadsheetName || target.spreadsheetId} / ${target.sheetName}`,
-            message: error.message || "Could not load this sheet.",
-          });
-          return;
-        }
-        loadedSheetCount += 1;
-        if (!result.dateColumnCount) sheetsWithoutDateColumns += 1;
-        result.counts.forEach((count, status) => {
-          counts.set(status, counts.get(status) + count);
-        });
-      });
-    }
-
+    const shiftIndex = getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS)
+      .find((column) => column.label === "SHIFT")?.index ?? -1;
+    const { counts, matchingDateColumnCount } = countAttendanceSummaryRows(
+      state.rows,
+      getAttendanceDateColumns(),
+      fromDate,
+      toDate,
+      shiftIndex,
+    );
     renderAttendanceSummaryCounts(counts);
-    const messages = [
-      `Counted attendance statuses across ${loadedSheetCount} of ${targets.length} assigned sheet(s) for ${rangeLabel}.`,
-    ];
-    if (sheetsWithoutDateColumns) {
-      messages.push(
-        `${sheetsWithoutDateColumns} sheet(s) had no recognizable attendance date columns.`,
-      );
-    }
-    if (failures.length) {
-      const listedFailures = failures.slice(0, 4)
-        .map(({ name, message }) => `${name} (${message})`)
-        .join(", ");
-      const additionalCount = failures.length - 4;
-      messages.push(
-        `Could not read ${failures.length} sheet(s): ${listedFailures}${
-          additionalCount > 0 ? ` and ${additionalCount} more` : ""
-        }. Totals may be incomplete.`,
-      );
-    }
-    els.attendanceSummaryNotice.textContent = messages.join(" ");
+    const activeSource = getActiveSource();
+    const sourceLabel = [
+      activeSource?.spreadsheetName,
+      state.sheetName,
+    ].filter(Boolean).join(" / ") || "the selected Attendance sheet";
+    els.attendanceSummaryNotice.textContent = matchingDateColumnCount
+      ? `Counted attendance on ${sourceLabel} for ${rangeLabel}.${
+        shiftIndex < 0 ? " SHIFT column not found; AM/PM counts are zero." : ""
+      }`
+      : `No attendance date columns found for ${rangeLabel} on ${sourceLabel}.`;
   } finally {
     state.isAttendanceSummaryLoading = false;
     els.attendanceSummaryButton.disabled =

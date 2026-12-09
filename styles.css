@@ -676,8 +676,37 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .search-wrap { position: relative; width: 280px; }
 .search-wrap svg { position: absolute; left: 12px; top: 20px; width: 15px; fill: #929bad; }
 .search-wrap input { margin: 0; padding-left: 36px; background: #fafbfc; }
-.attendance-summary-button { flex: 0 0 auto; }
+.attendance-toolbar-group { display: flex; align-items: center; gap: 10px; }
+.attendance-toolbar-group .search-wrap { flex: 1 1 280px; min-width: 0; }
+.attendance-summary-button {
+  flex: 0 0 auto;
+  min-width: 90px;
+  height: 38px;
+  padding-inline: 12px;
+  font-size: 11px;
+}
 .attendance-summary-footnote { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
+.attendance-summary-date-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.attendance-summary-date-filter label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(340px, 100%);
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.attendance-summary-date-filter .date-picker-control {
+  flex: 1 1 auto;
+  margin-top: 0;
+}
+.attendance-summary-date-hint { margin: 0; color: var(--muted); font-size: 11px; }
 .table-card.mom-table .table-toolbar { height: auto; min-height: 68px; }
 .mom-summary-stats {
   display: grid;
@@ -1486,6 +1515,8 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
     justify-content: flex-start;
     gap: 6px;
   }
+  .attendance-toolbar-group { width: 100%; min-width: 0; }
+  .attendance-toolbar-group .search-wrap { flex-basis: 0; }
   .source-bar label { flex-basis: 100%; }
   .summary-report-dialog-header { min-height: 56px; padding: 9px 14px; }
   .summary-report-panel { padding: 10px 12px; }
