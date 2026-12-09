@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v90" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v92" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -508,14 +508,13 @@
         <section class="summary-report-panel" aria-label="Attendance status counts">
           <div class="attendance-summary-date-filter">
             <label for="attendanceSummaryDate">DATE
-              <input id="attendanceSummaryDate" type="date" aria-describedby="attendanceSummaryDateHint" />
+              <input id="attendanceSummaryDate" type="date" />
             </label>
-            <p id="attendanceSummaryDateHint" class="attendance-summary-date-hint">Choose one date to count only that day. Clear it to use the dashboard date range.</p>
           </div>
-          <p id="attendanceSummaryNotice" class="summary-report-notice" role="status" aria-live="polite">Select Summary to load attendance counts.</p>
+          <p id="attendanceSummaryNotice" class="summary-report-notice" role="status" aria-live="polite" hidden></p>
           <div class="summary-report-table-scroll">
             <table class="summary-report-table">
-              <thead><tr><th scope="col">STATUS</th><th scope="col">COUNT</th></tr></thead>
+              <thead><tr><th scope="col">STATUS</th><th scope="col">TOTAL HC</th></tr></thead>
               <tbody id="attendanceSummaryBody"></tbody>
               <tfoot>
                 <tr class="summary-report-grand-total">
@@ -525,7 +524,6 @@
               </tfoot>
             </table>
           </div>
-          <p class="attendance-summary-footnote">AM/PM count recognized attendance entries by shift. Daily totals use the selected legend statuses.</p>
         </section>
       </dialog>
       <dialog id="tardinessSummaryDialog" class="summary-report-dialog" aria-labelledby="tardinessSummaryDialogTitle">

@@ -5,7 +5,7 @@ const STORAGE = {
 const APP_UPDATE_ASSETS = [
   "./index.html",
   "./app.js?v=pwa-v183",
-  "./styles.css?v=pwa-v90",
+  "./styles.css?v=pwa-v92",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -6828,6 +6828,8 @@ function countAttendanceSummaryRows(rows, dateColumns, fromDate, toDate, shiftIn
 function loadAttendanceSummary() {
   state.isAttendanceSummaryLoading = true;
   els.attendanceSummaryButton.disabled = true;
+  els.attendanceSummaryNotice.textContent = "";
+  els.attendanceSummaryNotice.hidden = true;
   renderAttendanceSummaryCounts(
     new Map(ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0])),
   );
@@ -6857,6 +6859,7 @@ function loadAttendanceSummary() {
     if (fromDate && toDate && fromDate > toDate) {
       els.attendanceSummaryNotice.textContent =
         "The From date must be on or before the To date.";
+      els.attendanceSummaryNotice.hidden = false;
       return;
     }
 
@@ -6875,11 +6878,15 @@ function loadAttendanceSummary() {
       activeSource?.spreadsheetName,
       state.sheetName,
     ].filter(Boolean).join(" / ") || "the selected Attendance sheet";
-    els.attendanceSummaryNotice.textContent = matchingDateColumnCount
-      ? `Counted attendance on ${sourceLabel} for ${rangeLabel}.${
-        shiftIndex < 0 ? " SHIFT column not found; AM/PM counts are zero." : ""
-      }`
-      : `No attendance date columns found for ${rangeLabel} on ${sourceLabel}.`;
+    if (!matchingDateColumnCount) {
+      els.attendanceSummaryNotice.textContent =
+        `No attendance date columns found for ${rangeLabel} on ${sourceLabel}.`;
+      els.attendanceSummaryNotice.hidden = false;
+    } else if (shiftIndex < 0) {
+      els.attendanceSummaryNotice.textContent =
+        "SHIFT column not found; AM/PM counts are zero.";
+      els.attendanceSummaryNotice.hidden = false;
+    }
   } finally {
     state.isAttendanceSummaryLoading = false;
     els.attendanceSummaryButton.disabled =

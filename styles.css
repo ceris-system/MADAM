@@ -685,7 +685,6 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   padding-inline: 12px;
   font-size: 11px;
 }
-.attendance-summary-footnote { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
 .attendance-summary-date-filter {
   display: flex;
   align-items: center;
@@ -706,7 +705,6 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   flex: 1 1 auto;
   margin-top: 0;
 }
-.attendance-summary-date-hint { margin: 0; color: var(--muted); font-size: 11px; }
 .table-card.mom-table .table-toolbar { height: auto; min-height: 68px; }
 .mom-summary-stats {
   display: grid;
@@ -761,13 +759,38 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 #attendanceSummaryDialog {
   inset: 50% auto auto 50%;
   width: min(760px, calc(100vw - 32px));
-  height: min(540px, calc(100dvh - 32px));
+  height: auto;
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
   transform: translate(-50%, -50%);
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 24px 70px rgba(23, 35, 60, .22);
+}
+#attendanceSummaryDialog .summary-report-panel { flex: 0 0 auto; }
+#attendanceSummaryDialog .summary-report-table-scroll {
+  min-height: auto;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+#attendanceSummaryDialog .summary-report-table {
+  width: 100%;
+  min-width: 0;
+}
+#attendanceSummaryDialog .summary-report-table th:first-child,
+#attendanceSummaryDialog .summary-report-table td:first-child {
+  text-align: left;
+}
+#attendanceSummaryDialog .summary-report-table thead th {
+  background: #dfe8f6;
+  color: #263a5b;
+  font-weight: 700;
+}
+#attendanceSummaryDialog .summary-report-table tfoot th,
+#attendanceSummaryDialog .summary-report-table tfoot td {
+  background: #d4e0f2;
+  color: #17233c;
+  font-weight: 700;
 }
 .summary-report-dialog[open] { display: flex; flex-direction: column; }
 .summary-report-dialog-header {
@@ -1493,7 +1516,7 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 @media (max-width: 620px) {
   #attendanceSummaryDialog {
     width: calc(100vw - 24px);
-    height: min(540px, calc(100dvh - 24px));
+    height: auto;
     max-width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px);
   }
