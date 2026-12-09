@@ -496,6 +496,9 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+.attrition-report-view { grid-template-columns: minmax(0, 1fr); }
+.attrition-report-section { grid-column: 1 / -1; }
+.attrition-report-filters { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .member-report-filters label {
   min-width: 0;
   color: var(--muted);
@@ -506,6 +509,15 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .member-report-filters select {
   height: 36px;
   margin-top: 4px;
+  font-size: 11px;
+}
+.attrition-report-filters input,
+.attrition-report-filters select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  margin-top: 4px;
+  padding: 0 9px;
   font-size: 11px;
 }
 .member-report-table-scroll {
@@ -599,6 +611,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .table-toolbar.summary-toolbar-layout #mikaUploadButton,
 .table-toolbar.summary-toolbar-layout #masterlistSummaryButton,
+.table-toolbar.summary-toolbar-layout #masterlistAttritionButton,
 .table-toolbar.summary-toolbar-layout #tableAddButton {
   width: auto;
   min-width: 0;
@@ -1466,6 +1479,11 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .reports-sil-chart-panel { padding: 12px; }
   .member-report-view { grid-template-columns: 1fr; }
   .member-report-filters { gap: 8px; }
+  .table-toolbar.summary-toolbar-layout .table-toolbar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
   .source-bar label { flex-basis: 100%; }
   .summary-report-dialog-header { min-height: 56px; padding: 9px 14px; }
   .summary-report-panel { padding: 10px 12px; }

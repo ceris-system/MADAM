@@ -14,7 +14,6 @@ const dashboardCategories = new Map([
   ["masterlist", "MASTERLIST"],
   ["sil", "SIL"],
   ["attendance", "ATTENDANCE"],
-  ["others", "OTHERS"],
   ["dashboard1", "DASHBOARD 1"],
   ["dashboard2", "DASHBOARD 2"],
   ["dashboard3", "DASHBOARD 3"],
@@ -77,7 +76,7 @@ function requiredDashboardCategory(value: unknown, label: string): string {
   if (!canonical) {
     throw new HttpError(
       400,
-      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, OTHERS, or DASHBOARD 1, DASHBOARD 2, DASHBOARD 3, DASHBOARD 4, or DASHBOARD 5.`,
+      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, or DASHBOARD 1, DASHBOARD 2, DASHBOARD 3, DASHBOARD 4, or DASHBOARD 5.`,
     );
   }
   return canonical;

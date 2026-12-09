@@ -42,7 +42,6 @@
               <option value="SIL">SIL</option>
               <option value="MASTERLIST">MASTERLIST</option>
               <option value="ATTENDANCE">ATTENDANCE</option>
-              <option value="OTHERS">REPORTS</option>
               <option value="DASHBOARD 1">M.O.M</option>
               <option value="DASHBOARD 2">TARDINESS MONITORING</option>
               <option value="DASHBOARD 3">ABSENT MONITORING</option>
@@ -87,14 +86,13 @@
               <option value="SIL">SIL</option>
               <option value="MASTERLIST">MASTERLIST</option>
               <option value="ATTENDANCE">ATTENDANCE</option>
-              <option value="OTHERS">REPORTS</option>
               <option value="DASHBOARD 1">M.O.M</option>
               <option value="DASHBOARD 2">TARDINESS MONITORING</option>
               <option value="DASHBOARD 3">ABSENT MONITORING</option>
               <option value="DASHBOARD 4">IDR SUMMARY</option>
               <option value="DASHBOARD 5">INCIDENT DEVIATION REPORT</option>
             </select>
-            <p class="field-help">The spreadsheet’s Google Sheets title is used as its name in the Spreadsheet selector. Choose a category to place it under. MANNING and REPORTS can have multiple spreadsheets; each other category keeps one spreadsheet. Assigning the same spreadsheet again updates its allowed tabs; use Remove below to revoke access.</p>
+            <p class="field-help">The spreadsheet’s Google Sheets title is used as its name in the Spreadsheet selector. Choose a category to place it under. MANNING and existing REPORTS assignments can have multiple spreadsheets; new REPORTS assignments are disabled. Other categories allow one spreadsheet. Assigning the same spreadsheet again updates its allowed tabs; use Remove below to revoke access.</p>
             <label for="assignmentSpreadsheetInput">Google spreadsheet URL or ID</label>
             <input id="assignmentSpreadsheetInput" name="spreadsheetUrl" type="text" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/..." required />
             <label for="assignmentSheetNamesInput">Allowed sheet tabs</label>

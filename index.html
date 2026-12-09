@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v84" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v85" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -40,10 +40,6 @@
         <button class="nav-item" type="button" data-dashboard="attendance" aria-label="Attendance dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3zm11 7H6v11h12zM8 11h3v3H8zm5 0h3v3h-3zm-5 5h3v2H8zm5 0h3v2h-3z" /></svg>
           <span>ATTENDANCE</span>
-        </button>
-        <button class="nav-item" type="button" data-dashboard="others" aria-label="Reports dashboard">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" /></svg>
-          <span>REPORTS</span>
         </button>
         <button class="nav-item" type="button" data-dashboard="dashboard 1" aria-label="M.O.M dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
@@ -309,6 +305,67 @@
         </article>
       </section>
 
+      <section id="masterlistAttritionView" class="member-report-view attrition-report-view hidden" aria-label="Masterlist attrition report">
+        <div class="member-report-toolbar">
+          <h2>MASTERLIST ATTRITION</h2>
+          <button id="closeMasterlistAttritionButton" class="secondary-button compact" type="button">BACK TO MASTERLIST</button>
+        </div>
+        <p id="masterlistAttritionNotice" class="member-report-notice hidden" role="status" aria-live="polite"></p>
+        <article class="member-report-section attrition-report-section">
+          <div class="member-report-heading">
+            <div class="member-report-heading-title">
+              <h2>SEPARATED EMPLOYEES</h2>
+              <div class="member-report-total-hc">
+                <span>TOTAL RECORDS</span>
+                <strong id="masterlistAttritionTotal">0</strong>
+              </div>
+            </div>
+            <div class="member-report-filters attrition-report-filters">
+              <label>
+                From
+                <input id="masterlistAttritionFromDate" type="date" />
+              </label>
+              <label>
+                To
+                <input id="masterlistAttritionToDate" type="date" />
+              </label>
+              <label>
+                Month
+                <select id="masterlistAttritionMonth">
+                  <option value="">All months</option>
+                  <option value="1">January</option>
+                  <option value="2">February</option>
+                  <option value="3">March</option>
+                  <option value="4">April</option>
+                  <option value="5">May</option>
+                  <option value="6">June</option>
+                  <option value="7">July</option>
+                  <option value="8">August</option>
+                  <option value="9">September</option>
+                  <option value="10">October</option>
+                  <option value="11">November</option>
+                  <option value="12">December</option>
+                </select>
+              </label>
+              <label>
+                Year
+                <select id="masterlistAttritionYear"><option value="">All years</option></select>
+              </label>
+              <label>
+                Reason of separation
+                <select id="masterlistAttritionReason"><option value="">All reasons</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="member-report-table-scroll">
+            <table>
+              <thead><tr><th>EMP CODE</th><th>FULL NAME</th><th>AREA</th><th>POSITION</th><th>LAST DAY</th><th>REASON OF SEPARATION</th></tr></thead>
+              <tbody id="masterlistAttritionBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
       <section id="tableCard" class="table-card">
         <div class="table-toolbar">
           <div class="summary-toolbar-left"></div>
@@ -362,6 +419,7 @@
             <div class="table-toolbar-actions">
               <button id="mikaUploadButton" class="secondary-button compact hidden" type="button" disabled>MIKA UPLOAD</button>
               <button id="masterlistSummaryButton" class="secondary-button compact hidden" type="button" disabled>SUMMARY</button>
+              <button id="masterlistAttritionButton" class="secondary-button compact hidden" type="button" disabled>ATTRITION</button>
               <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
             </div>
           </div>
@@ -779,6 +837,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v176"></script>
+    <script src="app.js?v=pwa-v178"></script>
   </body>
 </html>

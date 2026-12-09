@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v176",
-  "./styles.css?v=pwa-v84",
+  "./app.js?v=pwa-v178",
+  "./styles.css?v=pwa-v85",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -449,6 +449,7 @@ const state = {
   memberReportSeparatedTable: null,
   memberReportNotice: "",
   masterlistSummaryOpen: false,
+  masterlistAttritionOpen: false,
   reportsClientRequiredByArea: new Map(),
   reportsClientRequiredNotice: "",
   momWeekFilterManuallySelected: false,
@@ -520,6 +521,17 @@ const els = {
   masterlistSummaryToolbar: document.querySelector("#masterlistSummaryToolbar"),
   masterlistSummaryButton: document.querySelector("#masterlistSummaryButton"),
   closeMasterlistSummaryButton: document.querySelector("#closeMasterlistSummaryButton"),
+  masterlistAttritionButton: document.querySelector("#masterlistAttritionButton"),
+  masterlistAttritionView: document.querySelector("#masterlistAttritionView"),
+  closeMasterlistAttritionButton: document.querySelector("#closeMasterlistAttritionButton"),
+  masterlistAttritionNotice: document.querySelector("#masterlistAttritionNotice"),
+  masterlistAttritionFromDate: document.querySelector("#masterlistAttritionFromDate"),
+  masterlistAttritionToDate: document.querySelector("#masterlistAttritionToDate"),
+  masterlistAttritionMonth: document.querySelector("#masterlistAttritionMonth"),
+  masterlistAttritionYear: document.querySelector("#masterlistAttritionYear"),
+  masterlistAttritionReason: document.querySelector("#masterlistAttritionReason"),
+  masterlistAttritionTotal: document.querySelector("#masterlistAttritionTotal"),
+  masterlistAttritionBody: document.querySelector("#masterlistAttritionBody"),
   activeMemberTotalHC: document.querySelector("#activeMemberTotalHC"),
   activeMemberMonth: document.querySelector("#activeMemberMonth"),
   activeMemberYear: document.querySelector("#activeMemberYear"),
@@ -726,6 +738,7 @@ els.summaryReportButton.addEventListener("click", () => {
 });
 els.masterlistSummaryButton.addEventListener("click", async () => {
   if (!isMasterlistTemplateSheet()) return;
+  state.masterlistAttritionOpen = false;
   state.masterlistSummaryOpen = true;
   updateMemberReportVisibility();
   await loadMemberReportSeparatedSheet();
@@ -735,6 +748,25 @@ els.closeMasterlistSummaryButton.addEventListener("click", () => {
   state.masterlistSummaryOpen = false;
   renderTable();
 });
+els.masterlistAttritionButton.addEventListener("click", async () => {
+  if (!isMasterlistTemplateSheet()) return;
+  state.masterlistSummaryOpen = false;
+  state.masterlistAttritionOpen = true;
+  updateMemberReportVisibility();
+  await loadMemberReportSeparatedSheet();
+  renderTable();
+});
+els.closeMasterlistAttritionButton.addEventListener("click", () => {
+  state.masterlistAttritionOpen = false;
+  renderTable();
+});
+[
+  els.masterlistAttritionFromDate,
+  els.masterlistAttritionToDate,
+  els.masterlistAttritionMonth,
+  els.masterlistAttritionYear,
+  els.masterlistAttritionReason,
+].forEach((filter) => filter.addEventListener("change", renderTable));
 els.closeSummaryReportButton.addEventListener("click", () =>
   els.summaryReportDialog.close()
 );
@@ -1110,6 +1142,8 @@ function updateCrudControls() {
     state.savingMikaUpload;
   els.masterlistSummaryButton.classList.toggle("hidden", !canAddMasterlist);
   els.masterlistSummaryButton.disabled = !canAddMasterlist || !state.headers.length;
+  els.masterlistAttritionButton.classList.toggle("hidden", !canAddMasterlist);
+  els.masterlistAttritionButton.disabled = !canAddMasterlist || !state.headers.length;
   els.readOnlyNotice.classList.toggle(
     "hidden",
     canAddRow || isAttendanceDashboard() || isMom ||
@@ -1601,7 +1635,10 @@ async function loadMemberReportSeparatedSheet(dataLoadId = state.dataLoadId) {
   state.memberReportNotice = "";
   if (
     !isReportsMasterlistMemberSheet() &&
-    !(state.masterlistSummaryOpen && isMasterlistTemplateSheet())
+    !(
+      (state.masterlistSummaryOpen || state.masterlistAttritionOpen) &&
+      isMasterlistTemplateSheet()
+    )
   ) return;
 
   const separatedSheet = state.sheets.find((sheet) =>
@@ -1786,6 +1823,7 @@ function clearTableData() {
   state.memberReportSeparatedTable = null;
   state.memberReportNotice = "";
   state.masterlistSummaryOpen = false;
+  state.masterlistAttritionOpen = false;
   state.reportsClientRequiredByArea = new Map();
   state.reportsClientRequiredNotice = "";
   state.momCurrentMeetingStartRowNumber = null;
@@ -3043,6 +3081,8 @@ function renderTable() {
   const isMemberReport = isReportsMasterlistMemberSheet();
   const isMasterlistSummary =
     state.masterlistSummaryOpen && isMasterlistTemplateSheet();
+  const isMasterlistAttrition =
+    state.masterlistAttritionOpen && isMasterlistTemplateSheet();
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
@@ -3057,6 +3097,11 @@ function renderTable() {
   if (isMemberReport || isMasterlistSummary) {
     updateDashboardStats([]);
     renderMemberReport();
+    return;
+  }
+  if (isMasterlistAttrition) {
+    updateDashboardStats([]);
+    renderMasterlistAttrition();
     return;
   }
   if (isReportsSil) {
@@ -4224,6 +4269,39 @@ function updateMemberReportYearOptions(select, status, dateColumnIndex) {
   select.value = years.includes(Number(previousValue)) ? previousValue : "";
 }
 
+function getMemberReportReasonData() {
+  const separatedTable = state.memberReportSeparatedTable;
+  const separatedCodeIndex = separatedTable
+    ? findMemberReportColumnIndex(separatedTable.headers, [
+      "EMPCODE",
+      "EMPLOYEE CODE",
+      "EMP CODE",
+    ])
+    : -1;
+  const reasonIndex = separatedTable
+    ? findMemberReportColumnIndex(separatedTable.headers, [
+      "REASON OF SEPARATION",
+    ])
+    : -1;
+  const reasonsByEmployeeCode = new Map();
+  if (separatedTable && separatedCodeIndex >= 0 && reasonIndex >= 0) {
+    separatedTable.rows.forEach((row) => {
+      const employeeCode = String(row[separatedCodeIndex] ?? "")
+        .trim()
+        .toUpperCase();
+      const reason = String(row[reasonIndex] ?? "").trim();
+      if (employeeCode && reason && !reasonsByEmployeeCode.has(employeeCode)) {
+        reasonsByEmployeeCode.set(employeeCode, reason);
+      }
+    });
+  }
+  return {
+    separatedCodeIndex,
+    reasonIndex,
+    reasonsByEmployeeCode,
+  };
+}
+
 function renderMemberReportRows(tbody, rows, emptyMessage) {
   tbody.replaceChildren();
   if (!rows.length) {
@@ -4330,30 +4408,18 @@ function renderMemberReport() {
   );
 
   const separatedTable = state.memberReportSeparatedTable;
-  const separatedCodeIndex = separatedTable
-    ? findMemberReportColumnIndex(separatedTable.headers, [
-      "EMPCODE",
-      "EMPLOYEE CODE",
-      "EMP CODE",
-    ])
-    : -1;
-  const reasonIndex = separatedTable
-    ? findMemberReportColumnIndex(separatedTable.headers, [
-      "REASON OF SEPARATION",
-    ])
-    : -1;
-  const reasonsByEmployeeCode = new Map();
+  const {
+    separatedCodeIndex,
+    reasonIndex,
+    reasonsByEmployeeCode,
+  } = getMemberReportReasonData();
   if (employeeCodeIndex < 0) {
     warnings.push("The EMPCODE column is required to match inactive members with SEPARATED* reasons.");
-  } else if (separatedTable && separatedCodeIndex >= 0 && reasonIndex >= 0) {
-    separatedTable.rows.forEach((row) => {
-      const employeeCode = String(row[separatedCodeIndex] ?? "").trim().toUpperCase();
-      const reason = String(row[reasonIndex] ?? "").trim();
-      if (employeeCode && reason && !reasonsByEmployeeCode.has(employeeCode)) {
-        reasonsByEmployeeCode.set(employeeCode, reason);
-      }
-    });
-  } else if (separatedTable) {
+  }
+  if (
+    separatedTable &&
+    (separatedCodeIndex < 0 || reasonIndex < 0)
+  ) {
     warnings.push('The "SEPARATED*" tab needs EMPCODE and REASON OF SEPARATION columns.');
   }
 
@@ -4402,6 +4468,153 @@ function renderMemberReport() {
 
   els.memberReportNotice.textContent = [...new Set(warnings)].join(" ");
   els.memberReportNotice.classList.toggle("hidden", warnings.length === 0);
+}
+
+function renderMasterlistAttrition() {
+  const lastDayIndex = findMemberReportColumnIndex(state.headers, ["LAST DAY"]);
+  const employeeCodeIndex = findMemberReportColumnIndex(state.headers, [
+    "EMPCODE",
+    "EMPLOYEE CODE",
+    "EMP CODE",
+  ]);
+  const fullNameIndex = findMemberReportColumnIndex(state.headers, [
+    "FULL NAME",
+    "EMPLOYEE NAME",
+    "NAME",
+  ]);
+  const areaIndex = findMemberReportColumnIndex(state.headers, [
+    "AREA",
+    "AREA ASSIGNMENT/SECTION",
+    "AREA ASSIGNMENT",
+    "SECTION",
+  ]);
+  const positionIndex = findMemberReportColumnIndex(state.headers, ["POSITION"]);
+  const warnings = state.memberReportNotice ? [state.memberReportNotice] : [];
+  if (lastDayIndex < 0) {
+    warnings.push("The LAST DAY column is required for the attrition date filters.");
+  }
+  if (employeeCodeIndex < 0) {
+    warnings.push("The EMPCODE column is required to match separation reasons.");
+  }
+  if (state.headers.length <= MASTERLIST_STATUS_COLUMN_INDEX) {
+    warnings.push(`The status column AQ was not found on "${state.sheetName}".`);
+  }
+
+  const {
+    separatedCodeIndex,
+    reasonIndex,
+    reasonsByEmployeeCode,
+  } = getMemberReportReasonData();
+  const separatedTable = state.memberReportSeparatedTable;
+  if (
+    separatedTable &&
+    (separatedCodeIndex < 0 || reasonIndex < 0)
+  ) {
+    warnings.push('The "SEPARATED*" tab needs EMPCODE and REASON OF SEPARATION columns.');
+  }
+
+  updateMemberReportYearOptions(
+    els.masterlistAttritionYear,
+    "SEPARATED",
+    lastDayIndex,
+  );
+  const fromDate = parseDashboardDate(els.masterlistAttritionFromDate.value);
+  const toDate = parseDashboardDate(els.masterlistAttritionToDate.value);
+  const invalidDateRange = fromDate && toDate && fromDate > toDate;
+  if (invalidDateRange) {
+    warnings.push("The From date must be on or before the To date.");
+  }
+
+  const monthOrYearSelected =
+    Boolean(els.masterlistAttritionMonth.value) ||
+    Boolean(els.masterlistAttritionYear.value);
+  const dateFilteredRows = invalidDateRange
+    ? []
+    : getMemberReportRows(
+      "SEPARATED",
+      lastDayIndex,
+      els.masterlistAttritionMonth,
+      els.masterlistAttritionYear,
+    ).filter(({ row, index }) => {
+      const date = getMemberReportDate(row, index, lastDayIndex);
+      if ((fromDate || toDate || monthOrYearSelected) && !date) return false;
+      if (fromDate && date < fromDate) return false;
+      if (toDate && date > toDate) return false;
+      return true;
+    });
+
+  const reasonValues = new Set();
+  let hasMissingReason = false;
+  dateFilteredRows.forEach(({ row }) => {
+    const employeeCode = employeeCodeIndex >= 0
+      ? String(row[employeeCodeIndex] ?? "").trim().toUpperCase()
+      : "";
+    const reason = reasonsByEmployeeCode.get(employeeCode);
+    if (reason) reasonValues.add(reason);
+    else hasMissingReason = true;
+  });
+  const previousReason = els.masterlistAttritionReason.value;
+  const reasonOptions = [
+    new Option("All reasons", ""),
+    ...[...reasonValues]
+      .sort((a, b) => a.localeCompare(b))
+      .map((reason) => new Option(reason, reason)),
+  ];
+  if (hasMissingReason) {
+    reasonOptions.push(new Option("Reason not found", "Reason not found"));
+  }
+  els.masterlistAttritionReason.replaceChildren(...reasonOptions);
+  els.masterlistAttritionReason.value = reasonOptions.some((option) =>
+      option.value === previousReason
+    )
+    ? previousReason
+    : "";
+  const selectedReason = els.masterlistAttritionReason.value;
+  const filteredRows = dateFilteredRows.filter(({ row }) => {
+    const employeeCode = employeeCodeIndex >= 0
+      ? String(row[employeeCodeIndex] ?? "").trim().toUpperCase()
+      : "";
+    const reason = reasonsByEmployeeCode.get(employeeCode) || "Reason not found";
+    return !selectedReason || reason === selectedReason;
+  });
+
+  const missingReasonCount = filteredRows.filter(({ row }) => {
+    const employeeCode = employeeCodeIndex >= 0
+      ? String(row[employeeCodeIndex] ?? "").trim().toUpperCase()
+      : "";
+    return !reasonsByEmployeeCode.get(employeeCode);
+  }).length;
+  if (missingReasonCount) {
+    warnings.push(
+      `${missingReasonCount} separated employee(s) have no matching REASON OF SEPARATION.`,
+    );
+  }
+
+  els.masterlistAttritionTotal.textContent = String(filteredRows.length);
+  renderMemberReportRows(
+    els.masterlistAttritionBody,
+    filteredRows.map(({ row, index }) => {
+      const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const employeeCode = employeeCodeIndex >= 0
+        ? String(row[employeeCodeIndex] ?? "").trim()
+        : "";
+      const reason = reasonsByEmployeeCode.get(employeeCode.toUpperCase()) ||
+        "Reason not found";
+      return [
+        employeeCode,
+        fullNameIndex >= 0 ? row[fullNameIndex] : "",
+        areaIndex >= 0 ? row[areaIndex] : "",
+        positionIndex >= 0 ? row[positionIndex] : "",
+        lastDayIndex >= 0
+          ? formatDashboardDateLabel(row[lastDayIndex], rawRow[lastDayIndex])
+          : "",
+        reason,
+      ];
+    }),
+    "No separated employees match these filters.",
+  );
+  els.masterlistAttritionNotice.textContent = [...new Set(warnings)].join(" ");
+  els.masterlistAttritionNotice.classList.toggle("hidden", warnings.length === 0);
 }
 
 function loadMikaXlsx() {
@@ -6743,19 +6956,25 @@ function isReportsMasterlistMemberSheet() {
 function updateMemberReportVisibility() {
   const isMemberReport = isReportsMasterlistMemberSheet();
   const isMasterlistTemplate = isMasterlistTemplateSheet();
-  if (!isMasterlistTemplate) state.masterlistSummaryOpen = false;
+  if (!isMasterlistTemplate) {
+    state.masterlistSummaryOpen = false;
+    state.masterlistAttritionOpen = false;
+  }
   const isMasterlistSummary =
     state.masterlistSummaryOpen && isMasterlistTemplate;
+  const isMasterlistAttrition =
+    state.masterlistAttritionOpen && isMasterlistTemplate;
   const isReportsSil = isReportsSilSheet();
   els.memberReportView.classList.toggle(
     "hidden",
     !isMemberReport && !isMasterlistSummary,
   );
   els.masterlistSummaryToolbar.classList.toggle("hidden", !isMasterlistSummary);
+  els.masterlistAttritionView.classList.toggle("hidden", !isMasterlistAttrition);
   els.reportsSilChartPanel.classList.toggle("hidden", !isReportsSil);
   els.tableCard.classList.toggle(
     "hidden",
-    isMemberReport || isMasterlistSummary || isReportsSil,
+    isMemberReport || isMasterlistSummary || isMasterlistAttrition || isReportsSil,
   );
 }
 
