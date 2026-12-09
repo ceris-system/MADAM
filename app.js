@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v188",
-  "./styles.css?v=pwa-v94",
+  "./app.js?v=pwa-v192",
+  "./styles.css?v=pwa-v95",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -406,8 +406,9 @@ const IDR_ENTRY_FIELDS = [
       "SECTION-BLDG",
       "SECTION/BLDG",
     ],
+    type: "dropdown",
   },
-  { field: "position", label: "Position", aliases: ["POSITION"] },
+  { field: "position", label: "Position", aliases: ["POSITION"], type: "dropdown" },
   {
     field: "offensedate",
     label: "Offense/Incident Date",
@@ -425,25 +426,36 @@ const IDR_ENTRY_FIELDS = [
       "NO. OF INFRACTIONS COMMITTED",
       "NUMBER OF INFRACTIONS COMMITTED",
     ],
-    type: "number",
+    type: "dropdown",
   },
   {
     field: "articleviolation",
     label: "Article Violation",
     aliases: ["ARTICLE VIOLATION"],
   },
-  { field: "infractions", label: "Infractions", aliases: ["INFRACTIONS"] },
-  { field: "casedetail", label: "Case Detail", aliases: ["CASE DETAIL"], type: "textarea" },
+  {
+    field: "infractions",
+    label: "Infractions",
+    aliases: ["INFRACTIONS"],
+    type: "dropdown",
+  },
+  {
+    field: "casedetail",
+    label: "Case Detail",
+    aliases: ["CASE DETAIL"],
+    type: "dropdown",
+  },
   {
     field: "casesubdetail",
     label: "Case Sub Detail",
     aliases: ["CASE SUB DETAIL", "CASE SUB-DETAIL", "CASE SUBDETAIL"],
-    type: "textarea",
+    type: "dropdown",
   },
   {
     field: "disciplinaryaction",
     label: "Disciplinary Action",
     aliases: ["DISCIPLINARY ACTION"],
+    type: "dropdown",
   },
   {
     field: "datenoticeexplainissued",
@@ -471,8 +483,8 @@ const IDR_ENTRY_FIELDS = [
     ],
     type: "date",
   },
-  { field: "status", label: "Status", aliases: ["STATUS"] },
-  { field: "remarks", label: "Remarks", aliases: ["REMARKS"], type: "textarea" },
+  { field: "status", label: "Status", aliases: ["STATUS"], type: "dropdown" },
+  { field: "remarks", label: "Remarks", aliases: ["REMARKS"], type: "dropdown" },
 ];
 const IDR_MONTH_NAMES = [
   "JANUARY",
@@ -488,6 +500,239 @@ const IDR_MONTH_NAMES = [
   "NOVEMBER",
   "DECEMBER",
 ];
+const IDR_DROPDOWN_OPTIONS = {
+  area: [
+    "WIP",
+    "WIP - SEASONAL",
+    "COMPLIANCE",
+    "CROSS TRAINEE - PM",
+    "RELIEVER - GEN WORKER",
+    "COMPLIANCE - RELIEVER",
+    "FLO - BUFFER",
+    "COORDINATOR",
+    "SALES",
+    "FLO",
+    "RAW MAT",
+    "PRE-WEIGHING",
+    "PM",
+    "WASHING AREA",
+    "FG",
+    "FG-SANDOVAL",
+    "TRANSPORT",
+  ],
+  position: [
+    "CROSSTRAINEE- PM STOCKMAN",
+    "DRIVER",
+    "EMPLOYEES SELLING",
+    "ENCODER",
+    "ENCODER/RUNNER",
+    "ENCODER/STOCKMAN",
+    "FG QC",
+    "FORKLIFT OPERATOR",
+    "FORKLIFT OPERATOR RM",
+    "GALLON STICKERING",
+    "GEN WORKER",
+    "GEN WORKER - RELIEVER",
+    "GENERAL WORKER",
+    "HAPA MACHINE OPERATOR",
+    "HELPER",
+    "HYBRID FORKLIFT OPS/LINE LEADER",
+    "ISSUANCE",
+    "LAY OUTING",
+    "LAYOUTING",
+    "LIQUID PREPARATION",
+    "LOCAL SALES COORDINATOR",
+    "MACHINE LABELING",
+    "MACHINE OPERATOR",
+    "MANUAL LABELING",
+    "MARKETING HELPER",
+    "MIP ENCODER/ ONLINE SELLING",
+    "ONLINE SELLING",
+    "PALLET & CONTAINER CLEANER",
+    "PICKER",
+    "PILER",
+    "POS OPERATOR",
+    "PRINTING",
+    "Q.C TAPING",
+    "QC",
+    "QC SAUCES",
+    "RE Q.C",
+    "RE-QC",
+    "RE-QC STOCKMAN",
+    "RECEIVER",
+    "RECEIVER ENCODER",
+    "RECEIVER/ASSIGNED AT SANDOVAL",
+    "RECEIVING/ ISSUANCE ASST",
+    "RELIEVER/BUFFER - FORKLIFT OPTR",
+    "RUNNER/ENCODER",
+    "SALES COORDINATOR",
+    "SHIFT RECIEVER TL/ ORACLE ENCODER",
+    "SHIFT RECIEVER/ ORACLE ENCODER",
+    "SHIFT TEAM LEADER",
+    "SHIFT TEAM LEADER/ RECEIVER",
+    "SHRINK WRAPPING",
+    "SHRINK WRAPPING M.O",
+    "STICKERING",
+    "STICKERING MIXES",
+    "STICKERING MIXES TEAM LEADER",
+    "STICKERING SAUCES",
+    "STICKERING TEAM LEADER",
+    "STOCKMAN",
+    "STOCKMAN/CHECKER",
+    "TEAM LEADER",
+    "TEAM LEADER LABEL SAUCES",
+    "TEAM LEADER MARIWASA",
+    "TEAM LEADER SHRINK WRAPPE",
+    "TEAM LEADER STOCKMAN",
+    "UTILITY",
+    "UTILITY COLD STORAGED",
+    "WASHER",
+    "WIP SEASONAL",
+  ],
+  noofinfractioncommitted: [
+    "1ST OFFENSE",
+    "2ND OFFENSE",
+    "3RD OFFENSE",
+    "4TH OFFENSE",
+    "5TH OFFENSE",
+  ],
+  infractions: [
+    "ATTENDANCE AND PUNCTUALITY",
+    "ON PUBLIC HEALTH, SAFETY AND SECURITY",
+    "INSUBORDINATION, DISOBEDIENCE AND OTHER MISBEHAVIOR",
+    "NOT FOLLOWING COMPANY'S RULES AND REGULATIONS",
+    "UNIFORM STANDARDS AND PERSONAL PROTECTIVE EQUIPMENT (PPE)",
+    "DISCOURTESY/DISRESPECT/CONDUCT UNBECOMING/MISBEHAVIOR",
+    "ACTS/OMISSIONS AND PENALTIES",
+    "ON PUBLIC MORALS",
+    "ON PUBLIC HEALTH, SAFETY AND SECURITY SECTION I (ON COMPANY PROPERTIES)",
+    "OFFENSES AGAINST COMPANY INTERESTS",
+    "MISBEHAVIOR",
+    "UNJUSTIFIED DEVIATION FROM EXISTING COMPANY OR DEPARTMENTAL",
+    "TAKING UNAUTHORIZED BREAK",
+  ],
+  casedetail: [
+    "NOT FOLLOWING SAFETY MEASURES AND GOOD MANUFACTURING PRACTICES (GMP) AND SANITATION STANDARD OPERATING PROCEDURES (SSOP):",
+    "TARDINESS",
+    "ABSENT WITHOUT OFFICIAL LEAVE (AWOL) / UNEXCUSED ABSENCE",
+    "NEGLIGENCE IN THE USE OF COMPANY EQUIPMENT",
+    "NEGLIGENCE IN THE PERFORMANCE OF DUTY",
+    "NOT FOLLOWING SAFETY MEASURES AND GOOD MANUFACTURING PRACTICES (GMP) AND SANITATION STANDARD OPERATING PROCEDURES (SSOP)",
+    "LOITERING",
+    "WAS FOUND IN POSSESSION OF A PROHIBITED ITEM",
+    "UNAUTHORIZED USED OF COMPANY EQUIPMENT",
+    "NEGLIGENCE IN THE PERFORMANCE OF ONE'S ASSIGNED DUTY.",
+    "CONCEALING OR FAILING TO REPORT A KNOWN VIOLATION OF COMPANY POLICY.",
+    "LOCKER ROOM VIOLATION",
+    "NEGLIGENCE ON SAFETY PRECAUTIONS",
+    "NEGLECT OF DUTY",
+    "ABSENT WITHOUT OFFICIAL LEAVE (AWOL)",
+    "SLEEPING DURING WORK HOURS",
+    "NOT WEARING PERSONAL PROTECTIVE EQUIPMENT (PPE)",
+    "DISRESPECT OF APPOINTED AUTHORITY",
+    "PROHIBITED LOOSE ITEMS AND GMP/SAFETY COMPLIANCE.",
+    "OFFENSES AGAINST PERSONS",
+    "ALCOHOLISM",
+    "NEGLIGENCE OR NEGLECT IN THE PERFORMANCE OF ONE'S ASSIGNED DUTIES",
+    "NEGLIGENCE IN THE PERFORMANCE OF ONE'S ASSIGNED DUTIES.",
+    "FOOD ITEMS",
+    "NEGLECT IN THE CARE AND HANDLING OF COMPANY PROPERTY AND ASSETS RESULTING IN ACTUAL LOSS OR DAMAGE",
+    "FOOD ITEMS ARE PROHIBITED INSIDE WAREHOUSES",
+    "EMPLOYEES ARE STRICTLY PROHIBITED FROM USING SOCIAL MEDIA AND PERSONAL ELECTRONIC COMMUNICATIONS (INCLUDING SMS MESSAGES AND CELLULAR PHONE CALLS) DURING WORK HOURS UNLESS EXPRESSLY ALLOWED IN WRITING BY THEIR DEPARTMENT HEAD. PERFORMING ACTIVITIES WHICH ARE PERSONAL IN NATURE, DURING COMPANY TIME.",
+    "NEGLIGENCE OR NEGLECT IN THE PERFORMANCE OF ONE'S ASSIGNED DUTIES.",
+    "AWOL",
+    "PROHIBITS UNAPPROVED FOOD, DRINKS, OR BEVERAGE CONTAINERS WITHIN NON-DESIGNATED",
+    "IMPROPER PREPARATION OF PACKAGING MATERIALS",
+    "AWOL ",
+    "OVER BREAK TIME",
+  ],
+  casesubdetail: [
+    "EMPLOYEE REPORTED AN INABILITY TO SECURE A COMMUTE TO THE WORKPLACE; ABSENCE IS MARKED AS UNEXCUSED PER COMPANY ATTENDANCE POLICY.",
+    "EMPLOYEE WAS ABSENT WITHOUT PRIOR AUTHORIZATION TO ATTEND TO PERSONAL ADMINISTRATIVE MATTERS (PROCESSING OF CIVIL DOCUMENTS).",
+    "EMPLOYEE WAS ABSENT WITHOUT PRIOR AUTHORIZATION TO ATTEND TO PERSONAL MATTERS.",
+    "CAUGHT SITTING ON THE BOXES OF PRODUCTS.",
+    "REPORTED LATE FOR WORK. THE EMPLOYEE WAS DENIED ENTRY AND THE SHIFT WAS MARKED AS AN UNAUTHORIZED ABSENCE.",
+    "THE ABSENCE WAS TAKEN WITHOUT A SUBMITTED WRITTEN REQUEST OR OFFICIAL MANAGEMENT APPROVAL.",
+    "NO INFORMATION REGARDING THE ABSENCE HAS BEEN RECEIVED.",
+    "PARKED EQUIPMENT (PALLET MOVER) IN AN UNAUTHORIZED AREA, VIOLATING SAFETY PROTOCOLS REGARDING EQUIPMENT STORAGE.",
+    "DURING THE PERFORMANCE OF ASSIGNED DUTIES, THE EMPLOYEE FAILED TO EXERCISE DUE CARE, RESULTING IN A SPILL OF RAW MATERIALS.",
+    "NON-COMPLIANCE WITH ESTABLISHED SANITATION PROTOCOLS.",
+    "CAUGHT SITTING ON THE WORKING AREA DURING WORKING HOURS",
+    "REPORTED LATE FOR WORK.",
+    "ABSENCE WAS DUE TO LATE WAKING, RESULTING IN FAILURE TO REPORT TO WORK.",
+    "FOUND PROHIBITED ITEM (LOZENGES) INSIDE HER BAG",
+    "THE EMPLOYEE FAILED TO REPORT FOR WORK DUE TO LACK OF SUFFICIENT PERSONAL BUDGET.",
+    "ABSENCE WAS DUE TO WENT HOME TO THE PROVINCE WITHOUT PRIOR APPROVAL",
+    "ABSENT DUE TO STOMACH PAIN - NO PRIOR NOTICE TO COORDINATOR",
+    "INITIALLY, HE INFORMED MANAGEMENT THAT HE WOULD BE ARRIVING LATE DUE TO ATTENDING HIS CHILD'S SCHOOL AWARDING CEREMONY. HOWEVER, HE LATER COMMUNICATED THAT HE WOULD NO LONGER BE REPORTING FOR WORK THAT DAY.",
+    "OPERATING A FORKLIFT UNIT WITHOUT AUTHORIZATION. CONSIDERING THAT YOU ARE NOT DESIGNATED NOR TRAINED AS A FORKLIFT OPERATOR.",
+    "IDENTIFIED THAT THERE WAS A LOADING DISCREPANCY WAS FOUND TO BE SHORT BY 27 CASES. THE ORDERED QUANTITY WAS 149 CASES, HOWEVER ONLY 122 CASES WERE LOADED INTO THE CONTAINER.",
+    "NOTED ON NON-DISCLOSURE OF UNAUTHORIZED FORKLIFT USAGE, DESPITE THE PERSONNEL HAVING PRIOR KNOWLEDGE OF THE SITUATION.",
+    "DURING A RANDOM LOCKER AUDIT CONDUCTED ON FEBRUARY 14, 2026, IT WAS REPORTED THAT CANDY WRAPPERS WAS DISCOVERED INSIDE YOUR BAG STORED WITHIN YOUR ASSIGNED LOCKER.",
+    "RECKLESS OPERATION OF FORKLIFT, LEADING TO A NEAR-COLLISION WITH A EMPLOYEE WITHIN THE AREA.",
+    "UNABLE TO REPORT FOR DUTY DUE TO UNANTICIPATED VEHICLE MAINTENANCE ISSUES",
+    "WRONG PRINTING OF MASTER CARTON.",
+    "NOT FOLLOWED THE FIRST IN FIRST OUT (FIFO) PROCEDURE DURING ISSUANCE.",
+    "ABSENT DUE TO DENTAL DISTRESS AND PHYSICAL MALAISE (HANGOVER).",
+    "UNAUTHORIZED BREAK RESULTS IN A FAILURE TO PERFORM ASSIGNED TASKS",
+    "WHILE PERFORMING LIFTING OPERATIONS, THE FORKLIFT OPERATOR INADVERTENTLY MADE CONTACT WITH THE RACKING SUPPORT, RESULTING IN A LOCALIZED COLLISION.",
+    "PRESUMED THAT THERE WAS NO DUTY IN THE LIQUID PREPARATION AREA.",
+    "NO INFORMATION REGARDING THE ABSENCE.",
+    "UNABLE TO REPORT FOR DUTY DUE TO TRANSPORTATION DIFFICULTIES ENCOUNTERED DURING TRAVEL FROM QUEZON PROVINCE TO MANILA.",
+    "NEGLIGENCE IN PERFORMING YOUR ASSIGNED DUTIES IS DEEMED UNJUSTIFIED, EVEN IF IT WAS UNINTENTIONAL. IT REMAINS YOUR RESPONSIBILITY TO ENSURE THAT YOUR TASKS ARE CARRIED OUT CORRECTLY AND THAT THE SAFETY OF THE PEOPLE AROUND YOU AND THE PRODUCT IS MAINTAINED.",
+    "ACCIDENTALLY FELL TO THE GROUND 1 CASES OF BARBECUE MARINADE (11.83OZ)",
+    "UNABLE TO RETURN FROM THE PROVINCE.",
+    "BROUGHT HIS FATHER TO THE HOSPITAL (NO FURTHER INFORMATION PROVIDED).",
+    "DURING ROUNDS OF GS COORDINATOR, YOU WERE FOUND SLEEPING AT B5 IN THE FG AREA.",
+    "FAILED TO WEAR HAIRNET AND SAFETY VEST.",
+    "ABSENT WITHOUT PRIOR NOTICE AND AUTHORIZATION.",
+    "DISRESPECTFUL CONDUCT TOWARD HIS COORDINATOR DURING AN INQUIRY IN HIS UNAUTHORIZED SLEEPING DURING SHIFT HOURS AND NON-COMPLIANCE ON WEARING REQUIRED PPE.",
+    "NON-COMPLIANCE WITH PPE PROTOCOL (NOT WEARING SAFETY VEST)",
+    "REPORTED LATE FOR WORK.",
+    "POSSESSION OF PROHIBITED LOOSE ITEM INSIDE WAREHOUSE (COINS).",
+    "THE ENROLLMENT OF HIS CHILD HAS NOT YET BEEN COMPLETED; HOWEVER, THERE IS NO OFFICIALLY APPROVED LEAVE FROM THE COORDINATOR.",
+    "THE EMPLOYEE FILED A LEAVE REQUEST TO CELEBRATE HIS SPOUSE'S BIRTHDAY; HOWEVER, THE REQUEST WAS NOT APPROVED DUE TO OPERATIONAL MANPOWER REQUIREMENTS. DESPITE THE DISAPPROVAL OF THE LEAVE APPLICATION, THE EMPLOYEE STILL FAILED TO REPORT FOR WORK AS SCHEDULED.",
+    "ABSENT WITHOUT OFFICIAL LEAVE OR PRIOR APPROVAL FROM THE COORDINATOR TO OBTAIN A DRIVER'S LICENSE AND PURCHASE A MOTORCYCLE.",
+    "UNEXCUSED ABSENCE DUE TO UNAUTHORIZED OUT-OF-TOWN TRAVEL, CHARACTERIZED BY A FAILURE TO FILE AN OFFICIAL LEAVE OF ABSENCE AND LACK OF COORDINATOR APPROVAL.",
+    "DISCOURTESY, DISRESPECT AGAINST AN OFFICER.",
+    "REPORTING FOR WORK UNDER THE INFLUENCE OF ALCOHOL.",
+    "THE EMPLOYEE GAVE PRIOR NOTICE REGARDING THEIR ABSENCE; HOWEVER, NO OFFICIAL LEAVE FORM WAS FILED.",
+    "FOUND ASLEEP WHILE ON DUTY IN THE MOTOR POOL AREA",
+    "ABSENT WITHOUT OFFICIAL LEAVE OR PRIOR APPROVAL FROM THE COORDINATOR DUE TO PERSONAL PROBLEM.",
+    "FAILURE TO EXERCISE REASONABLE CARE/DILIGENCE DURING THE RECEIVING PROCESS, RESULTING IN UNINTENDED INVENTORY ERRORS ACROSS LEGACY AND ORACLE SYSTEMS.",
+    "FAILED TO SECURE BACK-TO-WORK CLEARANCE AND WAS DENIED ENTRY TO THE PLANT DUE TO A MISSING COMPANY ID.",
+    "COLLIDED WITH WAREHOUSE RACKING, RESULTING IN DEFORMATION",
+    "STORING FLAVORED DRINKS (COFFEE) OUTSIDE OF DESIGNATED AREAS.",
+    "POSSESSION OF PROHIBITED LOOSE ITEM INSIDE WAREHOUSE (COINS AND PAPER BILLS).",
+    "INVOLVEMENT IN THE EQUIPMENT DAMAGE INVOLVING THE B3 PALLET MOVER AS ONE OF ITS DESIGNATED USERS",
+    "UNAUTHORIZED ITEMS WERE DISCOVERED AT THEIR DESIGNATED WORKSTATION DURING AN INSPECTION.",
+    "UNABLE TO REPORT FOR WORK TODAY DUE TO THE UNAVAILABILITY OF WATER AT THEIR PLACE OF RESIDENCE.",
+    "HE TOOK A SICK LEAVE, BUT HAS NOT SUBMITTED THE REQUIRED FIT-TO-WORK CERTIFICATE TO SUPPORT THE ABSENCE",
+    "SEEN USING A PERSONAL PHONE INSIDE THE SANDOVAL OFFICE DURING WORK HOURS.",
+    "PRODUCTS DECLARED AS LEAKING HAVE BEEN SENT FOR STICKERING",
+    "NO INFO",
+    "A PLASTIC MINERAL BOTTLE WAS DISCOVERED INSIDE A CRATE WITHIN THE WAREHOUSE PREMISES.",
+    "WOKE UP LATE",
+    "UNABLE TO REPORT FOR DUTY DUE TO A FAILURE TO PRESENT THEIR COMPANY IDENTIFICATION CARD UPON ENTRY.",
+    "SLEEPING WHILE ON DUTY",
+    "IMPROPER PREPARATION OF PACKAGING MATERIALS",
+    "ABSENT WITHOUT OFFICIAL LEAVE",
+    "OVER BREAK ON EARLY MORNING BREAK",
+  ],
+  disciplinaryaction: [
+    "2 DAYS SUSPENSION",
+    "1 DAY SUSPENSION",
+    "WRITTEN WARNING",
+    "3 DAYS SUSPENSION",
+    "4 DAYS SUSPENSION",
+    "3 DAYS SUSPENSON",
+    "6 DAYS SUSPENSION",
+    "2 DAY SUSPENSION",
+    "DISMISSAL",
+  ],
+  status: ["OPEN", "CLOSED"],
+  remarks: ["SERVED/CLOSED", "ON GOING", "PENDING", "RESIGNED"],
+};
 const TARDINESS_EDITABLE_FIELDS = [
   { field: "timein", label: "TIME IN", aliases: ["TIME IN"] },
   { field: "lateperminute", label: "LATE PER MINUTE", aliases: ["LATE PER MINUTE"] },
@@ -688,6 +933,7 @@ const els = {
   memberReportNotice: document.querySelector("#memberReportNotice"),
   masterlistSummaryToolbar: document.querySelector("#masterlistSummaryToolbar"),
   masterlistSummaryButton: document.querySelector("#masterlistSummaryButton"),
+  idrSummaryButton: document.querySelector("#idrSummaryButton"),
   closeMasterlistSummaryButton: document.querySelector("#closeMasterlistSummaryButton"),
   masterlistAttritionButton: document.querySelector("#masterlistAttritionButton"),
   masterlistAttritionView: document.querySelector("#masterlistAttritionView"),
@@ -1063,6 +1309,9 @@ els.silPrintButton.addEventListener("click", () => printSilReport());
 els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
 els.tableAddButton.addEventListener("click", () => openRowDialog());
+els.idrSummaryButton.addEventListener("click", () =>
+  toast("IDR summary will be added later.")
+);
 els.mikaUploadButton.addEventListener("click", openMikaUploadDialog);
 els.mikaUploadForm.addEventListener("submit", saveMikaUpload);
 els.mikaUploadFile.addEventListener("change", updateMikaUploadPreview);
@@ -1314,7 +1563,7 @@ function updateCrudControls() {
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
   const canAddRow = canEdit || canAddMasterlist || canAddIdr;
-  const usesSummaryToolbar = canAddMasterlist || isManningTable;
+  const usesSummaryToolbar = canAddMasterlist || isManningTable || canAddIdr;
   els.tableToolbar.classList.toggle(
     "summary-toolbar-layout",
     usesSummaryToolbar,
@@ -1336,6 +1585,7 @@ function updateCrudControls() {
     ? "ADD NEW ENTRY"
     : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
+  els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
   els.mikaUploadButton.classList.toggle("hidden", !canAddMasterlist);
   els.mikaUploadButton.disabled =
     !canAddMasterlist || !state.headers.length || state.readingMikaUpload ||
@@ -5379,7 +5629,18 @@ function renderIdrEntryFields(headers = state.headers) {
     const label = document.createElement("label");
     label.textContent = field.label;
     let control;
-    if (field.type === "textarea") {
+    if (field.type === "dropdown") {
+      control = createSelectControl(
+        getDashboardDropdownOptionValues(
+          field.field,
+          IDR_DROPDOWN_OPTIONS[field.field] || [],
+        ),
+        "",
+        `Select ${field.label}`,
+        false,
+        field.field,
+      );
+    } else if (field.type === "textarea") {
       control = document.createElement("textarea");
       control.rows = 3;
       control.maxLength = 5000;
@@ -5408,10 +5669,13 @@ function renderIdrEntryFields(headers = state.headers) {
     control.name = `idr-${field.field}`;
     control.dataset.field = field.field;
     control.dataset.originalValue = "";
-    control.required = Boolean(field.required);
+    control.required = true;
+    const managedDropdown = field.field === "area" || field.field === "position";
     label.appendChild(
       control instanceof HTMLInputElement && control.type === "date"
         ? attachFormattedDatePicker(control, field.label)
+        : managedDropdown
+        ? addDropdownOptionEditor(control, field.field, field.label)
         : control,
     );
     els.rowFields.appendChild(label);
@@ -6564,17 +6828,19 @@ async function saveRow(event) {
     els.rowMessage.classList.add("error");
     return;
   }
-  if (
-    isIdrEntry &&
-    ["emploc", "fullname", "offensedate"].some((field) =>
-      !controls.find((control) => control.dataset.field === field)?.value.trim()
-    )
-  ) {
-    els.rowMessage.textContent =
-      "Enter Emploc, Full Name, and Offense/Incident Date before adding the entry.";
-    els.rowMessage.classList.add("error");
-    els.rowMessage.classList.remove("hidden");
-    return;
+  if (isIdrEntry) {
+    const missingFields = IDR_ENTRY_FIELDS
+      .filter(({ field }) =>
+        !controls.find((control) => control.dataset.field === field)?.value.trim()
+      )
+      .map(({ label }) => label);
+    if (missingFields.length) {
+      els.rowMessage.textContent =
+        `Complete all fields before adding the entry: ${missingFields.join(", ")}.`;
+      els.rowMessage.classList.add("error");
+      els.rowMessage.classList.remove("hidden");
+      return;
+    }
   }
   if (
     !isEditing &&

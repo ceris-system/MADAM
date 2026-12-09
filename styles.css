@@ -612,7 +612,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .table-toolbar.summary-toolbar-layout #mikaUploadButton,
 .table-toolbar.summary-toolbar-layout #masterlistSummaryButton,
 .table-toolbar.summary-toolbar-layout #masterlistAttritionButton,
-.table-toolbar.summary-toolbar-layout #tableAddButton {
+.table-toolbar.summary-toolbar-layout #tableAddButton,
+.table-toolbar.summary-toolbar-layout #idrSummaryButton {
   width: auto;
   min-width: 0;
   height: 38px;

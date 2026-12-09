@@ -188,6 +188,7 @@ const dashboardDropdownFields: Record<string, Set<string>> = {
     "withleaveform",
     "transfertoidr",
   ]),
+  dashboard5: new Set(["area", "position"]),
 };
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
 const tardinessEditableFields = new Set([
@@ -213,7 +214,6 @@ const tardinessEntryFields = new Set([
   "transfertoidr",
 ]);
 const idrEntryColumnAliases: Record<string, string[]> = {
-  no: ["NO", "NUMBER", "SERIAL NO"],
   emploc: [
     "EMPLOC",
     "EMP LOC",
@@ -263,7 +263,7 @@ const idrEntryColumnAliases: Record<string, string[]> = {
   remarks: ["REMARKS"],
 };
 const idrEntryFields = new Set(
-  Object.keys(idrEntryColumnAliases).filter((field) => field !== "no"),
+  Object.keys(idrEntryColumnAliases),
 );
 const absentEntryFields = new Set([
   "week",
@@ -794,12 +794,13 @@ function findIdrHeader(values: unknown[][]): {
     for (const [field, aliases] of Object.entries(idrEntryColumnAliases)) {
       const normalizedAliases = new Set(aliases.map(normalizeHeader));
       const matches = row.flatMap((header, index) =>
-        normalizedAliases.has(normalizeHeader(header)) ? [index] : []
+        index >= 1 &&
+            index < 18 &&
+            normalizedAliases.has(normalizeHeader(header))
+          ? [index]
+          : []
       );
-      if (
-        matches.length !== 1 &&
-        !(field === "infractions" && matches.length > 1)
-      ) {
+      if (matches.length !== 1) {
         hasAllColumns = false;
         break;
       }
@@ -3475,7 +3476,23 @@ Deno.serve(async (request: Request) => {
       const missingFields = [
         ["emploc", "EMPLOC"],
         ["fullname", "FULL NAME"],
+        ["area", "AREA"],
+        ["position", "POSITION"],
         ["offensedate", "OFFENSE/INCIDENT DATE"],
+        ["noofinfractioncommitted", "NO. OF INFRACTION COMMITTED"],
+        ["articleviolation", "ARTICLE VIOLATION"],
+        ["infractions", "INFRACTIONS"],
+        ["casedetail", "CASE DETAIL"],
+        ["casesubdetail", "CASE SUB DETAIL"],
+        ["disciplinaryaction", "DISCIPLINARY ACTION"],
+        ["datenoticeexplainissued", "DATE NOTICE TO EXPLAIN (NTE) ISSUED"],
+        ["dateofnoticedecision", "DATE OF NOTICE OF DECISION"],
+        [
+          "sectionheadapproveddateofsuspension",
+          "SECTION HEAD APPROVED DATE OF SUSPENSION",
+        ],
+        ["status", "STATUS"],
+        ["remarks", "REMARKS"],
       ]
         .filter(([field]) => !changesByField.get(field)?.trim())
         .map(([, label]) => label);
@@ -3502,20 +3519,6 @@ Deno.serve(async (request: Request) => {
           );
         }
       });
-      const infractionCount = changesByField.get(
-        "noofinfractioncommitted",
-      ) || "";
-      if (
-        infractionCount &&
-        (!/^\d+$/.test(infractionCount) ||
-          !Number.isSafeInteger(Number(infractionCount)))
-      ) {
-        throw new HttpError(
-          400,
-          "No. of Infraction Committed must be a whole number.",
-        );
-      }
-
       const valuesResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
           sheetRange(sheetName, "A1:ZZ10000")
@@ -3542,13 +3545,9 @@ Deno.serve(async (request: Request) => {
       if (typeof rowCount !== "number" || rowCount < 1) {
         throw new HttpError(500, "Could not determine the IDR sheet row count.");
       }
-      const nextNumber = values.slice(9).filter((row) =>
-        String(row[idrTable.columnIndexes.emploc] ?? "").trim()
-      ).length + 1;
       const offenseDate = changesByField.get("offensedate") || "";
       const month = tardinessMonthNames[Number(offenseDate.slice(5, 7)) - 1];
       const updates = [
-        { field: "no", value: String(nextNumber) },
         ...changes.filter(({ field }) => field !== "month"),
         { field: "month", value: month },
       ];
@@ -3565,8 +3564,6 @@ Deno.serve(async (request: Request) => {
       for (const { field, value } of updates) {
         const isDateField = dateFields.includes(field);
         const dateSerial = dateSerials.get(field);
-        const isNumberField = field === "no" ||
-          (field === "noofinfractioncommitted" && Boolean(value));
         const cellData = isDateField && dateSerial !== undefined
           ? {
             userEnteredValue: { numberValue: dateSerial },
@@ -3577,8 +3574,6 @@ Deno.serve(async (request: Request) => {
               },
             },
           }
-          : isNumberField
-          ? { userEnteredValue: { numberValue: Number(value) } }
           : value
           ? { userEnteredValue: { stringValue: value } }
           : {};
