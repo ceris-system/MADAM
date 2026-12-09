@@ -532,6 +532,69 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   justify-content: space-between;
   padding: 12px 14px;
 }
+.table-toolbar.tardiness-table-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.table-toolbar.tardiness-table-toolbar .search-wrap { grid-column: 1; }
+.table-toolbar.tardiness-table-toolbar .tardiness-summary-action {
+  grid-column: 2;
+  justify-self: end;
+  margin-left: 0;
+}
+.summary-toolbar-left,
+.summary-toolbar-right { display: contents; }
+.table-toolbar.summary-toolbar-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.5fr) minmax(340px, 1fr);
+  gap: 24px;
+  height: auto;
+  min-height: 116px;
+  padding: 12px 14px;
+}
+.table-toolbar.summary-toolbar-layout .summary-toolbar-left,
+.table-toolbar.summary-toolbar-layout .summary-toolbar-right {
+  display: grid;
+  min-width: 0;
+}
+.table-toolbar.summary-toolbar-layout .summary-toolbar-left .stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.table-toolbar.summary-toolbar-layout .summary-toolbar-left .stat-card:last-child { grid-column: auto; }
+.table-toolbar.summary-toolbar-layout .summary-toolbar-right {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.table-toolbar.summary-toolbar-layout .search-wrap {
+  width: auto;
+  min-width: 0;
+}
+.table-toolbar.summary-toolbar-layout #searchInput {
+  height: 38px;
+}
+.table-toolbar.summary-toolbar-layout .table-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+.table-toolbar.summary-toolbar-layout .table-toolbar-actions.single-summary-toolbar-action {
+  justify-content: flex-end;
+}
+.table-toolbar.summary-toolbar-layout #mikaUploadButton,
+.table-toolbar.summary-toolbar-layout #tableAddButton {
+  width: auto;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.table-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .summary-report-open-button { margin-right: auto; }
 .tardiness-summary-action { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .tardiness-summary-button { display: inline-flex; align-items: center; gap: 8px; }
@@ -1348,6 +1411,10 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .brand { justify-content: center; padding: 0; }
   .nav-item, .sidebar-add { justify-content: center; padding: 0; }
   .main { padding-inline: 20px; }
+  .table-toolbar.summary-toolbar-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 
 @media (max-width: 1050px) {
@@ -1368,6 +1435,9 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .topbar-actions button { width: 100%; max-width: none; height: 38px; padding-inline: 10px; font-size: 11px; }
   .topbar h1 { font-size: 24px; }
   .stats-grid { grid-template-columns: 1fr 1fr; }
+  .table-toolbar.summary-toolbar-layout .summary-toolbar-left .stat-card { min-width: 0; padding: 10px 8px; }
+  .table-toolbar.summary-toolbar-layout .summary-toolbar-left .stat-card span { font-size: 8px; }
+  .table-toolbar.summary-toolbar-layout .summary-toolbar-left .stat-card strong { font-size: 16px; }
   .mom-summary-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .mom-summary-stat { min-height: 48px; padding: 7px 8px; }
   .stat-card:last-child { grid-column: 1 / -1; }
@@ -1396,9 +1466,17 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .drawer-section-heading span { text-align: left; }
   .detail-item { grid-template-columns: minmax(100px, .75fr) minmax(0, 1.25fr); gap: 12px; }
   .tardiness-entry-fields { grid-template-columns: minmax(0, 1fr); max-height: 58dvh; }
-  .table-toolbar.tardiness-table-toolbar { height: auto; min-height: 68px; flex-wrap: wrap; justify-content: flex-start; row-gap: 8px; }
-  .table-toolbar.tardiness-table-toolbar .search-wrap { flex: 1 1 100%; width: auto; }
-  .table-toolbar.tardiness-table-toolbar .tardiness-summary-action { margin-left: auto; }
+  .table-toolbar.tardiness-table-toolbar {
+    height: auto;
+    min-height: 68px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .table-toolbar.tardiness-table-toolbar .search-wrap { grid-column: 1; width: auto; }
+  .table-toolbar.tardiness-table-toolbar .tardiness-summary-action {
+    grid-column: 1;
+    justify-self: end;
+  }
   .policy-main { padding-top: 20px; }
   .policy-content section { padding: 15px; }
   body.auth-page { padding: 16px; }

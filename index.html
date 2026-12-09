@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v73" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v83" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -147,6 +147,7 @@
           <strong id="lastUpdated">—</strong>
         </article>
       </section>
+      <div id="statsGridAnchor" hidden></div>
       <section id="silReportPanel" class="sil-report-panel hidden" aria-label="SIL report controls">
         <div class="sil-report-heading">SIL REPORT</div>
         <label class="sil-report-filter">
@@ -306,54 +307,59 @@
 
       <section id="tableCard" class="table-card">
         <div class="table-toolbar">
-          <div id="tableSearchWrap" class="search-wrap">
-            <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
-            <input id="searchInput" type="search" placeholder="Search apps..." disabled />
-          </div>
-          <section id="tardinessSummaryAction" class="tardiness-summary-action hidden">
-            <button id="tardinessSummaryButton" class="primary-button compact tardiness-summary-button" type="button" aria-haspopup="dialog">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h16v2H4z" /></svg>
-              <span>SUMMARY</span>
-            </button>
-            <button id="tardinessAddEntryButton" class="secondary-button compact tardiness-add-entry-button" type="button">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z" /></svg>
-              <span>ADD NEW ENTRY</span>
-            </button>
-          </section>
-          <div id="momSummaryStats" class="mom-summary-stats hidden" aria-label="M.O.M summary">
-            <div class="mom-summary-stat">
-              <span>Total Concerns</span>
-              <strong id="momSummaryTotal">0</strong>
+          <div class="summary-toolbar-left"></div>
+          <div class="summary-toolbar-right">
+            <div id="tableSearchWrap" class="search-wrap">
+              <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
+              <input id="searchInput" type="search" placeholder="Search apps..." disabled />
             </div>
-            <div class="mom-summary-stat mom-summary-pending">
-              <span>Pending</span>
-              <div class="mom-summary-value">
-                <strong id="momSummaryPending">0</strong>
-                <span id="momSummaryPendingPercent">0%</span>
+            <section id="tardinessSummaryAction" class="tardiness-summary-action hidden">
+              <button id="tardinessSummaryButton" class="primary-button compact tardiness-summary-button" type="button" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h16v2H4z" /></svg>
+                <span>SUMMARY</span>
+              </button>
+              <button id="tardinessAddEntryButton" class="secondary-button compact tardiness-add-entry-button" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z" /></svg>
+                <span>ADD NEW ENTRY</span>
+              </button>
+            </section>
+            <div id="momSummaryStats" class="mom-summary-stats hidden" aria-label="M.O.M summary">
+              <div class="mom-summary-stat">
+                <span>Total Concerns</span>
+                <strong id="momSummaryTotal">0</strong>
+              </div>
+              <div class="mom-summary-stat mom-summary-pending">
+                <span>Pending</span>
+                <div class="mom-summary-value">
+                  <strong id="momSummaryPending">0</strong>
+                  <span id="momSummaryPendingPercent">0%</span>
+                </div>
+              </div>
+              <div class="mom-summary-stat mom-summary-ongoing">
+                <span>Ongoing</span>
+                <div class="mom-summary-value">
+                  <strong id="momSummaryOngoing">0</strong>
+                  <span id="momSummaryOngoingPercent">0%</span>
+                </div>
+              </div>
+              <div class="mom-summary-stat mom-summary-done">
+                <span>Done</span>
+                <strong id="momSummaryDone">0</strong>
+              </div>
+              <div class="mom-summary-stat mom-summary-accomplishment">
+                <span>Accomplishment</span>
+                <strong id="momSummaryAccomplishment">0%</strong>
               </div>
             </div>
-            <div class="mom-summary-stat mom-summary-ongoing">
-              <span>Ongoing</span>
-              <div class="mom-summary-value">
-                <strong id="momSummaryOngoing">0</strong>
-                <span id="momSummaryOngoingPercent">0%</span>
-              </div>
-            </div>
-            <div class="mom-summary-stat mom-summary-done">
-              <span>Done</span>
-              <strong id="momSummaryDone">0</strong>
-            </div>
-            <div class="mom-summary-stat mom-summary-accomplishment">
-              <span>Accomplishment</span>
-              <strong id="momSummaryAccomplishment">0%</strong>
+            <button id="summaryReportButton" class="primary-button compact summary-report-open-button hidden" type="button" aria-haspopup="dialog">
+              SUMMARY REPORT
+            </button>
+            <p id="readOnlyNotice" class="read-only-notice hidden" role="status"></p>
+            <div class="table-toolbar-actions">
+              <button id="mikaUploadButton" class="secondary-button compact hidden" type="button" disabled>MIKA UPLOAD</button>
+              <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
             </div>
           </div>
-          <button id="summaryReportButton" class="primary-button compact summary-report-open-button hidden" type="button" aria-haspopup="dialog">
-            SUMMARY REPORT
-          </button>
-          <p id="readOnlyNotice" class="read-only-notice hidden" role="status"></p>
-          <button id="mikaUploadButton" class="secondary-button compact hidden" type="button" disabled>MIKA UPLOAD</button>
-          <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
         </div>
         <div class="table-scroll">
           <table>
@@ -768,6 +774,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v171"></script>
+    <script src="app.js?v=pwa-v174"></script>
   </body>
 </html>

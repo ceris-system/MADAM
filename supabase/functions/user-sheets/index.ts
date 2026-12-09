@@ -3802,9 +3802,10 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(sheetName) === "masterlisttemplate";
       const isAttendanceDashboard =
         normalizeHeader(assignment.category) === "attendance";
-      let rangeSuffix = isSilMasterlist || isReportsSilMasterlist
+      let rangeSuffix = isSilMasterlist
         ? "A1:AG10000"
-        : isReportsMasterlistTemplate || isReportsSeparatedSheet ||
+        : isReportsSilMasterlist || isReportsMasterlistTemplate ||
+            isReportsSeparatedSheet ||
             isMasterlistTemplate
         ? "A1:AQ10000"
         : "A1:Z10000";

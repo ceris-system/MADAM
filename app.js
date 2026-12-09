@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v171",
-  "./styles.css?v=pwa-v73",
+  "./app.js?v=pwa-v174",
+  "./styles.css?v=pwa-v83",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -571,6 +571,9 @@ const els = {
   visibleCountLabel: document.querySelector("#visibleCountLabel"),
   lastUpdated: document.querySelector("#lastUpdated"),
   statsGrid: document.querySelector(".stats-grid"),
+  statsGridAnchor: document.querySelector("#statsGridAnchor"),
+  summaryToolbarLeft: document.querySelector(".summary-toolbar-left"),
+  tableToolbarActions: document.querySelector(".table-toolbar-actions"),
   tardinessSummaryAction: document.querySelector("#tardinessSummaryAction"),
   tardinessSummaryButton: document.querySelector("#tardinessSummaryButton"),
   tardinessSummaryDialog: document.querySelector("#tardinessSummaryDialog"),
@@ -1054,9 +1057,27 @@ function updateDashboardView(dashboard) {
 function updateCrudControls() {
   const canEdit = canEditManningRows();
   const canAddMasterlist = isMasterlistTemplateSheet();
+  const isManningTable = isManningSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
   const canAddRow = canEdit || canAddMasterlist;
+  const usesSummaryToolbar = canAddMasterlist || isManningTable;
+  els.tableToolbar.classList.toggle(
+    "summary-toolbar-layout",
+    usesSummaryToolbar,
+  );
+  els.tableToolbarActions.classList.toggle(
+    "single-summary-toolbar-action",
+    isManningTable,
+  );
+  if (usesSummaryToolbar) {
+    els.summaryToolbarLeft.appendChild(els.statsGrid);
+  } else if (els.statsGrid.parentElement === els.summaryToolbarLeft) {
+    els.statsGridAnchor.parentElement.insertBefore(
+      els.statsGrid,
+      els.statsGridAnchor.nextSibling,
+    );
+  }
   els.tableAddButton.classList.toggle("hidden", !canAddRow);
   els.tableAddButton.textContent = canAddMasterlist ? "ADD NEW ENTRY" : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
@@ -1545,7 +1566,7 @@ async function loadManningReferenceEmployees(dataLoadId) {
 async function loadMemberReportSeparatedSheet(dataLoadId = state.dataLoadId) {
   state.memberReportSeparatedTable = null;
   state.memberReportNotice = "";
-  if (!isReportsMasterlistTemplate()) return;
+  if (!isReportsMasterlistMemberSheet()) return;
 
   const separatedSheet = state.sheets.find((sheet) =>
     normalizeHeader(sheet.properties?.title) ===
@@ -2981,7 +3002,7 @@ function getMomRowGroups() {
 }
 
 function renderTable() {
-  const isMemberReport = isReportsMasterlistTemplate();
+  const isMemberReport = isReportsMasterlistMemberSheet();
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
@@ -4207,7 +4228,7 @@ function renderMemberReport() {
   const warnings = state.memberReportNotice ? [state.memberReportNotice] : [];
 
   if (areaIndex < 0) {
-    warnings.push('The "MASTERLIST TEMPLATE" tab needs an AREA column.');
+    warnings.push(`The "${state.sheetName}" tab needs an AREA column.`);
     els.activeMemberTotalHC.textContent = "0";
     els.inactiveMemberTotalHC.textContent = "0";
     renderMemberReportRows(
@@ -4225,7 +4246,7 @@ function renderMemberReport() {
     return;
   }
   if (state.headers.length <= MASTERLIST_STATUS_COLUMN_INDEX) {
-    warnings.push('The status column AQ was not found on "MASTERLIST TEMPLATE".');
+    warnings.push(`The status column AQ was not found on "${state.sheetName}".`);
   }
   if (hireDateIndex < 0) warnings.push("The DATE HIRED column is required for the active member filters.");
   if (lastDayIndex < 0) warnings.push("The LAST DAY column is required for the inactive member filters.");
@@ -6668,8 +6689,12 @@ function isReportsMasterlistTemplate() {
     normalizeHeader(state.sheetName) === "masterlisttemplate";
 }
 
+function isReportsMasterlistMemberSheet() {
+  return isReportsMasterlistTemplate() || isReportsSilSheet();
+}
+
 function updateMemberReportVisibility() {
-  const isMemberReport = isReportsMasterlistTemplate();
+  const isMemberReport = isReportsMasterlistMemberSheet();
   const isReportsSil = isReportsSilSheet();
   els.memberReportView.classList.toggle("hidden", !isMemberReport);
   els.reportsSilChartPanel.classList.toggle("hidden", !isReportsSil);
