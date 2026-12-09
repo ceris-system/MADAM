@@ -922,6 +922,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 #idrSummaryDialog .summary-report-table th,
 #idrSummaryDialog .summary-report-table td {
+  border: 1px solid #60747a;
   max-width: none;
   padding: 8px 10px;
   white-space: normal;
