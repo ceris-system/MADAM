@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v178",
+  "./app.js?v=pwa-v179",
   "./styles.css?v=pwa-v85",
   "./login-background.svg",
   "./login.html",
@@ -423,6 +423,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
 
 const state = {
   checkingAppAssets: false,
+  lastAppAssetCheckAt: 0,
   user: null,
   profile: null,
   sources: [],
@@ -434,6 +435,7 @@ const state = {
   sheets: [],
   headers: [],
   rows: [],
+  rowIndexByReference: new Map(),
   rawRows: [],
   displayRows: [],
   manningReferenceEmployees: new Map(),
@@ -475,12 +477,24 @@ const state = {
   rowEmployeeLookupTimer: null,
   rowEmployeeLookupRequest: 0,
   tardinessSummaryRows: [],
+  searchRenderTimer: null,
   dataLoadId: 0,
   appUpdatePending: false,
   tableProgress: 0,
   tableProgressTimer: null,
   tableProgressHideTimer: null
 };
+
+function getStateRowIndex(row) {
+  return state.rowIndexByReference.get(row) ?? -1;
+}
+
+function cancelScheduledSearchRender() {
+  if (state.searchRenderTimer !== null) {
+    window.clearTimeout(state.searchRenderTimer);
+    state.searchRenderTimer = null;
+  }
+}
 
 try {
   [
@@ -692,7 +706,7 @@ document.querySelectorAll("select[data-monitoring-entry-field]").forEach((select
 
 renderSourceOptions();
 els.connectionLabel.textContent = "Checking sign-in...";
-checkForAppAssetUpdates();
+window.setTimeout(checkForAppAssetUpdates, 2000);
 window.addEventListener("online", checkForAppAssetUpdates);
 window.addEventListener("focus", checkForAppAssetUpdates);
 document.addEventListener("visibilitychange", () => {
@@ -861,7 +875,13 @@ els.dashboardNav.addEventListener("click", (event) => {
 });
 selectDashboardView("manning");
 els.refreshButton.addEventListener("click", refreshSpreadsheet);
-els.searchInput.addEventListener("input", renderTable);
+els.searchInput.addEventListener("input", () => {
+  cancelScheduledSearchRender();
+  state.searchRenderTimer = window.setTimeout(() => {
+    state.searchRenderTimer = null;
+    renderTable();
+  }, 120);
+});
 els.silMonthSelect.addEventListener("change", renderTable);
 els.silYearSelect.addEventListener("change", renderTable);
 els.reportsSilMonthSelect.addEventListener("change", renderTable);
@@ -1045,6 +1065,7 @@ function isDataDashboard(dashboard) {
 }
 
 function selectDashboardView(dashboard) {
+  cancelScheduledSearchRender();
   const title = dashboardTitle(dashboard);
   if (!title) return;
 
@@ -1224,6 +1245,7 @@ async function loadAssignedDashboard() {
 }
 
 async function selectSource(sourceKey) {
+  cancelScheduledSearchRender();
   const source = state.sources.find((item) =>
     sourceOptionValue(item) === sourceKey
   );
@@ -1243,6 +1265,7 @@ async function selectSource(sourceKey) {
 }
 
 async function refreshSpreadsheet() {
+  cancelScheduledSearchRender();
   if (state.isRefreshing || state.savingMomRows || state.savingMomCells) return;
   const source = getActiveSource();
   if (!source) return;
@@ -1357,6 +1380,7 @@ async function loadSpreadsheet(id, dataLoadId = ++state.dataLoadId) {
 }
 
 async function selectSheet(name, dataLoadId) {
+  cancelScheduledSearchRender();
   if (!name) return false;
   const ownsProgress = dataLoadId === undefined;
   if (ownsProgress) {
@@ -1455,6 +1479,9 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
         }
       });
     }
+    state.rowIndexByReference = new Map(
+      state.rows.map((row, index) => [row, index]),
+    );
     await loadManningReferenceEmployees(dataLoadId);
     if (dataLoadId !== state.dataLoadId) return false;
     updateMomWeekOptions();
@@ -1816,6 +1843,7 @@ function clearTableData() {
   state.headerRowNumber = 0;
   state.headers = [];
   state.rows = [];
+  state.rowIndexByReference = new Map();
   state.rawRows = [];
   state.displayRows = [];
   state.masterlistStatusCounts = null;
@@ -1862,7 +1890,11 @@ function updateRefreshButton() {
 }
 
 async function checkForAppAssetUpdates() {
-  if (!navigator.onLine || state.checkingAppAssets) return;
+  if (
+    !navigator.onLine ||
+    state.checkingAppAssets ||
+    Date.now() - state.lastAppAssetCheckAt < 60 * 1000
+  ) return;
   state.checkingAppAssets = true;
   try {
     const assetRevisions = await Promise.all(APP_UPDATE_ASSETS.map(async (asset) => {
@@ -1876,6 +1908,7 @@ async function checkForAppAssetUpdates() {
         response.headers.get("content-length") || ""
       ].join(":");
     }));
+    state.lastAppAssetCheckAt = Date.now();
     const revision = assetRevisions.join("|");
     const previousRevision = localStorage.getItem(STORAGE.appRevision);
     localStorage.setItem(STORAGE.appRevision, revision);
@@ -1973,7 +2006,7 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   els.silReportPanel.classList.toggle("hidden", !isSilReport);
   els.reportsSilChartPanel.classList.toggle("hidden", !isReportsSil);
   if (isSilReport) updateSilReportTotal(visibleRows);
-  if (isReportsSil) renderReportsSilChart();
+  if (isReportsSil) renderReportsSilChart(visibleRows);
 
   if (isMasterlistDashboard()) {
     els.totalCountLabel.textContent = "TOTAL ACTIVE";
@@ -2318,7 +2351,7 @@ function renderAbsentEntryList(rows) {
 
   visibleRows.forEach((row) => {
     const tableRow = document.createElement("tr");
-    const rowIndex = state.rows.indexOf(row);
+    const rowIndex = getStateRowIndex(row);
     const rawRow = rowIndex >= 0
       ? state.rawRows[state.rowNumbers[rowIndex] - 1] || []
       : [];
@@ -2396,7 +2429,7 @@ function renderTardinessAreaDetails(rows) {
   }
   detailRows.forEach((row) => {
     const tableRow = document.createElement("tr");
-    const rowIndex = state.rows.indexOf(row);
+    const rowIndex = getStateRowIndex(row);
     const rawRow = rowIndex >= 0
       ? state.rawRows[state.rowNumbers[rowIndex] - 1] || []
       : [];
@@ -2784,7 +2817,7 @@ function updateSilYearOptions() {
   yearSelect.value = years.has(Number(previousYear)) ? previousYear : "";
 }
 
-function renderReportsSilChart() {
+function renderReportsSilChart(rows) {
   const rateColumn = getSilColumns().find((column) => column.label === "RATE");
   const dateColumn = getSilColumns().find((column) => column.label === "DATE HIRED");
   const selectedMonth = Number(els.reportsSilMonthSelect.value) || 0;
@@ -2793,11 +2826,9 @@ function renderReportsSilChart() {
     : Array.from({ length: 12 }, (_, index) => index + 1);
   const monthlyCents = new Map(months.map((month) => [month, 0]));
   const monthlyHC = new Map(months.map((month) => [month, 0]));
-  const rows = filteredRows();
-
   if (rateColumn?.index >= 0 && dateColumn?.index >= 0) {
     rows.forEach((row) => {
-      const rowIndex = state.rows.indexOf(row);
+      const rowIndex = getStateRowIndex(row);
       if (rowIndex < 0) return;
       const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
       const hireDate = parseDashboardDate(
@@ -2947,7 +2978,7 @@ function calculateSilReportTotal(rows) {
   let totalCents = 0;
   if (rateColumn && rateColumn.index >= 0) {
     rows.forEach((row) => {
-      const rowIndex = state.rows.indexOf(row);
+      const rowIndex = getStateRowIndex(row);
       if (rowIndex < 0) return;
       const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
       const amount = getSilAmountValue(row[rateColumn.index], rawRow[rateColumn.index]);
@@ -3112,7 +3143,7 @@ function renderTable() {
   const filtered = filteredRows();
   const rows = isMom
     ? filtered.filter((row) => {
-      const rowIndex = state.rows.indexOf(row);
+      const rowIndex = getStateRowIndex(row);
       return rowIndex >= 0 &&
         (!state.momCurrentMeetingStartRowNumber ||
           state.rowNumbers[rowIndex] < state.momCurrentMeetingStartRowNumber);
@@ -3131,7 +3162,7 @@ function renderTable() {
   const momRowGroups = isMom ? getMomRowGroups() : new Map();
   const momGroupVisibleCounts = new Map();
   rows.forEach((row) => {
-    const rowIndex = state.rows.indexOf(row);
+    const rowIndex = getStateRowIndex(row);
     const group = momRowGroups.get(rowIndex);
     if (group) {
       momGroupVisibleCounts.set(
@@ -3145,6 +3176,7 @@ function renderTable() {
 
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
+  const tableBodyFragment = document.createDocumentFragment();
   if (isSummaryReport) renderSummaryReport(rows);
 
   if (!state.headers.length) {
@@ -3266,7 +3298,7 @@ function renderTable() {
   }
 
   rows.forEach((row) => {
-    const realIndex = state.rows.indexOf(row);
+    const realIndex = getStateRowIndex(row);
     const rawRow = state.rawRows[state.rowNumbers[realIndex] - 1] || [];
     const tr = document.createElement("tr");
     visibleColumns.forEach(({ index, calculation, label }) => {
@@ -3505,8 +3537,9 @@ function renderTable() {
       }
       tr.appendChild(actions);
     }
-    els.tableBody.appendChild(tr);
+    tableBodyFragment.appendChild(tr);
   });
+  els.tableBody.replaceChildren(tableBodyFragment);
   renderMomCurrentMeeting(currentMeetingRows);
 }
 
@@ -3733,7 +3766,7 @@ function renderMomCurrentMeeting(rows) {
 
   const meetingRows = [
     ...rows.flatMap((row) => {
-      const rowIndex = state.rows.indexOf(row);
+      const rowIndex = getStateRowIndex(row);
       return rowIndex < 0 ? [] : [{ row, rowIndex }];
     }),
     ...state.momDraftRows.map((draft) => ({ draft })),
@@ -4193,7 +4226,7 @@ async function saveAttendanceCell(
           empCode.toUpperCase()
       );
       const matchingIndex = matchingRows.length === 1
-        ? state.rows.indexOf(matchingRows[0])
+        ? getStateRowIndex(matchingRows[0])
         : -1;
       if (
         matchingIndex >= 0 &&
@@ -4314,6 +4347,7 @@ function renderMemberReportRows(tbody, rows, emptyMessage) {
     return;
   }
 
+  const fragment = document.createDocumentFragment();
   rows.forEach((values) => {
     const tr = document.createElement("tr");
     values.forEach((value) => {
@@ -4321,8 +4355,9 @@ function renderMemberReportRows(tbody, rows, emptyMessage) {
       td.textContent = String(value ?? "");
       tr.appendChild(td);
     });
-    tbody.appendChild(tr);
+    fragment.appendChild(tr);
   });
+  tbody.replaceChildren(fragment);
 }
 
 function renderMemberReport() {
@@ -6789,7 +6824,7 @@ function downloadSilExcel() {
     `<Row><Cell ss:MergeAcross="${Math.max(columns.length - 1, 0)}"><Data ss:Type="String">${xmlEscape(reportPeriod)}</Data></Cell></Row>`,
     `<Row>${columns.map((column) => cell(column.label)).join("")}</Row>`,
     ...rows.map((row) => {
-      const rowIndex = state.rows.indexOf(row);
+      const rowIndex = getStateRowIndex(row);
       const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
       return `<Row>${columns.map((column) => {
         if (column.calculation === "sil-amount") {
