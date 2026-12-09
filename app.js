@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v170",
+  "./app.js?v=pwa-v171",
   "./styles.css?v=pwa-v72",
   "./login-background.svg",
   "./login.html",
@@ -54,13 +54,13 @@ const MASTERLIST_SUMMARY_COLUMNS = [
   { label: "DATE HIRED", aliases: ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"] },
   { label: "EMP STATUS", aliases: ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"] }
 ];
-const MASTERLIST_READ_ONLY_COLUMNS = [
-  { label: "AGING", aliases: ["AGING"] },
-  { label: "TENURE", aliases: ["TENURE"] },
-  { label: "MIKA STATUS", aliases: ["MIKA STATUS"] },
-  { label: "G_TYPE", aliases: ["G_TYPE"] },
-  { label: "AGE", aliases: ["AGE"] },
-  { label: "MONTH OF LAST DAY", aliases: ["MONTH OF LAST DAY"] },
+const MASTERLIST_READ_ONLY_EDIT_FIELDS = [
+  "AGING",
+  "TENURE",
+  "MIKA STATUS",
+  "G_TYPE",
+  "AGE",
+  "MONTH OF LAST DAY",
 ];
 const MASTERLIST_NEW_ENTRY_FIELDS = [
   { label: "EMPCODE", aliases: ["empcode"] },
@@ -4882,8 +4882,12 @@ function renderEmployeeFields(
     const editableFields = new Set(
       MASTERLIST_EDIT_FIELDS.flat().map(normalizeHeader),
     );
+    const readOnlyFields = new Set(
+      MASTERLIST_READ_ONLY_EDIT_FIELDS.map(normalizeHeader),
+    );
     formColumns = formColumns.filter(({ header }) =>
-      editableFields.has(normalizeHeader(header))
+      editableFields.has(normalizeHeader(header)) ||
+      readOnlyFields.has(normalizeHeader(header))
     );
   } else if (isMasterlistInactiveEdit) {
     formColumns = MASTERLIST_INACTIVE_EDIT_FIELDS.map(({ label, aliases }) => {
@@ -4897,12 +4901,27 @@ function renderEmployeeFields(
       }
       return { header: headers[index], index };
     });
+    const readOnlyFields = new Set(
+      MASTERLIST_READ_ONLY_EDIT_FIELDS.map(normalizeHeader),
+    );
+    formColumns.push(
+      ...headers.flatMap((header, index) =>
+        readOnlyFields.has(normalizeHeader(header))
+          ? [{ header, index }]
+          : []
+      ),
+    );
   }
 
   formColumns.forEach(({ header, index }) => {
     const field = isMasterlistForm
       ? normalizeHeader(header)
       : editableFieldName(header);
+    const isReadOnlyMasterlistField =
+      (isMasterlistEdit || isMasterlistInactiveEdit) &&
+      MASTERLIST_READ_ONLY_EDIT_FIELDS.some((item) =>
+        normalizeHeader(item) === field
+      );
     if (!isMasterlistForm && (isEditing ? !editFields.has(field) : !manningAddFields.has(field))) {
       return;
     }
@@ -5023,11 +5042,15 @@ function renderEmployeeFields(
       control.value = currentValue;
       control.readOnly = true;
     }
+    if (isReadOnlyMasterlistField && control instanceof HTMLInputElement) {
+      control.readOnly = true;
+      control.setAttribute("aria-readonly", "true");
+    }
 
     control.autocomplete = "off";
     control.name = `column-${index}`;
     if (
-      isMasterlistForm ||
+      (isMasterlistForm && !isReadOnlyMasterlistField) ||
       ["empcode", "status", "posting", "lastday", "coorremarks", "areaassignmentsection", "position"].includes(field)
     ) {
       control.dataset.field = field;
@@ -6154,11 +6177,7 @@ async function signOut() {
 }
 
 function getMasterlistColumns() {
-  const columns = getMappedColumns(MASTERLIST_SUMMARY_COLUMNS);
-  if (!isMasterlistTemplateSheet()) return columns;
-  const readOnlyColumns = getMappedColumns(MASTERLIST_READ_ONLY_COLUMNS)
-    .filter((column) => column.index >= 0);
-  return [...columns, ...readOnlyColumns];
+  return getMappedColumns(MASTERLIST_SUMMARY_COLUMNS);
 }
 
 function getTardinessSummaryColumns() {
