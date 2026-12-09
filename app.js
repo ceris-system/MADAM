@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v192",
+  "./app.js?v=pwa-v193",
   "./styles.css?v=pwa-v95",
   "./login-background.svg",
   "./login.html",
@@ -486,6 +486,46 @@ const IDR_ENTRY_FIELDS = [
   { field: "status", label: "Status", aliases: ["STATUS"], type: "dropdown" },
   { field: "remarks", label: "Remarks", aliases: ["REMARKS"], type: "dropdown" },
 ];
+const IDR_SUMMARY_COLUMNS = [
+  {
+    key: "fullName",
+    label: "Employee's Name",
+    aliases: ["EMPLOYEE'S NAME", "FULL NAME", "EMPLOYEE NAME", "NAME"],
+  },
+  { key: "position", label: "Position", aliases: ["POSITION"] },
+  {
+    key: "offenseDate",
+    label: "Offense/Incident Date",
+    aliases: ["OFFENSE/INCIDENT DATE", "OFFENSE DATE", "INCIDENT DATE"],
+  },
+  { key: "aging", label: "Aging", derived: true },
+  {
+    key: "infractionCount",
+    label: "No. of Infraction Committed",
+    aliases: [
+      "NO. OF INFRACTION COMMITTED",
+      "NO OF INFRACTION COMMITTED",
+      "NO. OF INFRACTIONS COMMITTED",
+      "NUMBER OF INFRACTIONS COMMITTED",
+    ],
+  },
+  { key: "infractions", label: "Infractions", aliases: ["INFRACTIONS"] },
+  { key: "caseDetail", label: "Case Detail", aliases: ["CASE DETAIL"] },
+  {
+    key: "disciplinaryAction",
+    label: "Disciplinary Action",
+    aliases: ["DISCIPLINARY ACTION"],
+  },
+  {
+    key: "sectionHeadApprovedDate",
+    label: "Section Head Approved Date of Suspension",
+    aliases: [
+      "SECTION HEAD APPROVED DATE OF SUSPENSION",
+      "SECTION HEAD APPROVED SUSPENSION DATE",
+    ],
+  },
+  { key: "remarks", label: "Remarks", aliases: ["REMARKS"] },
+];
 const IDR_MONTH_NAMES = [
   "JANUARY",
   "FEBRUARY",
@@ -934,6 +974,11 @@ const els = {
   masterlistSummaryToolbar: document.querySelector("#masterlistSummaryToolbar"),
   masterlistSummaryButton: document.querySelector("#masterlistSummaryButton"),
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
+  idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
+  closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
+  idrSummaryHead: document.querySelector("#idrSummaryHead"),
+  idrSummaryBody: document.querySelector("#idrSummaryBody"),
+  idrSummaryNotice: document.querySelector("#idrSummaryNotice"),
   closeMasterlistSummaryButton: document.querySelector("#closeMasterlistSummaryButton"),
   masterlistAttritionButton: document.querySelector("#masterlistAttritionButton"),
   masterlistAttritionView: document.querySelector("#masterlistAttritionView"),
@@ -1132,6 +1177,7 @@ els.mikaUploadDialog.addEventListener("cancel", (event) => {
   if (state.savingMikaUpload) event.preventDefault();
 });
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
+els.idrSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.attendanceSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.tardinessSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.tardinessEntryDialog.addEventListener("close", applyPendingAppUpdate);
@@ -1309,8 +1355,13 @@ els.silPrintButton.addEventListener("click", () => printSilReport());
 els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
 els.tableAddButton.addEventListener("click", () => openRowDialog());
-els.idrSummaryButton.addEventListener("click", () =>
-  toast("IDR summary will be added later.")
+els.idrSummaryButton.addEventListener("click", () => {
+  if (!isIdrSheet()) return;
+  renderIdrSummary(filteredRows());
+  els.idrSummaryDialog.showModal();
+});
+els.closeIdrSummaryButton.addEventListener("click", () =>
+  els.idrSummaryDialog.close()
 );
 els.mikaUploadButton.addEventListener("click", openMikaUploadDialog);
 els.mikaUploadForm.addEventListener("submit", saveMikaUpload);
@@ -2353,7 +2404,7 @@ async function checkForAppAssetUpdates() {
 function reloadForAppUpdate() {
   if (
     els.rowDialog.open || els.mikaUploadDialog.open ||
-    els.summaryReportDialog.open ||
+    els.summaryReportDialog.open || els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -2381,7 +2432,7 @@ function applyPendingAppUpdate() {
   ) return;
   if (
     els.rowDialog.open || els.mikaUploadDialog.open ||
-    els.summaryReportDialog.open ||
+    els.summaryReportDialog.open || els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -4423,6 +4474,99 @@ async function saveMomDraftRows() {
       renderTable();
     }
   }
+}
+
+function renderIdrSummary(rows) {
+  const columns = IDR_SUMMARY_COLUMNS.map((column) => ({
+    ...column,
+    index: column.derived
+      ? -1
+      : column.aliases
+        .map((alias) =>
+          state.headers.findIndex((header) =>
+            normalizeHeader(header) === normalizeHeader(alias)
+          )
+        )
+        .find((index) => index >= 0) ?? -1,
+  }));
+  const offenseDateIndex = columns.find(({ key }) =>
+    key === "offenseDate"
+  )?.index ?? -1;
+  const missingHeaders = columns
+    .filter((column) => !column.derived && column.index < 0)
+    .map((column) => column.label);
+  const notices = [];
+  if (missingHeaders.length) {
+    notices.push(
+      `Could not find these IDR columns: ${missingHeaders.join(", ")}.`,
+    );
+  }
+  if (!rows.length) notices.push("No IDR entries match the current search.");
+  els.idrSummaryNotice.textContent = notices.join(" ");
+  els.idrSummaryNotice.classList.toggle("hidden", !notices.length);
+
+  const headerRow = document.createElement("tr");
+  columns.forEach(({ label }) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    headerRow.appendChild(cell);
+  });
+  els.idrSummaryHead.replaceChildren(headerRow);
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = columns.length;
+    cell.textContent = "No matching IDR records.";
+    row.appendChild(cell);
+    els.idrSummaryBody.replaceChildren(row);
+    return;
+  }
+
+  const body = document.createDocumentFragment();
+  rows.forEach((sourceRow) => {
+    const row = document.createElement("tr");
+    columns.forEach((column) => {
+      const cell = document.createElement("td");
+      if (column.key === "aging") {
+        cell.textContent = offenseDateIndex < 0
+          ? "N/A"
+          : getIdrAgingValue(sourceRow[offenseDateIndex]);
+      } else if (column.index >= 0) {
+        const value = sourceRow[column.index];
+        if (column.key === "offenseDate") {
+          const date = parseDashboardDate(value, value);
+          cell.textContent = date ? formatDashboardDate(date) : String(value ?? "");
+        } else {
+          cell.textContent = String(value ?? "");
+        }
+      }
+      row.appendChild(cell);
+    });
+    body.appendChild(row);
+  });
+  els.idrSummaryBody.replaceChildren(body);
+}
+
+function getIdrAgingValue(rawDate) {
+  const offenseDate = parseDashboardDate(rawDate, rawDate);
+  if (!offenseDate) return "N/A";
+  const today = new Date();
+  const todaySerial = Date.UTC(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate(),
+  );
+  const offenseDateSerial = Date.UTC(
+    offenseDate.getUTCFullYear(),
+    offenseDate.getUTCMonth(),
+    offenseDate.getUTCDate(),
+  );
+  const days = Math.max(
+    0,
+    Math.floor((todaySerial - offenseDateSerial) / 86_400_000),
+  );
+  return `${days} days`;
 }
 
 function renderSummaryReport(rows) {
