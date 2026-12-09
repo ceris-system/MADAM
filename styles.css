@@ -1340,6 +1340,15 @@ dialog.masterlist-entry-dialog #rowFields {
   gap: 0 22px;
 }
 dialog.masterlist-entry-dialog #rowFields label { min-width: 0; }
+dialog.idr-entry-dialog {
+  width: min(980px, calc(100vw - 32px));
+}
+dialog.idr-entry-dialog #rowFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 22px;
+}
+dialog.idr-entry-dialog #rowFields label { min-width: 0; }
 
 dialog.side-drawer {
   position: fixed;
@@ -1598,7 +1607,8 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
   .admin-header > .secondary-button { height: 36px; padding: 0 10px; font-size: 11px; }
   .admin-grid { grid-template-columns: 1fr; }
   .admin-card { padding: 17px; }
-  dialog.masterlist-entry-dialog #rowFields { grid-template-columns: 1fr; }
+  dialog.masterlist-entry-dialog #rowFields,
+  dialog.idr-entry-dialog #rowFields { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 900px) {

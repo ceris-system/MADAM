@@ -212,6 +212,59 @@ const tardinessEntryFields = new Set([
   "statusidr",
   "transfertoidr",
 ]);
+const idrEntryColumnAliases: Record<string, string[]> = {
+  no: ["NO", "NUMBER", "SERIAL NO"],
+  emploc: [
+    "EMPLOC",
+    "EMP LOC",
+    "EMPLOYEE LOCATION",
+    "EMPCODE",
+    "EMP CODE",
+    "EMPLOYEE CODE",
+  ],
+  fullname: ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
+  area: [
+    "AREA",
+    "AREA ASSIGNMENT",
+    "AREA ASSIGNMENT/SECTION",
+    "SECTION",
+    "SECTION-BLDG",
+    "SECTION/BLDG",
+  ],
+  position: ["POSITION"],
+  offensedate: ["OFFENSE/INCIDENT DATE", "OFFENSE DATE", "INCIDENT DATE"],
+  month: ["MONTH"],
+  noofinfractioncommitted: [
+    "NO. OF INFRACTION COMMITTED",
+    "NO OF INFRACTION COMMITTED",
+    "NO. OF INFRACTIONS COMMITTED",
+    "NUMBER OF INFRACTIONS COMMITTED",
+  ],
+  articleviolation: ["ARTICLE VIOLATION"],
+  infractions: ["INFRACTIONS"],
+  casedetail: ["CASE DETAIL"],
+  casesubdetail: ["CASE SUB DETAIL", "CASE SUB-DETAIL", "CASE SUBDETAIL"],
+  disciplinaryaction: ["DISCIPLINARY ACTION"],
+  datenoticeexplainissued: [
+    "DATE NOTICE TO EXPLAIN (NTE) ISSUED",
+    "DATE NOTICE TO EXPLAIN NTE ISSUED",
+    "DATE OF NOTICE TO EXPLAIN ISSUED",
+    "DATE NTE ISSUED",
+  ],
+  dateofnoticedecision: [
+    "DATE OF NOTICE OF DECISION",
+    "DATE NOTICE OF DECISION",
+  ],
+  sectionheadapproveddateofsuspension: [
+    "SECTION HEAD APPROVED DATE OF SUSPENSION",
+    "SECTION HEAD APPROVED SUSPENSION DATE",
+  ],
+  status: ["STATUS"],
+  remarks: ["REMARKS"],
+};
+const idrEntryFields = new Set(
+  Object.keys(idrEntryColumnAliases).filter((field) => field !== "no"),
+);
 const absentEntryFields = new Set([
   "week",
   "date",
@@ -727,6 +780,35 @@ function findTardinessHeader(
     `The monitoring sheet needs unique ${
       Object.values(columnAliases).map((aliases) => aliases[0]).join(", ")
     } columns.`,
+  );
+}
+
+function findIdrHeader(values: unknown[][]): {
+  headerRowNumber: number;
+  columnIndexes: Record<string, number>;
+} {
+  for (let rowIndex = 0; rowIndex < Math.min(values.length, 50); rowIndex++) {
+    const row = values[rowIndex] || [];
+    const columnIndexes: Record<string, number> = {};
+    let hasAllColumns = true;
+    for (const [field, aliases] of Object.entries(idrEntryColumnAliases)) {
+      const normalizedAliases = new Set(aliases.map(normalizeHeader));
+      const matches = row.flatMap((header, index) =>
+        normalizedAliases.has(normalizeHeader(header)) ? [index] : []
+      );
+      if (matches.length !== 1) {
+        hasAllColumns = false;
+        break;
+      }
+      columnIndexes[field] = matches[0];
+    }
+    if (hasAllColumns) {
+      return { headerRowNumber: rowIndex + 1, columnIndexes };
+    }
+  }
+  throw new HttpError(
+    400,
+    "The IDR sheet must have one unique column for each new-entry field.",
   );
 }
 
@@ -1692,6 +1774,7 @@ Deno.serve(async (request: Request) => {
         "tardinessRowUpdate",
         "tardinessRowAppend",
         "absentRowAppend",
+        "idrRowAppend",
         "momCellUpdate",
         "momAppend",
         "momAdvance",
@@ -1794,6 +1877,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Employee lookup is not available in this dashboard.",
+      );
+    }
+    if (
+      action === "idrRowAppend" &&
+      normalizeHeader(assignment.category) !== "dashboard5"
+    ) {
+      throw new HttpError(
+        403,
+        "IDR entries can only be added in the INCIDENT DEVIATION REPORT dashboard.",
       );
     }
     if (
@@ -3362,6 +3454,153 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ updated: true, rowNumber, lateRange });
     }
 
+    if (action === "idrRowAppend") {
+      if (normalizeHeader(sheetName) !== "idr") {
+        throw new HttpError(
+          403,
+          "IDR entries can only be added to the IDR sheet.",
+        );
+      }
+      const changes = parseChanges(body.changes, idrEntryFields);
+      const changesByField = new Map(
+        changes.map(({ field, value }) => [field, value]),
+      );
+      const missingFields = [
+        ["emploc", "EMPLOC"],
+        ["fullname", "FULL NAME"],
+        ["offensedate", "OFFENSE/INCIDENT DATE"],
+      ]
+        .filter(([field]) => !changesByField.get(field)?.trim())
+        .map(([, label]) => label);
+      if (missingFields.length) {
+        throw new HttpError(
+          400,
+          `Complete the required fields: ${missingFields.join(", ")}.`,
+        );
+      }
+
+      const dateFields = [
+        "offensedate",
+        "datenoticeexplainissued",
+        "dateofnoticedecision",
+        "sectionheadapproveddateofsuspension",
+      ];
+      const dateSerials = new Map<string, number>();
+      dateFields.forEach((field) => {
+        const value = changesByField.get(field) || "";
+        if (value) {
+          dateSerials.set(
+            field,
+            googleDateSerial(value, `Enter a valid ${field} date.`),
+          );
+        }
+      });
+      const infractionCount = changesByField.get(
+        "noofinfractioncommitted",
+      ) || "";
+      if (
+        infractionCount &&
+        (!/^\d+$/.test(infractionCount) ||
+          !Number.isSafeInteger(Number(infractionCount)))
+      ) {
+        throw new HttpError(
+          400,
+          "No. of Infraction Committed must be a whole number.",
+        );
+      }
+
+      const valuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(sheetName, "A1:ZZ10000")
+        }`,
+      );
+      const values = Array.isArray(valuesResult.values)
+        ? valuesResult.values as unknown[][]
+        : [];
+      const idrTable = findIdrHeader(values);
+      if (idrTable.headerRowNumber > 8) {
+        throw new HttpError(
+          400,
+          "The IDR header must be within rows 1–8 so new entries can begin at row 10.",
+        );
+      }
+      const rowIndex = Math.max(values.length, idrTable.headerRowNumber + 1, 9);
+      if (rowIndex >= 10000) {
+        throw new HttpError(
+          400,
+          "The IDR sheet has reached the 10,000-row entry limit.",
+        );
+      }
+      const rowCount = sheet.gridProperties?.rowCount;
+      if (typeof rowCount !== "number" || rowCount < 1) {
+        throw new HttpError(500, "Could not determine the IDR sheet row count.");
+      }
+      const nextNumber = values.slice(9).filter((row) =>
+        String(row[idrTable.columnIndexes.emploc] ?? "").trim()
+      ).length + 1;
+      const offenseDate = changesByField.get("offensedate") || "";
+      const month = tardinessMonthNames[Number(offenseDate.slice(5, 7)) - 1];
+      const updates = [
+        { field: "no", value: String(nextNumber) },
+        ...changes.filter(({ field }) => field !== "month"),
+        { field: "month", value: month },
+      ];
+      const requests: Record<string, unknown>[] = [];
+      if (rowIndex >= rowCount) {
+        requests.push({
+          appendDimension: {
+            sheetId: sheet.sheetId,
+            dimension: "ROWS",
+            length: rowIndex - rowCount + 1,
+          },
+        });
+      }
+      for (const { field, value } of updates) {
+        const isDateField = dateFields.includes(field);
+        const dateSerial = dateSerials.get(field);
+        const isNumberField = field === "no" ||
+          (field === "noofinfractioncommitted" && Boolean(value));
+        const cellData = isDateField && dateSerial !== undefined
+          ? {
+            userEnteredValue: { numberValue: dateSerial },
+            userEnteredFormat: {
+              numberFormat: {
+                type: "DATE",
+                pattern: dashboardDateNumberFormat,
+              },
+            },
+          }
+          : isNumberField
+          ? { userEnteredValue: { numberValue: Number(value) } }
+          : value
+          ? { userEnteredValue: { stringValue: value } }
+          : {};
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: idrTable.columnIndexes[field],
+              endColumnIndex: idrTable.columnIndexes[field] + 1,
+            },
+            rows: [{ values: [cellData] }],
+            fields: isDateField
+              ? "userEnteredValue,userEnteredFormat.numberFormat"
+              : "userEnteredValue",
+          },
+        });
+      }
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({ added: true, rowNumber: rowIndex + 1 });
+    }
+
     if (action === "tardinessRowAppend" || action === "absentRowAppend") {
       const isAbsentEntry = action === "absentRowAppend";
       const dashboardDropdownOptions = await getDashboardDropdownOptions(
@@ -3991,6 +4230,51 @@ Deno.serve(async (request: Request) => {
         });
         rangeSuffix =
           `A1:${spreadsheetColumnName(lastUsedColumnIndex)}10000`;
+      }
+      if (
+        normalizeHeader(assignment.category) === "dashboard5" &&
+        normalizeHeader(sheetName) === "idr"
+      ) {
+        const headerRange = sheetRange(sheetName, "A1:Z8");
+        const dataRange = sheetRange(sheetName, "A10:Z10000");
+        const rawQuery = new URLSearchParams({
+          valueRenderOption: "UNFORMATTED_VALUE",
+        });
+        const [headerResult, dataResult, rawHeaderResult, rawDataResult] =
+          await Promise.all([
+            googleApi(
+              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${headerRange}`,
+            ),
+            googleApi(
+              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${dataRange}`,
+            ),
+            googleApi(
+              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${headerRange}?${rawQuery}`,
+            ),
+            googleApi(
+              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${dataRange}?${rawQuery}`,
+            ),
+          ]);
+        const firstEightRows = (values: unknown): unknown[][] => {
+          const rows = Array.isArray(values) ? values as unknown[][] : [];
+          const prefix = rows.slice(0, 8);
+          while (prefix.length < 8) prefix.push([]);
+          return prefix;
+        };
+        const remainingRows = (values: unknown): unknown[][] =>
+          Array.isArray(values) ? values as unknown[][] : [];
+        return jsonResponse({
+          values: [
+            ...firstEightRows(headerResult.values),
+            [],
+            ...remainingRows(dataResult.values),
+          ],
+          rawValues: [
+            ...firstEightRows(rawHeaderResult.values),
+            [],
+            ...remainingRows(rawDataResult.values),
+          ],
+        });
       }
       const range = sheetRange(sheetName, rangeSuffix);
       const masterlistTemplateName = normalizeHeader(assignment.category) === "masterlist"

@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v184",
-  "./styles.css?v=pwa-v92",
+  "./app.js?v=pwa-v187",
+  "./styles.css?v=pwa-v94",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -344,6 +344,149 @@ const TARDINESS_SUMMARY_COLUMNS = [
   { label: "FULL NAME", aliases: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"] },
   { label: "SECTION-BLDG", aliases: ["SECTION BLDG", "SECTION/BLDG", "SECTION-BLDG"] },
   { label: "POSITION", aliases: ["POSITION"] }
+];
+const IDR_TABLE_COLUMNS = [
+  { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
+  {
+    label: "EMPLOC",
+    aliases: [
+      "EMPLOC",
+      "EMP LOC",
+      "EMPLOYEE LOCATION",
+      "EMPCODE",
+      "EMP CODE",
+      "EMPLOYEE CODE",
+    ],
+  },
+  {
+    label: "FULL NAME",
+    aliases: ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
+  },
+  {
+    label: "AREA",
+    aliases: [
+      "AREA",
+      "AREA ASSIGNMENT",
+      "AREA ASSIGNMENT/SECTION",
+      "SECTION",
+      "SECTION-BLDG",
+      "SECTION/BLDG",
+    ],
+  },
+  { label: "POSITION", aliases: ["POSITION"] },
+];
+const IDR_ENTRY_FIELDS = [
+  {
+    field: "emploc",
+    label: "Emploc",
+    aliases: [
+      "EMPLOC",
+      "EMP LOC",
+      "EMPLOYEE LOCATION",
+      "EMPCODE",
+      "EMP CODE",
+      "EMPLOYEE CODE",
+    ],
+    required: true,
+  },
+  {
+    field: "fullname",
+    label: "Full Name",
+    aliases: ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
+    required: true,
+  },
+  {
+    field: "area",
+    label: "Area",
+    aliases: [
+      "AREA",
+      "AREA ASSIGNMENT",
+      "AREA ASSIGNMENT/SECTION",
+      "SECTION",
+      "SECTION-BLDG",
+      "SECTION/BLDG",
+    ],
+  },
+  { field: "position", label: "Position", aliases: ["POSITION"] },
+  {
+    field: "offensedate",
+    label: "Offense/Incident Date",
+    aliases: ["OFFENSE/INCIDENT DATE", "OFFENSE DATE", "INCIDENT DATE"],
+    type: "date",
+    required: true,
+  },
+  { field: "month", label: "Month", aliases: ["MONTH"], type: "month" },
+  {
+    field: "noofinfractioncommitted",
+    label: "No. of Infraction Committed",
+    aliases: [
+      "NO. OF INFRACTION COMMITTED",
+      "NO OF INFRACTION COMMITTED",
+      "NO. OF INFRACTIONS COMMITTED",
+      "NUMBER OF INFRACTIONS COMMITTED",
+    ],
+    type: "number",
+  },
+  {
+    field: "articleviolation",
+    label: "Article Violation",
+    aliases: ["ARTICLE VIOLATION"],
+  },
+  { field: "infractions", label: "Infractions", aliases: ["INFRACTIONS"] },
+  { field: "casedetail", label: "Case Detail", aliases: ["CASE DETAIL"], type: "textarea" },
+  {
+    field: "casesubdetail",
+    label: "Case Sub Detail",
+    aliases: ["CASE SUB DETAIL", "CASE SUB-DETAIL", "CASE SUBDETAIL"],
+    type: "textarea",
+  },
+  {
+    field: "disciplinaryaction",
+    label: "Disciplinary Action",
+    aliases: ["DISCIPLINARY ACTION"],
+  },
+  {
+    field: "datenoticeexplainissued",
+    label: "Date Notice to Explain (NTE) Issued",
+    aliases: [
+      "DATE NOTICE TO EXPLAIN (NTE) ISSUED",
+      "DATE NOTICE TO EXPLAIN NTE ISSUED",
+      "DATE OF NOTICE TO EXPLAIN ISSUED",
+      "DATE NTE ISSUED",
+    ],
+    type: "date",
+  },
+  {
+    field: "dateofnoticedecision",
+    label: "Date of Notice of Decision",
+    aliases: ["DATE OF NOTICE OF DECISION", "DATE NOTICE OF DECISION"],
+    type: "date",
+  },
+  {
+    field: "sectionheadapproveddateofsuspension",
+    label: "Section Head Approved Date of Suspension",
+    aliases: [
+      "SECTION HEAD APPROVED DATE OF SUSPENSION",
+      "SECTION HEAD APPROVED SUSPENSION DATE",
+    ],
+    type: "date",
+  },
+  { field: "status", label: "Status", aliases: ["STATUS"] },
+  { field: "remarks", label: "Remarks", aliases: ["REMARKS"], type: "textarea" },
+];
+const IDR_MONTH_NAMES = [
+  "JANUARY",
+  "FEBRUARY",
+  "MARCH",
+  "APRIL",
+  "MAY",
+  "JUNE",
+  "JULY",
+  "AUGUST",
+  "SEPTEMBER",
+  "OCTOBER",
+  "NOVEMBER",
+  "DECEMBER",
 ];
 const TARDINESS_EDITABLE_FIELDS = [
   { field: "timein", label: "TIME IN", aliases: ["TIME IN"] },
@@ -1163,10 +1306,11 @@ function updateDashboardView(dashboard) {
 function updateCrudControls() {
   const canEdit = canEditManningRows();
   const canAddMasterlist = isMasterlistTemplateSheet();
+  const canAddIdr = isIdrSheet();
   const isManningTable = isManningSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
-  const canAddRow = canEdit || canAddMasterlist;
+  const canAddRow = canEdit || canAddMasterlist || canAddIdr;
   const usesSummaryToolbar = canAddMasterlist || isManningTable;
   els.tableToolbar.classList.toggle(
     "summary-toolbar-layout",
@@ -1185,7 +1329,9 @@ function updateCrudControls() {
     );
   }
   els.tableAddButton.classList.toggle("hidden", !canAddRow);
-  els.tableAddButton.textContent = canAddMasterlist ? "ADD NEW ENTRY" : "+ Add row";
+  els.tableAddButton.textContent = canAddMasterlist || canAddIdr
+    ? "ADD NEW ENTRY"
+    : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
   els.mikaUploadButton.classList.toggle("hidden", !canAddMasterlist);
   els.mikaUploadButton.disabled =
@@ -1494,6 +1640,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     if (state.headerRowNumber) {
       values.slice(state.headerRowNumber).forEach((row, index) => {
         const rowNumber = state.headerRowNumber + index + 1;
+        if (isIdrSheet() && rowNumber === 9) return;
         if (rowNumber === attendanceSubheaderRowNumber) return;
         if (isMom && isMomCurrentMeetingMarkerRow(row)) {
           state.momCurrentMeetingStartRowNumber = rowNumber;
@@ -3235,7 +3382,8 @@ function renderTable() {
   els.searchInput.disabled = false;
   updateCrudControls();
   const canEdit = canEditManningRows();
-  const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard();
+  const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard() ||
+    isIdrSheet();
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
   const attendanceDateGroups = isAttendanceGroupedDateSheet()
@@ -5027,6 +5175,7 @@ async function saveMikaUpload(event) {
 
 async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   const isMasterlist = isMasterlistTemplateSheet();
+  const isIdrEntry = isIdrSheet() && rowIndex === null;
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
   const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
   const isEditing = Number.isInteger(rowIndex);
@@ -5038,9 +5187,10 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     !canEditManningRows() &&
     !isMasterlistEntry &&
     !isMasterlistEdit &&
-    !isMasterlistInactiveEdit
+    !isMasterlistInactiveEdit &&
+    !isIdrEntry
   ) {
-    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, or MASTERLIST TEMPLATE sheet.");
+    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, MASTERLIST TEMPLATE, or IDR sheet.");
     return;
   }
   if (!state.headers.length || state.openingRow || state.savingRow) {
@@ -5050,10 +5200,12 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   const row = isEditing ? state.rows[rowIndex] : [];
   if (isEditing && !row) return;
 
-  const empCodeColumns = state.headers
-    .map((header, index) => normalizeHeader(header) === "empcode" ? index : -1)
-    .filter((index) => index >= 0);
-  if (empCodeColumns.length !== 1) {
+  const empCodeColumns = isIdrEntry
+    ? []
+    : state.headers
+      .map((header, index) => normalizeHeader(header) === "empcode" ? index : -1)
+      .filter((index) => index >= 0);
+  if (!isIdrEntry && empCodeColumns.length !== 1) {
     toast(isMasterlist
       ? "The MASTERLIST TEMPLATE sheet must contain exactly one EMPCODE column."
       : isPlantillaAttendanceReliever
@@ -5061,7 +5213,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       : "The MANNING tab must contain exactly one EMPCODE column.");
     return;
   }
-  const empCodeIndex = empCodeColumns[0];
+  const empCodeIndex = empCodeColumns[0] ?? -1;
   const empCode = isEditing ? String(row[empCodeIndex] ?? "").trim() : "";
   if (isEditing && !empCode) {
     toast("This row has no EMPCODE. Refresh the table and try again.");
@@ -5079,6 +5231,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   state.openingRow = true;
   updateCrudControls();
   els.rowDialog.classList.toggle("masterlist-entry-dialog", isMasterlist);
+  els.rowDialog.classList.toggle("idr-entry-dialog", isIdrEntry);
   els.rowAddHeader.classList.toggle("hidden", isEditing);
   els.rowEditHeader.classList.toggle("hidden", !isEditing);
   els.rowDialogTitle.textContent = isEditing
@@ -5088,6 +5241,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       ? "Edit Masterlist entry"
       : "Edit employee"
     : isMasterlistEntry
+    ? "Add new entry"
+    : isIdrEntry
     ? "Add new entry"
     : "Add employee";
   if (isEditing) {
@@ -5104,10 +5259,12 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   }
   els.rowHelp.textContent = !isEditing && isMasterlistEntry
     ? "Fill in the employee fields below."
+    : isIdrEntry
+    ? "Month is filled from the offense/incident date."
     : "";
   els.saveRowButton.textContent = isEditing
     ? "Save changes"
-    : isMasterlistEntry
+    : isMasterlistEntry || isIdrEntry
     ? "Add entry"
     : "Add employee";
   els.saveRowButton.disabled = true;
@@ -5134,6 +5291,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
         areaAssignments: state.manningReferenceAreaOptions,
         positions: state.manningReferencePositionOptions,
       };
+    } else if (isIdrEntry) {
+      renderIdrEntryFields(headers);
     } else if (
       (!isEditing && !isPlantillaCrossTraining)
     ) {
@@ -5180,7 +5339,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       renderPlantillaCrossTrainingFields(formRow, isEditing);
     } else if (isPlantillaAttendanceReliever) {
       renderPlantillaAttendanceRelieverFields(row, isEditing, options);
-    } else {
+    } else if (!isIdrEntry) {
       renderEmployeeFields(row, rawRow, options, isEditing, headers, masterlistMode);
     }
     els.rowMessage.textContent = "";
@@ -5198,6 +5357,67 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     state.openingRow = false;
     updateCrudControls();
   }
+}
+
+function renderIdrEntryFields(headers = state.headers) {
+  const fieldControls = new Map();
+  IDR_ENTRY_FIELDS.forEach((field) => {
+    const index = field.aliases
+      .map((alias) =>
+        headers.findIndex((header) =>
+          normalizeHeader(header) === normalizeHeader(alias)
+        )
+      )
+      .find((match) => match >= 0) ?? -1;
+    if (index < 0) {
+      throw new Error(`The IDR sheet is missing the "${field.label}" column.`);
+    }
+
+    const label = document.createElement("label");
+    label.textContent = field.label;
+    let control;
+    if (field.type === "textarea") {
+      control = document.createElement("textarea");
+      control.rows = 3;
+      control.maxLength = 5000;
+    } else {
+      control = document.createElement("input");
+      control.type = field.type === "date"
+        ? "date"
+        : field.type === "number"
+        ? "number"
+        : "text";
+      if (field.type === "number") {
+        control.min = "0";
+        control.step = "1";
+      }
+      if (field.type === "month") {
+        control.readOnly = true;
+        control.setAttribute("aria-readonly", "true");
+      } else if (field.type !== "date") {
+        control.maxLength = 5000;
+      }
+    }
+    control.autocomplete = "off";
+    control.name = `idr-${field.field}`;
+    control.dataset.field = field.field;
+    control.dataset.originalValue = "";
+    control.required = Boolean(field.required);
+    label.appendChild(
+      control instanceof HTMLInputElement && control.type === "date"
+        ? attachFormattedDatePicker(control, field.label)
+        : control,
+    );
+    els.rowFields.appendChild(label);
+    fieldControls.set(field.field, control);
+  });
+
+  const offenseDate = fieldControls.get("offensedate");
+  const month = fieldControls.get("month");
+  offenseDate.addEventListener("input", () => {
+    const monthNumber = Number(offenseDate.value.slice(5, 7));
+    month.value = IDR_MONTH_NAMES[monthNumber - 1] || "";
+  });
 }
 
 function renderEmployeeFields(
@@ -6309,6 +6529,7 @@ function createUtcDate(year, month, day) {
 async function saveRow(event) {
   event.preventDefault();
   const isMasterlist = isMasterlistTemplateSheet();
+  const isIdrEntry = isIdrSheet() && state.editingEmpCode === null;
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
   const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
   const isMasterlistEntry = isMasterlist && state.editingEmpCode === null;
@@ -6319,11 +6540,12 @@ async function saveRow(event) {
     !isMasterlistInactiveEdit;
   if (
     !canEditManningRows() &&
+    !isIdrEntry &&
     !isMasterlistEntry &&
     !isMasterlistEdit &&
     !isMasterlistInactiveEdit
   ) {
-    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, or MASTERLIST TEMPLATE sheet.");
+    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, MASTERLIST TEMPLATE, or IDR sheet.");
     return;
   }
   if (state.savingRow) return;
@@ -6331,12 +6553,28 @@ async function saveRow(event) {
   const controls = Array.from(els.rowFields.querySelectorAll("[data-field]"));
   const isEditing = state.editingEmpCode !== null;
   const empCodeControl = controls.find((control) => control.dataset.field === "empcode");
-  if (!isEditing && !empCodeControl?.value.trim()) {
+  if (!isEditing && !isIdrEntry && !empCodeControl?.value.trim()) {
     els.rowMessage.textContent = "Enter an EMPCODE before saving.";
     els.rowMessage.classList.add("error");
     return;
   }
-  if (!isEditing && duplicateEmployeeCodeExists(empCodeControl.value)) {
+  if (
+    isIdrEntry &&
+    ["emploc", "fullname", "offensedate"].some((field) =>
+      !controls.find((control) => control.dataset.field === field)?.value.trim()
+    )
+  ) {
+    els.rowMessage.textContent =
+      "Enter Emploc, Full Name, and Offense/Incident Date before adding the entry.";
+    els.rowMessage.classList.add("error");
+    els.rowMessage.classList.remove("hidden");
+    return;
+  }
+  if (
+    !isEditing &&
+    !isIdrEntry &&
+    duplicateEmployeeCodeExists(empCodeControl.value)
+  ) {
     showDuplicateEmployeeCodeNotice(empCodeControl, empCodeControl.value);
     return;
   }
@@ -6394,7 +6632,9 @@ async function saveRow(event) {
   els.rowMessage.textContent = "";
   els.rowMessage.classList.remove("error");
   try {
-    const action = isPlantillaCrossTraining
+    const action = isIdrEntry
+      ? "idrRowAppend"
+      : isPlantillaCrossTraining
       ? isEditing
         ? "plantillaRowUpdate"
         : "plantillaRowAppend"
@@ -6452,6 +6692,10 @@ async function saveRow(event) {
         `Row updated, but not transferred. Complete: ${result.transferRequirements.join(", ")}.`,
         "Not transferred",
       );
+    } else if (isIdrEntry) {
+      toast(refreshed
+        ? "IDR entry added."
+        : "IDR entry saved, but the table could not be refreshed.");
     } else if (!isMasterlistEdit) {
       toast(refreshed
         ? (isEditing
@@ -6475,7 +6719,7 @@ async function saveRow(event) {
     els.saveRowButton.disabled = false;
     els.saveRowButton.textContent = state.editingEmpCode !== null
       ? "Save changes"
-      : isMasterlistTemplateSheet()
+      : isMasterlistTemplateSheet() || isIdrSheet()
       ? "Add entry"
       : "Add employee";
     applyPendingAppUpdate();
@@ -7078,6 +7322,11 @@ function getEmployeeSummaryColumns() {
 }
 
 function getVisibleColumns() {
+  if (isIdrSheet()) {
+    return getMappedColumns(IDR_TABLE_COLUMNS).filter((column) =>
+      column.index >= 0
+    );
+  }
   if (isSilMasterlistSheet() || isReportsSilSheet()) {
     return getSilColumns().filter((column) => column.index >= 0);
   }
@@ -7386,6 +7635,12 @@ function isTardinessSummaryDashboard() {
   );
 }
 
+function isIdrSheet() {
+  return dashboardKey(state.activeDashboard).replace(/\s/g, "") ===
+      "dashboard5" &&
+    normalizeHeader(state.sheetName) === "idr";
+}
+
 function isAbsentMonitoringDashboard() {
   return dashboardKey(state.activeDashboard) === "dashboard 3";
 }
@@ -7412,7 +7667,8 @@ function getPlantillaDetailsCutoffIndex() {
 
 function openDetailsDrawer(rowIndex) {
   const isTardinessSummary = isTardinessSummaryDashboard();
-  if (!isEmployeeSummarySheet() && !isTardinessSummary) return;
+  const isIdr = isIdrSheet();
+  if (!isEmployeeSummarySheet() && !isTardinessSummary && !isIdr) return;
   const row = state.rows[rowIndex];
   if (!row) return;
 
@@ -7424,28 +7680,40 @@ function openDetailsDrawer(rowIndex) {
   const tardinessColumns = isTardinessSummary
     ? getTardinessSummaryColumns()
     : [];
+  const idrColumns = isIdr ? getMappedColumns(IDR_TABLE_COLUMNS) : [];
   const fullNameIndex = isTardinessSummary
     ? tardinessColumns.find((column) => column.label === "FULL NAME")?.index ?? -1
+    : isIdr
+    ? idrColumns.find((column) => column.label === "FULL NAME")?.index ?? -1
     : masterlistColumns.find((column) => column.label === "FULL NAME")?.index
       ?? state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
   const employeeCodeIndex = isTardinessSummary
     ? tardinessColumns.find((column) => column.label === "EMPCODE")?.index ?? -1
+    : isIdr
+    ? idrColumns.find((column) => column.label === "EMPLOC")?.index ?? -1
     : masterlistColumns.find((column) => column.label === "EMPCODE")?.index
       ?? state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
   const fullName = fullNameIndex >= 0 && row[fullNameIndex] ? String(row[fullNameIndex]) : "";
   els.detailsTitle.textContent = fullName ||
     (isTardinessSummary
       ? `${getMonitoringLabel()} record`
+      : isIdr
+      ? "IDR record"
       : "Employee details");
   const initials = fullName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
   els.detailsAvatar.textContent = initials || "?";
+  document.querySelector("#detailsDrawer .eyebrow").textContent = isIdr
+    ? "Incident record"
+    : "Employee record";
   els.detailsSubtitle.textContent = employeeCodeIndex >= 0 && row[employeeCodeIndex]
-    ? `Employee code: ${row[employeeCodeIndex]}`
+    ? `${isIdr ? "EMPLOC" : "Employee code"}: ${row[employeeCodeIndex]}`
     : "";
   document.querySelector("#detailsSectionTitle").textContent = isMasterlistDashboard()
     ? "View details"
     : isTardinessSummary
     ? `${getMonitoringLabel()} details`
+    : isIdr
+    ? "Incident details"
     : "Personal details";
   els.detailsFields.innerHTML = "";
 
@@ -7453,6 +7721,10 @@ function openDetailsDrawer(rowIndex) {
     ? new Set(MASTERLIST_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
     : isTardinessSummary
     ? new Set(TARDINESS_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
+    : isIdr
+    ? new Set(IDR_TABLE_COLUMNS.flatMap(({ aliases }) =>
+      aliases.map(normalizeHeader)
+    ))
     : new Set(["empcode", "fullname", "lastday", "transferstatus"]);
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
   const detailsCutoffIndex = getPlantillaDetailsCutoffIndex();
