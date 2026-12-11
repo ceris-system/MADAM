@@ -1305,6 +1305,24 @@ function masterlistDateSerial(value: string): number {
   return (date.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000;
 }
 
+function masterlistSixMonthCutoffSerial(today: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today);
+  if (!match) throw new HttpError(400, "Enter a valid current date.");
+  masterlistDateSerial(today);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const cutoffMonth = new Date(Date.UTC(year, month - 1 - 6, 1));
+  const cutoffYear = cutoffMonth.getUTCFullYear();
+  const cutoffMonthIndex = cutoffMonth.getUTCMonth();
+  const cutoffDay = Math.min(
+    day,
+    new Date(Date.UTC(cutoffYear, cutoffMonthIndex + 1, 0)).getUTCDate(),
+  );
+  return (Date.UTC(cutoffYear, cutoffMonthIndex, cutoffDay) -
+    Date.UTC(1899, 11, 30)) / 86_400_000;
+}
+
 function isMasterlistDateField(field: string): boolean {
   return field.includes("date") ||
     ["birthday", "birthdate", "dob", "dbirth", "dreg", "lastday"].includes(field);
@@ -1784,6 +1802,7 @@ Deno.serve(async (request: Request) => {
         "momAdvance",
         "tardinessEmployeeLookup",
         "masterlistFields",
+        "masterlistRegularize",
         "masterlistRowAppend",
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
@@ -1917,6 +1936,7 @@ Deno.serve(async (request: Request) => {
     if (
       [
         "masterlistFields",
+        "masterlistRegularize",
         "masterlistRowAppend",
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
@@ -1988,6 +2008,7 @@ Deno.serve(async (request: Request) => {
     if (
       [
         "masterlistFields",
+        "masterlistRegularize",
         "masterlistRowAppend",
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
@@ -2562,6 +2583,7 @@ Deno.serve(async (request: Request) => {
     if (
       [
         "masterlistFields",
+        "masterlistRegularize",
         "masterlistRowAppend",
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
@@ -2575,6 +2597,72 @@ Deno.serve(async (request: Request) => {
       const headerIndexes = getMasterlistHeaderIndexes(table.headers);
       if (action === "masterlistFields") {
         return jsonResponse({ headers: table.headers });
+      }
+
+      if (action === "masterlistRegularize") {
+        const today = typeof body.today === "string" ? body.today : "";
+        const cutoffSerial = masterlistSixMonthCutoffSerial(today);
+        const findColumn = (aliases: string[], label: string) => {
+          const matches = table.headers.flatMap((header, index) =>
+            aliases.includes(normalizeHeader(header)) ? [index] : []
+          );
+          if (matches.length !== 1) {
+            throw new HttpError(
+              400,
+              `The MASTERLIST TEMPLATE sheet must contain exactly one ${label} column.`,
+            );
+          }
+          return matches[0];
+        };
+        const hireDateColumn = findColumn(
+          ["datehired", "dateofhire", "hiringdate"],
+          "DATE HIRED",
+        );
+        const statusColumn = findColumn(
+          ["empstatus", "employeestatus", "employmentstatus", "status"],
+          "EMP STATUS",
+        );
+        const requests: Record<string, unknown>[] = [];
+        for (
+          let rowIndex = table.headerRowIndex + 1;
+          rowIndex < table.values.length;
+          rowIndex++
+        ) {
+          const row = table.values[rowIndex] || [];
+          if (!String(row[table.empCodeColumnIndex] ?? "").trim()) continue;
+          const hireDateSerial = attendanceHeaderDateSerial(row[hireDateColumn]);
+          if (
+            hireDateSerial === null ||
+            hireDateSerial > cutoffSerial ||
+            String(row[statusColumn] ?? "").trim() === "REGULAR"
+          ) {
+            continue;
+          }
+          requests.push({
+            updateCells: {
+              range: {
+                sheetId: sheet.sheetId,
+                startRowIndex: rowIndex,
+                endRowIndex: rowIndex + 1,
+                startColumnIndex: statusColumn,
+                endColumnIndex: statusColumn + 1,
+              },
+              rows: [{
+                values: [{ userEnteredValue: { stringValue: "REGULAR" } }],
+              }],
+              fields: "userEnteredValue",
+            },
+          });
+        }
+        if (!requests.length) return jsonResponse({ updatedRows: 0 });
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({ requests }),
+          },
+        );
+        return jsonResponse({ updatedRows: requests.length });
       }
 
       if (action === "masterlistRowAppend") {

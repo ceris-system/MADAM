@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v199",
+  "./app.js?v=pwa-v201",
   "./styles.css?v=pwa-v103",
   "./login-background.svg",
   "./login.html",
@@ -1905,6 +1905,16 @@ async function selectSheet(name, dataLoadId) {
 async function loadSheetData(dataLoadId = state.dataLoadId) {
   if (!state.spreadsheetId || !state.sheetName) return false;
   try {
+    if (isMasterlistTemplateSheet()) {
+      const now = new Date();
+      const today = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-");
+      await api("masterlistRegularize", { sheetName: state.sheetName, today });
+      if (dataLoadId !== state.dataLoadId) return false;
+    }
     if (dashboardKey(state.activeDashboard) === "dashboard 1") {
       const now = new Date();
       const today = [
@@ -7801,13 +7811,29 @@ function loadAttendanceSummary() {
 function updateAttendanceDateDefaults() {
   if (!isAttendanceDashboard()) return;
   if (els.attendanceFromDate.value && els.attendanceToDate.value) return;
-  const fromDate = new Date();
-  fromDate.setHours(0, 0, 0, 0);
-  const toDate = new Date(fromDate);
-  toDate.setDate(toDate.getDate() + 6);
+  const today = new Date();
+  let fromDate = new Date(Date.UTC(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate(),
+  ));
+  let toDate = new Date(fromDate);
+  toDate.setUTCDate(toDate.getUTCDate() + 6);
+  const sortedDates = [...new Set(
+    getAttendanceDateColumns().map(({ date }) => date.getTime()),
+  )].map((time) => new Date(time)).sort((first, second) => first - second);
+  const hasAvailableDatesInRange = sortedDates.some((date) =>
+    date >= fromDate && date <= toDate
+  );
+  if (sortedDates.length && !hasAvailableDatesInRange) {
+    fromDate = sortedDates.find((date) => date >= fromDate) ||
+      sortedDates[sortedDates.length - 1];
+    toDate = new Date(fromDate);
+    toDate.setUTCDate(toDate.getUTCDate() + 6);
+  }
   const formatInputDate = (date) => {
     const pad = (part) => String(part).padStart(2, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
   };
   els.attendanceFromDate.value = formatInputDate(fromDate);
   els.attendanceToDate.value = formatInputDate(toDate);
