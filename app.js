@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v202",
+  "./app.js?v=pwa-v203",
   "./styles.css?v=pwa-v103",
   "./login-background.svg",
   "./login.html",
@@ -96,8 +96,6 @@ const LEAVE_MONITORING_STATUS_OPTIONS = [
 const LEAVE_MONITORING_FIELDS = [
   { field: "empcode", label: "EMPCODE", type: "text", required: true },
   { field: "fullname", label: "FULLNAME", type: "text", required: true, readOnly: true },
-  { field: "sectionbldg", label: "SECTION BLDG", type: "text", required: true, readOnly: true },
-  { field: "position", label: "POSITION", type: "text", required: true, readOnly: true },
   { field: "leavetype", label: "LEAVE TYPE", type: "text", required: true },
   { field: "relieverby", label: "RELIEVER BY", type: "text" },
   {
@@ -108,7 +106,6 @@ const LEAVE_MONITORING_FIELDS = [
   { field: "datefiled", label: "DATE FILED", type: "date", required: true },
   { field: "leavestart", label: "LEAVE START", type: "date", required: true },
   { field: "leaveend", label: "LEAVE END", type: "date", required: true },
-  { field: "noofdays", label: "NO OF DAYS", type: "number", readOnly: true },
   { field: "approvebyint", label: "APPROVE BY (INT)", type: "text" },
   { field: "status", label: "STATUS", type: "select", required: true },
   { field: "remarks", label: "REMARKS", type: "textarea" },
@@ -3745,8 +3742,9 @@ function renderTable() {
   els.searchInput.disabled = false;
   updateCrudControls();
   const canEdit = canEditManningRows();
+  const isLeaveMonitoring = isLeaveMonitoringSheet();
   const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard() ||
-    isIdrSheet();
+    isIdrSheet() || isLeaveMonitoring;
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
   const attendanceDateGroups = isAttendanceGroupedDateSheet()
@@ -6356,19 +6354,6 @@ function renderEmployeeFields(
 
 function renderLeaveMonitoringFields(row, rawRow, isEditing) {
   const controls = new Map();
-  const serialLabel = document.createElement("label");
-  serialLabel.textContent = "NO";
-  const serialInput = document.createElement("input");
-  serialInput.type = "text";
-  serialInput.readOnly = true;
-  serialInput.value = isEditing
-    ? String(row[state.headers.findIndex((header) =>
-      normalizeHeader(header) === "no"
-    )] ?? "")
-    : "Assigned when saved";
-  serialLabel.appendChild(serialInput);
-  els.rowFields.appendChild(serialLabel);
-
   LEAVE_MONITORING_FIELDS.forEach((definition) => {
     const index = state.headers.findIndex((header) =>
       normalizeHeader(header) === normalizeHeader(definition.label)
@@ -6405,10 +6390,7 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
       control.value = definition.type === "date" && isEditing
         ? dateInputValue(rawRow[index], currentValue)
         : currentValue;
-      if (definition.type === "number") {
-        control.min = "1";
-        control.step = "1";
-      } else if (definition.type === "text") {
+      if (definition.type === "text") {
         control.maxLength = 5000;
       }
     }
@@ -6432,23 +6414,11 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
 
   const startControl = controls.get("leavestart");
   const endControl = controls.get("leaveend");
-  const dayCountControl = controls.get("noofdays");
-  const updateDayCount = () => {
+  const updateEndDateMinimum = () => {
     endControl.min = startControl.value;
-    const startDate = parseDashboardDate(startControl.value);
-    const endDate = parseDashboardDate(endControl.value);
-    dayCountControl.value = startDate && endDate &&
-        endDate.getTime() >= startDate.getTime()
-      ? String(
-        Math.floor(
-          (endDate.getTime() - startDate.getTime()) / 86_400_000,
-        ) + 1,
-      )
-      : "";
   };
-  startControl.addEventListener("change", updateDayCount);
-  endControl.addEventListener("change", updateDayCount);
-  updateDayCount();
+  startControl.addEventListener("change", updateEndDateMinimum);
+  updateEndDateMinimum();
 
   const employeeCodeControl = controls.get("empcode");
   employeeCodeControl.addEventListener("change", () => {
@@ -6462,7 +6432,7 @@ async function lookupLeaveMonitoringEmployee(employeeCodeControl, controls) {
   const isCurrentRequest = () =>
     requestId === state.leaveEmployeeLookupRequest &&
     empCode === employeeCodeControl.value.trim().toUpperCase();
-  const employeeFields = ["fullname", "sectionbldg", "position"];
+  const employeeFields = ["fullname"];
   if (!empCode) {
     employeeFields.forEach((field) => {
       controls.get(field).value = "";
@@ -6486,8 +6456,6 @@ async function lookupLeaveMonitoringEmployee(employeeCodeControl, controls) {
       throw new Error(`Employee code "${empCode}" was not found in MASTERLIST TEMPLATE.`);
     }
     controls.get("fullname").value = result.employee.fullname;
-    controls.get("sectionbldg").value = result.employee.sectionbldg;
-    controls.get("position").value = result.employee.position;
     els.rowMessage.textContent = "Employee details loaded.";
     els.rowMessage.classList.remove("error");
     els.rowMessage.classList.remove("hidden");
@@ -7493,9 +7461,6 @@ async function saveRow(event) {
   }
   const changes = controls
     .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
-    .filter((control) =>
-      !isLeaveMonitoring || control.dataset.field !== "noofdays"
-    )
     .filter((control) => !isMasterlistEntry || control.value.trim())
     .map((control) => ({
       field: control.dataset.field,
@@ -8236,6 +8201,19 @@ function getEmployeeSummaryColumns() {
 }
 
 function getVisibleColumns() {
+  if (isLeaveMonitoringSheet()) {
+    return getMappedColumns([
+      { label: "NO", aliases: ["NO"] },
+      { label: "EMPCODE", aliases: ["EMPCODE"] },
+      { label: "FULLNAME", aliases: ["FULLNAME", "FULL NAME"] },
+      { label: "SECTION BLDG", aliases: ["SECTION BLDG"] },
+      { label: "POSITION", aliases: ["POSITION"] },
+      { label: "LEAVE TYPE", aliases: ["LEAVE TYPE"] },
+      { label: "RELIEVER BY", aliases: ["RELIEVER BY"] },
+      { label: "LEAVE START", aliases: ["LEAVE START"] },
+      { label: "STATUS", aliases: ["STATUS"] },
+    ]).filter((column) => column.index >= 0);
+  }
   if (isIdrSheet()) {
     return getMappedColumns(IDR_TABLE_COLUMNS).filter((column) =>
       column.index >= 0
@@ -8587,7 +8565,13 @@ function getPlantillaDetailsCutoffIndex() {
 function openDetailsDrawer(rowIndex) {
   const isTardinessSummary = isTardinessSummaryDashboard();
   const isIdr = isIdrSheet();
-  if (!isEmployeeSummarySheet() && !isTardinessSummary && !isIdr) return;
+  const isLeaveMonitoring = isLeaveMonitoringSheet();
+  if (
+    !isEmployeeSummarySheet() &&
+    !isTardinessSummary &&
+    !isIdr &&
+    !isLeaveMonitoring
+  ) return;
   const row = state.rows[rowIndex];
   if (!row) return;
 
@@ -8623,6 +8607,8 @@ function openDetailsDrawer(rowIndex) {
   els.detailsAvatar.textContent = initials || "?";
   document.querySelector("#detailsDrawer .eyebrow").textContent = isIdr
     ? "Incident record"
+    : isLeaveMonitoring
+    ? "Leave record"
     : "Employee record";
   els.detailsSubtitle.textContent = employeeCodeIndex >= 0 && row[employeeCodeIndex]
     ? `${isIdr ? "EMPLOC" : "Employee code"}: ${row[employeeCodeIndex]}`
@@ -8633,6 +8619,8 @@ function openDetailsDrawer(rowIndex) {
     ? `${getMonitoringLabel()} details`
     : isIdr
     ? "Incident details"
+    : isLeaveMonitoring
+    ? "Leave details"
     : "Personal details";
   els.detailsFields.innerHTML = "";
 
@@ -8644,6 +8632,18 @@ function openDetailsDrawer(rowIndex) {
     ? new Set(IDR_TABLE_COLUMNS.flatMap(({ aliases }) =>
       aliases.map(normalizeHeader)
     ))
+    : isLeaveMonitoring
+    ? new Set([
+      "no",
+      "empcode",
+      "fullname",
+      "sectionbldg",
+      "position",
+      "leavetype",
+      "relieverby",
+      "leavestart",
+      "status",
+    ])
     : new Set(["empcode", "fullname", "lastday", "transferstatus"]);
   const rawRow = state.rawRows[state.rowNumbers[rowIndex] - 1] || [];
   const detailsCutoffIndex = getPlantillaDetailsCutoffIndex();

@@ -2441,26 +2441,6 @@ Deno.serve(async (request: Request) => {
         if (changesByField.has(field)) return changesByField.get(field)!;
         return String(currentRow[columnIndex(field)] ?? "").trim();
       };
-      const requiredFields = [
-        "empcode",
-        "fullname",
-        "sectionbldg",
-        "position",
-        "leavetype",
-        "datefiled",
-        "leavestart",
-        "leaveend",
-        "status",
-      ];
-      for (const field of requiredFields) {
-        if (!getValue(field)) {
-          throw new HttpError(
-            400,
-            `Enter ${leaveMonitoringHeaders[columnIndex(field)]}.`,
-          );
-        }
-      }
-
       const employeeCode = requireEmployeeCode(getValue("empcode"));
       let employeeDetails: {
         fullname: string;
@@ -2482,6 +2462,25 @@ Deno.serve(async (request: Request) => {
           employeeDetails.sectionbldg.toUpperCase(),
         );
         changesByField.set("position", employeeDetails.position.toUpperCase());
+      }
+      const requiredFields = [
+        "empcode",
+        "fullname",
+        "sectionbldg",
+        "position",
+        "leavetype",
+        "datefiled",
+        "leavestart",
+        "leaveend",
+        "status",
+      ];
+      for (const field of requiredFields) {
+        if (!getValue(field)) {
+          throw new HttpError(
+            400,
+            `Enter ${leaveMonitoringHeaders[columnIndex(field)]}.`,
+          );
+        }
       }
 
       const dateSerial = (field: string): number => {
