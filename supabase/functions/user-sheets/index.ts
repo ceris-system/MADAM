@@ -189,6 +189,21 @@ const leaveMonitoringStatusOptions = new Set([
   "DISAPPROVED",
   "CANCELLED",
 ]);
+const leaveMonitoringLeaveTypes = [
+  "VACATION LEAVE (VL)",
+  "SICK LEAVE (SL)",
+  "PATERNITY LEAVE (PL)",
+  "EMERGENCY LEAVE (EL)",
+  "FUNERAL LEAVE (FL)",
+  "MATERNITY LEAVE (ML)",
+  "OTHER LEAVE (OL)",
+];
+const leaveMonitoringApprovers = [
+  "MS. JANETTE",
+  "MR. JANDEL",
+  "MS. TERE",
+  "MS. CECILLE",
+];
 const dashboardDropdownFields: Record<string, Set<string>> = {
   attendance: new Set(["shift", "attendancecategory"]),
   manning: new Set([
@@ -217,6 +232,7 @@ const dashboardDropdownFields: Record<string, Set<string>> = {
     "transfertoidr",
   ]),
   dashboard5: new Set(["area", "position"]),
+  leavemonitoring: new Set(["leavetype", "approvebyint"]),
 };
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
 const tardinessEditableFields = new Set([
@@ -773,7 +789,12 @@ function parseChanges(
       throw new HttpError(400, "Choose an option that is still available.");
     }
     seenFields.add(field);
-    return { field, value: normalizedValue };
+    return {
+      field,
+      value: ["leavetype", "approvebyint"].includes(field)
+        ? change.value.trim()
+        : normalizedValue,
+    };
   });
 }
 
@@ -2423,10 +2444,39 @@ Deno.serve(async (request: Request) => {
       }
 
       const isAppend = action === "leaveRowAppend";
+      const dropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
       const changes = parseChanges(
         body.changes,
         leaveMonitoringEditableFields,
+        dropdownOptions.options,
+        dropdownOptions.hiddenOptions,
       );
+      const leaveDropdownDefaults: Record<string, string[]> = {
+        leavetype: leaveMonitoringLeaveTypes,
+        approvebyint: leaveMonitoringApprovers,
+      };
+      for (const change of changes) {
+        const defaults = leaveDropdownDefaults[change.field];
+        if (!defaults || !change.value) continue;
+        const availableOptions = getActiveDropdownValues(
+          change.field,
+          defaults,
+          dropdownOptions,
+        );
+        if (
+          !availableOptions.some((option) =>
+            option.trim().toUpperCase() === change.value.trim().toUpperCase()
+          )
+        ) {
+          throw new HttpError(
+            400,
+            `Choose an available ${leaveMonitoringHeaders[columnIndex(change.field)]} option.`,
+          );
+        }
+      }
       if (!isAppend && !changes.length) {
         return jsonResponse({ unchanged: true });
       }

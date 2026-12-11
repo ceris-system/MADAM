@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v203",
+  "./app.js?v=pwa-v204",
   "./styles.css?v=pwa-v103",
   "./login-background.svg",
   "./login.html",
@@ -93,10 +93,25 @@ const LEAVE_MONITORING_STATUS_OPTIONS = [
   "DISAPPROVED",
   "CANCELLED",
 ];
+const LEAVE_TYPE_OPTIONS = [
+  "Vacation Leave (VL)",
+  "Sick Leave (SL)",
+  "Paternity Leave (PL)",
+  "Emergency Leave (EL)",
+  "Funeral Leave (FL)",
+  "Maternity Leave (ML)",
+  "Other Leave (OL)",
+];
+const LEAVE_APPROVER_OPTIONS = [
+  "Ms. Janette",
+  "Mr. Jandel",
+  "Ms. Tere",
+  "Ms. Cecille",
+];
 const LEAVE_MONITORING_FIELDS = [
   { field: "empcode", label: "EMPCODE", type: "text", required: true },
   { field: "fullname", label: "FULLNAME", type: "text", required: true, readOnly: true },
-  { field: "leavetype", label: "LEAVE TYPE", type: "text", required: true },
+  { field: "leavetype", label: "LEAVE TYPE", type: "select", required: true },
   { field: "relieverby", label: "RELIEVER BY", type: "text" },
   {
     field: "ifotherleavepleasespecify",
@@ -106,7 +121,7 @@ const LEAVE_MONITORING_FIELDS = [
   { field: "datefiled", label: "DATE FILED", type: "date", required: true },
   { field: "leavestart", label: "LEAVE START", type: "date", required: true },
   { field: "leaveend", label: "LEAVE END", type: "date", required: true },
-  { field: "approvebyint", label: "APPROVE BY (INT)", type: "text" },
+  { field: "approvebyint", label: "APPROVE BY (INT)", type: "select" },
   { field: "status", label: "STATUS", type: "select", required: true },
   { field: "remarks", label: "REMARKS", type: "textarea" },
 ];
@@ -6370,15 +6385,23 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
     let control;
     if (definition.type === "select") {
       control = document.createElement("select");
-      control.add(new Option("Select status", ""));
-      LEAVE_MONITORING_STATUS_OPTIONS.forEach((status) =>
-        control.add(new Option(status, status))
+      const dropdownOptions = definition.field === "leavetype"
+        ? getDashboardDropdownOptionValues("leavetype", LEAVE_TYPE_OPTIONS)
+        : definition.field === "approvebyint"
+        ? getDashboardDropdownOptionValues(
+          "approvebyint",
+          LEAVE_APPROVER_OPTIONS,
+        )
+        : LEAVE_MONITORING_STATUS_OPTIONS;
+      control.add(new Option(`Select ${definition.label.toLowerCase()}`, ""));
+      dropdownOptions.forEach((option) => control.add(new Option(option, option)));
+      const matchingOption = dropdownOptions.find((option) =>
+        option.toUpperCase() === currentValue.trim().toUpperCase()
       );
-      const currentStatus = currentValue.trim().toUpperCase();
-      if (currentStatus && !LEAVE_MONITORING_STATUS_OPTIONS.includes(currentStatus)) {
-        control.add(new Option(currentStatus, currentStatus));
+      if (currentValue && !matchingOption) {
+        control.add(new Option(currentValue, currentValue));
       }
-      control.value = currentStatus;
+      control.value = matchingOption || currentValue;
     } else if (definition.type === "textarea") {
       control = document.createElement("textarea");
       control.rows = 3;
@@ -6407,7 +6430,15 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
         control.type === "date"
       ? attachFormattedDatePicker(control, definition.label)
       : null;
-    label.appendChild(datePicker || control);
+    if (datePicker) {
+      label.appendChild(datePicker);
+    } else if (["leavetype", "approvebyint"].includes(definition.field)) {
+      label.appendChild(
+        addDropdownOptionEditor(control, definition.field, definition.label),
+      );
+    } else {
+      label.appendChild(control);
+    }
     els.rowFields.appendChild(label);
     controls.set(definition.field, control);
   });
@@ -7465,6 +7496,9 @@ async function saveRow(event) {
     .map((control) => ({
       field: control.dataset.field,
       value: control.type === "date"
+        ? control.value
+        : isLeaveMonitoring &&
+            ["leavetype", "approvebyint"].includes(control.dataset.field)
         ? control.value
         : control.value.toUpperCase(),
     }));
