@@ -28,6 +28,7 @@ function dashboardCategoryLabel(category) {
   if (normalized === "DASHBOARD 3") return "ABSENT MONITORING";
   if (normalized === "DASHBOARD 4") return "IDR SUMMARY";
   if (normalized === "DASHBOARD 5") return "INCIDENT DEVIATION REPORT";
+  if (normalized === "LEAVE MONITORING") return "LEAVE MONITORING";
   return label;
 }
 

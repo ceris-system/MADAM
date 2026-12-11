@@ -4,13 +4,13 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v201",
+  "./app.js?v=pwa-v202",
   "./styles.css?v=pwa-v103",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v12",
+  "./admin.js?v=admin-v14",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -86,6 +86,32 @@ const MASTERLIST_EMP_STATUS_OPTIONS = [
   "CROSS TRAINEE",
   "MARKETING EVENT",
   "SALES",
+];
+const LEAVE_MONITORING_STATUS_OPTIONS = [
+  "APPROVED",
+  "PENDING",
+  "DISAPPROVED",
+  "CANCELLED",
+];
+const LEAVE_MONITORING_FIELDS = [
+  { field: "empcode", label: "EMPCODE", type: "text", required: true },
+  { field: "fullname", label: "FULLNAME", type: "text", required: true, readOnly: true },
+  { field: "sectionbldg", label: "SECTION BLDG", type: "text", required: true, readOnly: true },
+  { field: "position", label: "POSITION", type: "text", required: true, readOnly: true },
+  { field: "leavetype", label: "LEAVE TYPE", type: "text", required: true },
+  { field: "relieverby", label: "RELIEVER BY", type: "text" },
+  {
+    field: "ifotherleavepleasespecify",
+    label: "IF OTHER LEAVE PLEASE SPECIFY",
+    type: "textarea",
+  },
+  { field: "datefiled", label: "DATE FILED", type: "date", required: true },
+  { field: "leavestart", label: "LEAVE START", type: "date", required: true },
+  { field: "leaveend", label: "LEAVE END", type: "date", required: true },
+  { field: "noofdays", label: "NO OF DAYS", type: "number", readOnly: true },
+  { field: "approvebyint", label: "APPROVE BY (INT)", type: "text" },
+  { field: "status", label: "STATUS", type: "select", required: true },
+  { field: "remarks", label: "REMARKS", type: "textarea" },
 ];
 const MASTERLIST_EDIT_FIELDS = [
   ["DEPARTMENT"],
@@ -861,6 +887,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   "dashboard 1": "M.O.M",
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
+  "leave monitoring": "LEAVE MONITORING",
   "dashboard 5": "INCIDENT DEVIATION REPORT"
 };
 
@@ -903,7 +930,9 @@ const state = {
   savingMomRows: false,
   savingMomCells: 0,
   editingEmpCode: null,
+  editingRowNumber: null,
   masterlistEditMode: null,
+  leaveEmployeeLookupRequest: 0,
   openingRow: false,
   savingRow: false,
   readingMikaUpload: false,
@@ -1551,6 +1580,7 @@ function dashboardTitle(dashboard) {
 
 function isDataDashboard(dashboard) {
   return dashboard === "manning" || dashboard === "masterlist" ||
+    dashboard === "leave monitoring" ||
     state.sources.some((source) => dashboardKey(source.category) === dashboard);
 }
 
@@ -1646,7 +1676,9 @@ function updateCrudControls() {
     );
   }
   els.tableAddButton.classList.toggle("hidden", !canAddRow);
-  els.tableAddButton.textContent = canAddMasterlist || canAddIdr
+  els.tableAddButton.textContent = isLeaveMonitoringSheet()
+    ? "ADD LEAVE ENTRY"
+    : canAddMasterlist || canAddIdr
     ? "ADD NEW ENTRY"
     : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
@@ -5799,6 +5831,7 @@ async function saveMikaUpload(event) {
 async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   const isMasterlist = isMasterlistTemplateSheet();
   const isIdrEntry = isIdrSheet() && rowIndex === null;
+  const isLeaveMonitoring = isLeaveMonitoringSheet();
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
   const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
   const isEditing = Number.isInteger(rowIndex);
@@ -5811,9 +5844,10 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     !isMasterlistEntry &&
     !isMasterlistEdit &&
     !isMasterlistInactiveEdit &&
-    !isIdrEntry
+    !isIdrEntry &&
+    !isLeaveMonitoring
   ) {
-    toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, MASTERLIST TEMPLATE, or IDR sheet.");
+    toast("Adding entries is only available on supported editable dashboards.");
     return;
   }
   if (!state.headers.length || state.openingRow || state.savingRow) {
@@ -5829,7 +5863,9 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       .map((header, index) => normalizeHeader(header) === "empcode" ? index : -1)
       .filter((index) => index >= 0);
   if (!isIdrEntry && empCodeColumns.length !== 1) {
-    toast(isMasterlist
+    toast(isLeaveMonitoring
+      ? "The LEAVE MONITORING tab must contain exactly one EMPCODE column."
+      : isMasterlist
       ? "The MASTERLIST TEMPLATE sheet must contain exactly one EMPCODE column."
       : isPlantillaAttendanceReliever
       ? "The ATTENDANCE RELIEVER tab must contain exactly one EMPCODE column."
@@ -5846,6 +5882,9 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   clearTimeout(state.rowEmployeeLookupTimer);
   state.rowEmployeeLookupRequest += 1;
   state.editingEmpCode = isEditing ? empCode : null;
+  state.editingRowNumber = isLeaveMonitoring && isEditing
+    ? state.rowNumbers[rowIndex]
+    : null;
   state.masterlistEditMode = isMasterlistInactiveEdit
     ? "inactive"
     : isMasterlistEdit
@@ -5858,7 +5897,9 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   els.rowAddHeader.classList.toggle("hidden", isEditing);
   els.rowEditHeader.classList.toggle("hidden", !isEditing);
   els.rowDialogTitle.textContent = isEditing
-    ? isMasterlistInactiveEdit
+    ? isLeaveMonitoring
+      ? "Edit leave entry"
+      : isMasterlistInactiveEdit
       ? "Edit inactive details"
       : isMasterlistEdit
       ? "Edit Masterlist entry"
@@ -5867,6 +5908,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     ? "Add new entry"
     : isIdrEntry
     ? "Add new entry"
+    : isLeaveMonitoring
+    ? "Add leave entry"
     : "Add employee";
   if (isEditing) {
     const fullNameIndex = state.headers.findIndex((header) => normalizeHeader(header) === "fullname");
@@ -5880,19 +5923,23 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       .join("") || "?";
     els.rowEmployeeCode.textContent = `Employee code: ${empCode}`;
   }
-  els.rowHelp.textContent = !isEditing && isMasterlistEntry
+  els.rowHelp.textContent = isLeaveMonitoring
+    ? "Enter an EMPCODE to fill in the employee details."
+    : !isEditing && isMasterlistEntry
     ? "Fill in the employee fields below."
     : isIdrEntry
     ? "Month is filled from the offense/incident date."
     : "";
   els.saveRowButton.textContent = isEditing
     ? "Save changes"
-    : isMasterlistEntry || isIdrEntry
+    : isMasterlistEntry || isIdrEntry || isLeaveMonitoring
     ? "Add entry"
     : "Add employee";
   els.saveRowButton.disabled = true;
   els.rowMessage.textContent = isEditing
     ? ""
+    : isLeaveMonitoring
+    ? "Enter an EMPCODE to load employee details."
     : isMasterlistEntry
     ? "Loading Masterlist fields..."
     : "Loading dropdown values...";
@@ -5917,7 +5964,9 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
     } else if (isIdrEntry) {
       renderIdrEntryFields(headers);
     } else if (
-      (!isEditing && !isPlantillaCrossTraining)
+      !isLeaveMonitoring &&
+      !isEditing &&
+      !isPlantillaCrossTraining
     ) {
       options = await api("options");
     }
@@ -5932,7 +5981,9 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
       : isMasterlistEdit
       ? "edit"
       : "";
-    if (isPlantillaCrossTraining) {
+    if (isLeaveMonitoring) {
+      renderLeaveMonitoringFields(row, rawRow, isEditing);
+    } else if (isPlantillaCrossTraining) {
       const formRow = isEditing ? [...row] : [];
       if (isEditing) {
         const empCode = String(row[empCodeIndex] ?? "").trim().toUpperCase();
@@ -6301,6 +6352,156 @@ function renderEmployeeFields(
     }
     els.rowFields.appendChild(label);
   });
+}
+
+function renderLeaveMonitoringFields(row, rawRow, isEditing) {
+  const controls = new Map();
+  const serialLabel = document.createElement("label");
+  serialLabel.textContent = "NO";
+  const serialInput = document.createElement("input");
+  serialInput.type = "text";
+  serialInput.readOnly = true;
+  serialInput.value = isEditing
+    ? String(row[state.headers.findIndex((header) =>
+      normalizeHeader(header) === "no"
+    )] ?? "")
+    : "Assigned when saved";
+  serialLabel.appendChild(serialInput);
+  els.rowFields.appendChild(serialLabel);
+
+  LEAVE_MONITORING_FIELDS.forEach((definition) => {
+    const index = state.headers.findIndex((header) =>
+      normalizeHeader(header) === normalizeHeader(definition.label)
+    );
+    if (index < 0) {
+      throw new Error(
+        `The LEAVE MONITORING tab is missing the "${definition.label}" column.`,
+      );
+    }
+
+    const label = document.createElement("label");
+    label.textContent = definition.label;
+    const currentValue = isEditing ? String(row[index] ?? "") : "";
+    let control;
+    if (definition.type === "select") {
+      control = document.createElement("select");
+      control.add(new Option("Select status", ""));
+      LEAVE_MONITORING_STATUS_OPTIONS.forEach((status) =>
+        control.add(new Option(status, status))
+      );
+      const currentStatus = currentValue.trim().toUpperCase();
+      if (currentStatus && !LEAVE_MONITORING_STATUS_OPTIONS.includes(currentStatus)) {
+        control.add(new Option(currentStatus, currentStatus));
+      }
+      control.value = currentStatus;
+    } else if (definition.type === "textarea") {
+      control = document.createElement("textarea");
+      control.rows = 3;
+      control.maxLength = 5000;
+      control.value = currentValue;
+    } else {
+      control = document.createElement("input");
+      control.type = definition.type;
+      control.value = definition.type === "date" && isEditing
+        ? dateInputValue(rawRow[index], currentValue)
+        : currentValue;
+      if (definition.type === "number") {
+        control.min = "1";
+        control.step = "1";
+      } else if (definition.type === "text") {
+        control.maxLength = 5000;
+      }
+    }
+    control.name = `leave-${definition.field}`;
+    control.dataset.field = definition.field;
+    control.dataset.originalValue = currentValue;
+    control.required = Boolean(definition.required);
+    control.autocomplete = "off";
+    if (definition.readOnly) {
+      control.readOnly = true;
+      control.setAttribute("aria-readonly", "true");
+    }
+    const datePicker = control instanceof HTMLInputElement &&
+        control.type === "date"
+      ? attachFormattedDatePicker(control, definition.label)
+      : null;
+    label.appendChild(datePicker || control);
+    els.rowFields.appendChild(label);
+    controls.set(definition.field, control);
+  });
+
+  const startControl = controls.get("leavestart");
+  const endControl = controls.get("leaveend");
+  const dayCountControl = controls.get("noofdays");
+  const updateDayCount = () => {
+    endControl.min = startControl.value;
+    const startDate = parseDashboardDate(startControl.value);
+    const endDate = parseDashboardDate(endControl.value);
+    dayCountControl.value = startDate && endDate &&
+        endDate.getTime() >= startDate.getTime()
+      ? String(
+        Math.floor(
+          (endDate.getTime() - startDate.getTime()) / 86_400_000,
+        ) + 1,
+      )
+      : "";
+  };
+  startControl.addEventListener("change", updateDayCount);
+  endControl.addEventListener("change", updateDayCount);
+  updateDayCount();
+
+  const employeeCodeControl = controls.get("empcode");
+  employeeCodeControl.addEventListener("change", () => {
+    lookupLeaveMonitoringEmployee(employeeCodeControl, controls);
+  });
+}
+
+async function lookupLeaveMonitoringEmployee(employeeCodeControl, controls) {
+  const empCode = employeeCodeControl.value.trim().toUpperCase();
+  const requestId = ++state.leaveEmployeeLookupRequest;
+  const isCurrentRequest = () =>
+    requestId === state.leaveEmployeeLookupRequest &&
+    empCode === employeeCodeControl.value.trim().toUpperCase();
+  const employeeFields = ["fullname", "sectionbldg", "position"];
+  if (!empCode) {
+    employeeFields.forEach((field) => {
+      controls.get(field).value = "";
+    });
+    els.rowMessage.textContent = "Enter an EMPCODE to load employee details.";
+    els.rowMessage.classList.remove("error", "hidden");
+    els.saveRowButton.disabled = true;
+    return;
+  }
+
+  els.rowMessage.textContent = "Looking up employee...";
+  els.rowMessage.classList.remove("error", "hidden");
+  els.saveRowButton.disabled = true;
+  try {
+    const result = await api("leaveEmployeeLookup", {
+      sheetName: state.sheetName,
+      empCode,
+    });
+    if (!isCurrentRequest()) return;
+    if (!result.found) {
+      throw new Error(`Employee code "${empCode}" was not found in MASTERLIST TEMPLATE.`);
+    }
+    controls.get("fullname").value = result.employee.fullname;
+    controls.get("sectionbldg").value = result.employee.sectionbldg;
+    controls.get("position").value = result.employee.position;
+    els.rowMessage.textContent = "Employee details loaded.";
+    els.rowMessage.classList.remove("error");
+    els.rowMessage.classList.remove("hidden");
+    els.saveRowButton.disabled = false;
+  } catch (error) {
+    if (!isCurrentRequest()) return;
+    employeeFields.forEach((field) => {
+      controls.get(field).value = "";
+    });
+    els.rowMessage.textContent = error.message || "Could not look up this employee.";
+    els.rowMessage.classList.add("error");
+    els.rowMessage.classList.remove("hidden");
+    els.saveRowButton.disabled = true;
+  }
 }
 
 function renderPlantillaCrossTrainingFields(row, isEditing) {
@@ -7170,6 +7371,7 @@ async function saveRow(event) {
   event.preventDefault();
   const isMasterlist = isMasterlistTemplateSheet();
   const isIdrEntry = isIdrSheet() && state.editingEmpCode === null;
+  const isLeaveMonitoring = isLeaveMonitoringSheet();
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
   const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
   const isMasterlistEntry = isMasterlist && state.editingEmpCode === null;
@@ -7183,7 +7385,8 @@ async function saveRow(event) {
     !isIdrEntry &&
     !isMasterlistEntry &&
     !isMasterlistEdit &&
-    !isMasterlistInactiveEdit
+    !isMasterlistInactiveEdit &&
+    !isLeaveMonitoring
   ) {
     toast("Adding entries is only available on the MANNING, ATTENDANCE CROSS TRAINING, ATTENDANCE RELIEVER, MASTERLIST TEMPLATE, or IDR sheet.");
     return;
@@ -7213,12 +7416,41 @@ async function saveRow(event) {
     }
   }
   if (
+    !isLeaveMonitoring &&
     !isEditing &&
     !isIdrEntry &&
     duplicateEmployeeCodeExists(empCodeControl.value)
   ) {
     showDuplicateEmployeeCodeNotice(empCodeControl, empCodeControl.value);
     return;
+  }
+  if (isLeaveMonitoring) {
+    const missingFields = LEAVE_MONITORING_FIELDS
+      .filter(({ field, required }) =>
+        required &&
+        !controls.find((control) => control.dataset.field === field)?.value.trim()
+      )
+      .map(({ label }) => label);
+    if (missingFields.length) {
+      els.rowMessage.textContent =
+        `Complete these required fields: ${missingFields.join(", ")}.`;
+      els.rowMessage.classList.add("error");
+      els.rowMessage.classList.remove("hidden");
+      return;
+    }
+    const leaveStart = parseDashboardDate(
+      controls.find((control) => control.dataset.field === "leavestart")?.value,
+    );
+    const leaveEnd = parseDashboardDate(
+      controls.find((control) => control.dataset.field === "leaveend")?.value,
+    );
+    if (!leaveStart || !leaveEnd || leaveEnd < leaveStart) {
+      els.rowMessage.textContent =
+        "Enter valid leave dates, with LEAVE END on or after LEAVE START.";
+      els.rowMessage.classList.add("error");
+      els.rowMessage.classList.remove("hidden");
+      return;
+    }
   }
   if (
     isPlantillaCrossTraining &&
@@ -7261,6 +7493,9 @@ async function saveRow(event) {
   }
   const changes = controls
     .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
+    .filter((control) =>
+      !isLeaveMonitoring || control.dataset.field !== "noofdays"
+    )
     .filter((control) => !isMasterlistEntry || control.value.trim())
     .map((control) => ({
       field: control.dataset.field,
@@ -7274,7 +7509,11 @@ async function saveRow(event) {
   els.rowMessage.textContent = "";
   els.rowMessage.classList.remove("error");
   try {
-    const action = isIdrEntry
+    const action = isLeaveMonitoring
+      ? isEditing
+        ? "leaveRowUpdate"
+        : "leaveRowAppend"
+      : isIdrEntry
       ? "idrRowAppend"
       : isPlantillaCrossTraining
       ? isEditing
@@ -7295,6 +7534,9 @@ async function saveRow(event) {
       : "append";
     const result = await api(action, {
       sheetName: state.sheetName,
+      rowNumber: isLeaveMonitoring && isEditing
+        ? state.editingRowNumber
+        : undefined,
       empCode: isEditing
         ? state.editingEmpCode
         : empCodeControl?.value.trim(),
@@ -7334,6 +7576,10 @@ async function saveRow(event) {
         `Row updated, but not transferred. Complete: ${result.transferRequirements.join(", ")}.`,
         "Not transferred",
       );
+    } else if (isLeaveMonitoring) {
+      toast(refreshed
+        ? (isEditing ? "Leave entry updated." : "Leave entry added.")
+        : "Leave entry saved, but the table could not be refreshed.");
     } else if (isIdrEntry) {
       toast(refreshed
         ? "IDR entry added."
@@ -7361,6 +7607,8 @@ async function saveRow(event) {
     els.saveRowButton.disabled = false;
     els.saveRowButton.textContent = state.editingEmpCode !== null
       ? "Save changes"
+      : isLeaveMonitoringSheet()
+      ? "ADD LEAVE ENTRY"
       : isMasterlistTemplateSheet() || isIdrSheet()
       ? "Add entry"
       : "Add employee";
@@ -7371,8 +7619,9 @@ async function saveRow(event) {
 async function deleteRow(rowIndex) {
   const isPlantillaCrossTraining = isManningCrossTrainingSheet();
   const isPlantillaAttendanceReliever = isManningAttendanceRelieverSheet();
+  const isLeaveMonitoring = isLeaveMonitoringSheet();
   if (!canEditManningRows()) {
-    toast("Deleting is only available on the MANNING, ATTENDANCE CROSS TRAINING, or ATTENDANCE RELIEVER tab.");
+    toast("Deleting is only available on supported editable dashboards.");
     return;
   }
   if (state.savingRow || state.deletingRow) return;
@@ -7385,6 +7634,8 @@ async function deleteRow(rowIndex) {
   const confirmationMessage = isPlantillaAttendanceReliever ||
       isPlantillaCrossTraining
     ? `Delete the ${isPlantillaAttendanceReliever ? "Attendance Reliever" : "Attendance Cross Training"} data for EMPCODE ${empCode}, starting from column B?`
+    : isLeaveMonitoring
+    ? `Delete this leave entry for EMPCODE ${empCode}?`
     : `Permanently delete the employee with EMPCODE ${empCode}?`;
   const confirmed = await confirmModal(confirmationMessage);
   if (!confirmed) {
@@ -7398,11 +7649,23 @@ async function deleteRow(rowIndex) {
         ? "plantillaRowDelete"
         : isPlantillaAttendanceReliever
         ? "attendanceRelieverRowDelete"
+        : isLeaveMonitoring
+        ? "leaveRowDelete"
         : "delete",
-      { sheetName: state.sheetName, empCode },
+      {
+        sheetName: state.sheetName,
+        empCode,
+        rowNumber: isLeaveMonitoring ? state.rowNumbers[rowIndex] : undefined,
+      },
     );
     const refreshed = await loadSheetData();
-    toast(refreshed ? "Row deleted" : "Row deleted, but the table could not be refreshed.");
+    toast(refreshed
+      ? isLeaveMonitoring
+        ? "Leave entry deleted."
+        : "Row deleted"
+      : isLeaveMonitoring
+      ? "Leave entry deleted, but the table could not be refreshed."
+      : "Row deleted, but the table could not be refreshed.");
   } catch (error) {
     toast(error.message || "Could not delete this row.");
   } finally {
@@ -8025,7 +8288,7 @@ function isManningAttendanceRelieverSheet() {
 
 function canEditManningRows() {
   return isManningSheet() || isManningCrossTrainingSheet() ||
-    isManningAttendanceRelieverSheet();
+    isManningAttendanceRelieverSheet() || isLeaveMonitoringSheet();
 }
 
 function getManningReferenceSource() {
@@ -8066,6 +8329,11 @@ function isMainFileSource() {
 
 function isAttendanceDashboard() {
   return state.activeDashboard === "attendance";
+}
+
+function isLeaveMonitoringSheet() {
+  return dashboardKey(state.activeDashboard) === "leave monitoring" &&
+    normalizeHeader(state.sheetName) === "leavemonitoring";
 }
 
 function isReportsMasterlistSource() {

@@ -42,6 +42,7 @@
               <option value="SIL">SIL</option>
               <option value="MASTERLIST">MASTERLIST</option>
               <option value="ATTENDANCE">ATTENDANCE</option>
+              <option value="LEAVE MONITORING">LEAVE MONITORING</option>
               <option value="DASHBOARD 1">M.O.M</option>
               <option value="DASHBOARD 2">TARDINESS MONITORING</option>
               <option value="DASHBOARD 3">ABSENT MONITORING</option>
@@ -53,7 +54,7 @@
             <label for="sheetNamesInput">Allowed sheet tabs</label>
             <textarea id="sheetNamesInput" name="sheetNames" rows="3" maxlength="5100" placeholder="MANNING&#10;MIKA" required></textarea>
             <p class="field-help"></p>
-            <p id="serviceAccountInfo" class="field-help">Share each spreadsheet with the configured Google service-account email as an Editor before assigning it. Only the tabs entered above will be available; only MANNING supports changes.</p>
+            <p id="serviceAccountInfo" class="field-help">Share each spreadsheet with the configured Google service-account email as an Editor before assigning it. Only the tabs entered above will be available; MANNING and LEAVE MONITORING support changes.</p>
             <p id="createUserMessage" class="form-message" role="status" aria-live="polite"></p>
             <div id="credentialResult" class="credential-result hidden" aria-live="polite">
               <div><span>Username</span><code id="createdUsername"></code></div>
@@ -86,6 +87,7 @@
               <option value="SIL">SIL</option>
               <option value="MASTERLIST">MASTERLIST</option>
               <option value="ATTENDANCE">ATTENDANCE</option>
+              <option value="LEAVE MONITORING">LEAVE MONITORING</option>
               <option value="DASHBOARD 1">M.O.M</option>
               <option value="DASHBOARD 2">TARDINESS MONITORING</option>
               <option value="DASHBOARD 3">ABSENT MONITORING</option>
@@ -149,6 +151,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./admin.js?v=admin-v12"></script>
+    <script src="./admin.js?v=admin-v14"></script>
   </body>
 </html>

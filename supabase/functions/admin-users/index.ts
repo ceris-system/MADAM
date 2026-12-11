@@ -19,7 +19,26 @@ const dashboardCategories = new Map([
   ["dashboard3", "DASHBOARD 3"],
   ["dashboard4", "DASHBOARD 4"],
   ["dashboard5", "DASHBOARD 5"],
+  ["others", "OTHERS"],
+  ["leavemonitoring", "LEAVE MONITORING"],
 ]);
+const leaveMonitoringHeaders = [
+  "NO",
+  "EMPCODE",
+  "FULLNAME",
+  "SECTION BLDG",
+  "POSITION",
+  "LEAVE TYPE",
+  "RELIEVER BY",
+  "IF OTHER LEAVE PLEASE SPECIFY",
+  "DATE FILED",
+  "LEAVE START",
+  "LEAVE END",
+  "NO OF DAYS",
+  "APPROVE BY (INT)",
+  "STATUS",
+  "REMARKS",
+];
 
 function normalizeDashboardCategory(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -76,7 +95,7 @@ function requiredDashboardCategory(value: unknown, label: string): string {
   if (!canonical) {
     throw new HttpError(
       400,
-      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, or DASHBOARD 1, DASHBOARD 2, DASHBOARD 3, DASHBOARD 4, or DASHBOARD 5.`,
+      `${label} must be MANNING, SIL, MASTERLIST, ATTENDANCE, OTHERS, LEAVE MONITORING, or DASHBOARD 1, DASHBOARD 2, DASHBOARD 3, DASHBOARD 4, or DASHBOARD 5.`,
     );
   }
   return canonical;
@@ -146,6 +165,127 @@ async function verifySpreadsheetAccess(
     : spreadsheetId;
 }
 
+async function ensureLeaveMonitoringTab(
+  category: string,
+  spreadsheetId: string,
+  sheetNames: string[],
+): Promise<void> {
+  if (normalizeDashboardCategory(category) !== "leavemonitoring") return;
+  if (
+    sheetNames.length !== 1 ||
+    normalizeDashboardCategory(sheetNames[0]) !== "leavemonitoring"
+  ) {
+    throw new HttpError(
+      400,
+      'LEAVE MONITORING assignments must use only the "LEAVE MONITORING" tab.',
+    );
+  }
+
+  const metadataPath = spreadsheetMetadataPath(spreadsheetId);
+  let spreadsheet = await googleApi(metadataPath) as {
+    properties?: { title?: string };
+    sheets?: Array<{ properties?: { title?: string; sheetId?: number } }>;
+  };
+  if (
+    normalizeDashboardCategory(spreadsheet.properties?.title) !==
+      "gsattendancereport"
+  ) {
+    throw new HttpError(
+      400,
+      'LEAVE MONITORING must use the "GS ATTENDANCE REPORT" spreadsheet.',
+    );
+  }
+
+  let leaveSheet = spreadsheet.sheets?.find((item) =>
+    normalizeDashboardCategory(item.properties?.title) === "leavemonitoring"
+  );
+  if (!leaveSheet) {
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          requests: [{
+            addSheet: { properties: { title: "LEAVE MONITORING" } },
+          }],
+        }),
+      },
+    );
+    spreadsheet = await googleApi(metadataPath) as typeof spreadsheet;
+    leaveSheet = spreadsheet.sheets?.find((item) =>
+      normalizeDashboardCategory(item.properties?.title) === "leavemonitoring"
+    );
+  }
+  const sheetId = leaveSheet?.properties?.sheetId;
+  const leaveSheetTitle = leaveSheet?.properties?.title;
+  if (typeof sheetId !== "number" || !leaveSheetTitle) {
+    throw new HttpError(500, "Could not initialize the LEAVE MONITORING tab.");
+  }
+
+  const range = encodeURIComponent(
+    `'${leaveSheetTitle.replace(/'/g, "''")}'!A1:O10000`,
+  );
+  const valuesResult = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+  );
+  const values = Array.isArray(valuesResult.values)
+    ? valuesResult.values as unknown[][]
+    : [];
+  const existingHeaders = Array.isArray(values[0])
+    ? values[0].map((value) => String(value ?? "").trim())
+    : [];
+  const hasHeader = existingHeaders.some(Boolean);
+  if (!hasHeader) {
+    if (values.slice(1).some((row) =>
+      Array.isArray(row) && row.some((value) => String(value ?? "").trim())
+    )) {
+      throw new HttpError(
+        409,
+        "The LEAVE MONITORING tab contains data but has no header row.",
+      );
+    }
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          requests: [{
+            updateCells: {
+              range: {
+                sheetId,
+                startRowIndex: 0,
+                endRowIndex: 1,
+                startColumnIndex: 0,
+                endColumnIndex: leaveMonitoringHeaders.length,
+              },
+              rows: [{
+                values: leaveMonitoringHeaders.map((header) => ({
+                  userEnteredValue: { stringValue: header },
+                })),
+              }],
+              fields: "userEnteredValue",
+            },
+          }],
+        }),
+      },
+    );
+    return;
+  }
+
+  if (
+    leaveMonitoringHeaders.some((header, index) =>
+      normalizeDashboardCategory(existingHeaders[index]) !==
+        normalizeDashboardCategory(header)
+    ) ||
+    existingHeaders.length !== leaveMonitoringHeaders.length
+  ) {
+    throw new HttpError(
+      409,
+      "The LEAVE MONITORING tab has headers that do not match the required columns.",
+    );
+  }
+}
+
 function authEmail(username: string): string {
   return `${username}@users.madam.invalid`;
 }
@@ -206,6 +346,7 @@ async function createUser(body: Record<string, unknown>) {
     body.spreadsheetUrl ?? body.spreadsheetId,
   );
 
+  await ensureLeaveMonitoringTab(category, spreadsheetId, allowedSheets);
   const spreadsheetName = await verifySpreadsheetAccess(
     spreadsheetId,
     allowedSheets,
@@ -353,6 +494,7 @@ async function assignDashboard(body: Record<string, unknown>) {
     throw new HttpError(400, "An assignment can contain up to 50 sheet tabs.");
   }
   const sheetName = exactAssignment?.sheet_name || allowedSheets[0];
+  await ensureLeaveMonitoringTab(category, spreadsheetId, requestedSheets);
   const spreadsheetName = await verifySpreadsheetAccess(
     spreadsheetId,
     requestedSheets,

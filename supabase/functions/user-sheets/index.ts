@@ -161,6 +161,34 @@ const masterlistStatusOptions = new Set([
   "MARKETING EVENT",
   "SALES",
 ]);
+const leaveMonitoringHeaders = [
+  "NO",
+  "EMPCODE",
+  "FULLNAME",
+  "SECTION BLDG",
+  "POSITION",
+  "LEAVE TYPE",
+  "RELIEVER BY",
+  "IF OTHER LEAVE PLEASE SPECIFY",
+  "DATE FILED",
+  "LEAVE START",
+  "LEAVE END",
+  "NO OF DAYS",
+  "APPROVE BY (INT)",
+  "STATUS",
+  "REMARKS",
+];
+const leaveMonitoringEditableFields = new Set(
+  leaveMonitoringHeaders
+    .filter((header) => !["NO", "NO OF DAYS"].includes(header))
+    .map(normalizeHeader),
+);
+const leaveMonitoringStatusOptions = new Set([
+  "APPROVED",
+  "PENDING",
+  "DISAPPROVED",
+  "CANCELLED",
+]);
 const dashboardDropdownFields: Record<string, Set<string>> = {
   attendance: new Set(["shift", "attendancecategory"]),
   manning: new Set([
@@ -1288,6 +1316,101 @@ function getMasterlistHeaderIndexes(headers: string[]): Map<string, number> {
   return indexes;
 }
 
+function getLeaveMonitoringColumnIndexes(table: EmployeeTable): Map<string, number> {
+  const indexes = new Map<string, number>();
+  for (const header of leaveMonitoringHeaders) {
+    const field = normalizeHeader(header);
+    const matches = table.headers
+      .map((candidate, index) =>
+        normalizeHeader(candidate) === field ? index : -1
+      )
+      .filter((index) => index >= 0);
+    if (matches.length !== 1) {
+      throw new HttpError(
+        400,
+        `The LEAVE MONITORING tab must contain exactly one "${header}" column.`,
+      );
+    }
+    indexes.set(field, matches[0]);
+  }
+  return indexes;
+}
+
+async function findLeaveMonitoringEmployee(empCode: string): Promise<{
+  found: boolean;
+  employee: { fullname: string; sectionbldg: string; position: string };
+}> {
+  const table = await getEmployeeTable(
+    mikaUploadSpreadsheetId,
+    "MASTERLIST TEMPLATE",
+    "A1:AQ10000",
+  );
+  const indexes = getMasterlistHeaderIndexes(table.headers);
+  const findColumn = (aliases: string[], label: string): number => {
+    for (const alias of aliases) {
+      const normalizedAlias = normalizeHeader(alias);
+      const matches = table.headers
+        .map((header, index) =>
+          normalizeHeader(header) === normalizedAlias ? index : -1
+        )
+        .filter((index) => index >= 0);
+      if (matches.length > 1) {
+        throw new HttpError(
+          400,
+          `The MASTERLIST TEMPLATE sheet has duplicate ${label} columns.`,
+        );
+      }
+      if (matches.length === 1) return matches[0];
+    }
+    throw new HttpError(
+      400,
+      `The MASTERLIST TEMPLATE sheet must contain a ${label} column.`,
+    );
+  };
+  const sectionIndex = findColumn(
+    [
+      "SECTION BLDG",
+      "SECTION/BLDG",
+      "AREA ASSIGNMENT/SECTION",
+      "AREA ASSIGNMENT",
+      "AREA",
+      "SECTION",
+    ],
+    "SECTION BLDG",
+  );
+  const positionIndex = findColumn(["POSITION"], "POSITION");
+  const fullnameIndex = indexes.get("fullname");
+  if (fullnameIndex === undefined) {
+    throw new HttpError(400, "The MASTERLIST TEMPLATE sheet needs a FULLNAME column.");
+  }
+  const matches = matchingEmployeeRows(table, empCode);
+  if (!matches.length) {
+    return {
+      found: false,
+      employee: { fullname: "", sectionbldg: "", position: "" },
+    };
+  }
+  if (matches.length > 1) {
+    throw new HttpError(
+      409,
+      `Employee code "${empCode}" appears more than once in MASTERLIST TEMPLATE.`,
+    );
+  }
+  const row = table.values[matches[0]] || [];
+  const employee = {
+    fullname: String(row[fullnameIndex] ?? "").trim(),
+    sectionbldg: String(row[sectionIndex] ?? "").trim(),
+    position: String(row[positionIndex] ?? "").trim(),
+  };
+  if (!employee.fullname || !employee.sectionbldg || !employee.position) {
+    throw new HttpError(
+      400,
+      `The MASTERLIST TEMPLATE row for "${empCode}" is missing FULLNAME, SECTION BLDG, or POSITION.`,
+    );
+  }
+  return { found: true, employee };
+}
+
 function masterlistDateSerial(value: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) throw new HttpError(400, "Enter a valid date.");
@@ -1801,6 +1924,10 @@ Deno.serve(async (request: Request) => {
         "momAppend",
         "momAdvance",
         "tardinessEmployeeLookup",
+        "leaveEmployeeLookup",
+        "leaveRowAppend",
+        "leaveRowUpdate",
+        "leaveRowDelete",
         "masterlistFields",
         "masterlistRegularize",
         "masterlistRowAppend",
@@ -1949,6 +2076,20 @@ Deno.serve(async (request: Request) => {
         "Masterlist entries can only be added in the MASTERLIST dashboard.",
       );
     }
+    if (
+      [
+        "leaveEmployeeLookup",
+        "leaveRowAppend",
+        "leaveRowUpdate",
+        "leaveRowDelete",
+      ].includes(action) &&
+      normalizeHeader(assignment.category) !== "leavemonitoring"
+    ) {
+      throw new HttpError(
+        403,
+        "Leave entries can only be looked up or edited in the LEAVE MONITORING dashboard.",
+      );
+    }
     const spreadsheetId = assignment.spreadsheet_id;
     const assignedSheetNames: string[] =
       Array.isArray(assignment.allowed_sheets) &&
@@ -2003,6 +2144,20 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "That tab is not included in your dashboard assignment.",
+      );
+    }
+    if (
+      [
+        "leaveEmployeeLookup",
+        "leaveRowAppend",
+        "leaveRowUpdate",
+        "leaveRowDelete",
+      ].includes(action) &&
+      normalizeHeader(sheetName) !== "leavemonitoring"
+    ) {
+      throw new HttpError(
+        403,
+        "Leave entries can only be accessed in the LEAVE MONITORING tab.",
       );
     }
     if (
@@ -2158,6 +2313,305 @@ Deno.serve(async (request: Request) => {
 
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
+
+    if (action === "leaveEmployeeLookup") {
+      const empCode = requireEmployeeCode(body.empCode);
+      return jsonResponse(await findLeaveMonitoringEmployee(empCode));
+    }
+
+    if (
+      [
+        "leaveRowAppend",
+        "leaveRowUpdate",
+        "leaveRowDelete",
+      ].includes(action)
+    ) {
+      const table = await getEmployeeTable(
+        spreadsheetId,
+        sheetName,
+        "A1:O10000",
+      );
+      const columnIndexes = getLeaveMonitoringColumnIndexes(table);
+      const columnIndex = (field: string): number => {
+        const index = columnIndexes.get(field);
+        if (index === undefined) {
+          throw new HttpError(400, `The ${field.toUpperCase()} column is missing.`);
+        }
+        return index;
+      };
+      const sheetId = sheet.sheetId;
+      const gridRowCount = sheet.gridProperties?.rowCount;
+      if (typeof gridRowCount !== "number") {
+        throw new HttpError(500, "Could not read the LEAVE MONITORING tab dimensions.");
+      }
+
+      if (action === "leaveRowDelete" || action === "leaveRowUpdate") {
+        if (
+          !Number.isInteger(body.rowNumber) ||
+          (body.rowNumber as number) <= table.headerRowIndex + 1
+        ) {
+          throw new HttpError(400, "Choose a valid leave entry row.");
+        }
+        const rowNumber = body.rowNumber as number;
+        const rowIndex = rowNumber - 1;
+        const currentRow = table.values[rowIndex];
+        if (!currentRow) {
+          throw new HttpError(404, "That leave entry row was not found.");
+        }
+        const expectedEmpCode = requireEmployeeCode(body.empCode);
+        const actualEmpCode = String(
+          currentRow[columnIndex("empcode")] ?? "",
+        ).trim().toUpperCase();
+        if (actualEmpCode !== expectedEmpCode) {
+          throw new HttpError(
+            409,
+            "That leave entry has changed. Refresh the table and try again.",
+          );
+        }
+
+        if (action === "leaveRowDelete") {
+          if (rowIndex >= gridRowCount) {
+            throw new HttpError(404, "That leave entry row is outside the tab.");
+          }
+          const deleteRequests: Record<string, unknown>[] = [{
+            deleteDimension: {
+              range: {
+                sheetId,
+                dimension: "ROWS",
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1,
+              },
+            },
+          }];
+          let serialNumber = 1;
+          for (
+            let currentIndex = table.headerRowIndex + 1;
+            currentIndex < table.values.length;
+            currentIndex++
+          ) {
+            if (currentIndex === rowIndex) continue;
+            if (!(table.values[currentIndex] || []).some(hasCellData)) continue;
+            const targetIndex = currentIndex > rowIndex
+              ? currentIndex - 1
+              : currentIndex;
+            deleteRequests.push({
+              updateCells: {
+                range: {
+                  sheetId,
+                  startRowIndex: targetIndex,
+                  endRowIndex: targetIndex + 1,
+                  startColumnIndex: columnIndex("no"),
+                  endColumnIndex: columnIndex("no") + 1,
+                },
+                rows: [{
+                  values: [{ userEnteredValue: { numberValue: serialNumber } }],
+                }],
+                fields: "userEnteredValue",
+              },
+            });
+            serialNumber += 1;
+          }
+          await googleApi(
+            `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+            {
+              method: "POST",
+              body: JSON.stringify({ requests: deleteRequests }),
+            },
+          );
+          return jsonResponse({ deleted: true, rowNumber });
+        }
+      }
+
+      const isAppend = action === "leaveRowAppend";
+      const changes = parseChanges(
+        body.changes,
+        leaveMonitoringEditableFields,
+      );
+      if (!isAppend && !changes.length) {
+        return jsonResponse({ unchanged: true });
+      }
+      const changesByField = new Map(
+        changes.map(({ field, value }) => [field, value]),
+      );
+      let rowIndex = isAppend
+        ? nextAvailableRowIndex(table)
+        : (body.rowNumber as number) - 1;
+      const currentRow = isAppend ? [] : table.values[rowIndex] || [];
+      const getValue = (field: string): string => {
+        if (changesByField.has(field)) return changesByField.get(field)!;
+        return String(currentRow[columnIndex(field)] ?? "").trim();
+      };
+      const requiredFields = [
+        "empcode",
+        "fullname",
+        "sectionbldg",
+        "position",
+        "leavetype",
+        "datefiled",
+        "leavestart",
+        "leaveend",
+        "status",
+      ];
+      for (const field of requiredFields) {
+        if (!getValue(field)) {
+          throw new HttpError(
+            400,
+            `Enter ${leaveMonitoringHeaders[columnIndex(field)]}.`,
+          );
+        }
+      }
+
+      const employeeCode = requireEmployeeCode(getValue("empcode"));
+      let employeeDetails: {
+        fullname: string;
+        sectionbldg: string;
+        position: string;
+      } | null = null;
+      if (isAppend || changesByField.has("empcode")) {
+        const lookup = await findLeaveMonitoringEmployee(employeeCode);
+        if (!lookup.found) {
+          throw new HttpError(
+            404,
+            `Employee code "${employeeCode}" was not found in MASTERLIST TEMPLATE.`,
+          );
+        }
+        employeeDetails = lookup.employee;
+        changesByField.set("fullname", employeeDetails.fullname.toUpperCase());
+        changesByField.set(
+          "sectionbldg",
+          employeeDetails.sectionbldg.toUpperCase(),
+        );
+        changesByField.set("position", employeeDetails.position.toUpperCase());
+      }
+
+      const dateSerial = (field: string): number => {
+        if (isAppend || changesByField.has(field)) {
+          return masterlistDateSerial(getValue(field));
+        }
+        const serial = attendanceHeaderDateSerial(
+          currentRow[columnIndex(field)],
+        );
+        if (serial === null) {
+          throw new HttpError(
+            400,
+            `Enter a valid ${leaveMonitoringHeaders[columnIndex(field)]}.`,
+          );
+        }
+        return serial;
+      };
+      const dateFiledSerial = dateSerial("datefiled");
+      const leaveStartSerial = dateSerial("leavestart");
+      const leaveEndSerial = dateSerial("leaveend");
+      if (leaveEndSerial < leaveStartSerial) {
+        throw new HttpError(400, "LEAVE END must be on or after LEAVE START.");
+      }
+      const leaveDays = leaveEndSerial - leaveStartSerial + 1;
+      const status = getValue("status").trim().toUpperCase();
+      if (!leaveMonitoringStatusOptions.has(status)) {
+        throw new HttpError(400, "Choose a valid leave status.");
+      }
+      changesByField.set("status", status);
+
+      const dateSerials = new Map([
+        ["datefiled", dateFiledSerial],
+        ["leavestart", leaveStartSerial],
+        ["leaveend", leaveEndSerial],
+      ]);
+      const dateFields = new Set(dateSerials.keys());
+      const dateFormat = {
+        numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+      };
+      const requests: Record<string, unknown>[] = [];
+      if (isAppend) {
+        if (rowIndex >= gridRowCount) {
+          requests.push({
+            appendDimension: {
+              sheetId,
+              dimension: "ROWS",
+              length: rowIndex + 1 - gridRowCount,
+            },
+          });
+        }
+        const serialNumber = table.values
+          .slice(table.headerRowIndex + 1)
+          .filter((row) => row.some(hasCellData)).length + 1;
+        const rowValues = leaveMonitoringHeaders.map((header) => {
+          const field = normalizeHeader(header);
+          if (field === "no") {
+            return { userEnteredValue: { numberValue: serialNumber } };
+          }
+          if (field === "noofdays") {
+            return { userEnteredValue: { numberValue: leaveDays } };
+          }
+          if (dateFields.has(field)) {
+            return {
+              userEnteredValue: { numberValue: dateSerials.get(field) },
+            };
+          }
+          return {
+            userEnteredValue: { stringValue: getValue(field) },
+          };
+        });
+        requests.push({
+          updateCells: {
+            start: { sheetId, rowIndex, columnIndex: 0 },
+            rows: [{ values: rowValues }],
+            fields: "userEnteredValue",
+          },
+        });
+      } else {
+        changesByField.set("noofdays", String(leaveDays));
+        for (const [field, value] of changesByField) {
+          const index = columnIndex(field);
+          const userEnteredValue = field === "noofdays"
+            ? { numberValue: leaveDays }
+            : dateFields.has(field)
+            ? { numberValue: dateSerials.get(field) }
+            : { stringValue: value };
+          requests.push({
+            updateCells: {
+              range: {
+                sheetId,
+                startRowIndex: rowIndex,
+                endRowIndex: rowIndex + 1,
+                startColumnIndex: index,
+                endColumnIndex: index + 1,
+              },
+              rows: [{ values: [{ userEnteredValue }] }],
+              fields: "userEnteredValue",
+            },
+          });
+        }
+      }
+      for (const field of dateSerials.keys()) {
+        const index = columnIndex(field);
+        requests.push({
+          repeatCell: {
+            range: {
+              sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: index,
+              endColumnIndex: index + 1,
+            },
+            cell: { userEnteredFormat: dateFormat },
+            fields: "userEnteredFormat.numberFormat",
+          },
+        });
+      }
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({
+        saved: true,
+        rowNumber: rowIndex + 1,
+        ...(employeeDetails ? { employee: employeeDetails } : {}),
+      });
+    }
 
     if (
       action === "attendanceRelieverRowAppend" ||
