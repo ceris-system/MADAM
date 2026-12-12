@@ -1559,6 +1559,21 @@ function dashboardKey(category) {
   return String(category ?? "").trim().toLowerCase();
 }
 
+function updateDashboardNavigationAccess() {
+  const isMasterAdmin = state.profile?.role === "master_admin";
+  const assignedDashboards = new Set(
+    state.sources.map((source) => dashboardKey(source.category)),
+  );
+  const visibleButtons = [];
+  els.dashboardNav.querySelectorAll("button[data-dashboard]").forEach((button) => {
+    const isAssigned = isMasterAdmin ||
+      assignedDashboards.has(dashboardKey(button.dataset.dashboard));
+    button.classList.toggle("hidden", !isAssigned);
+    if (isAssigned) visibleButtons.push(button);
+  });
+  return visibleButtons;
+}
+
 function getMomDateColumnIndex() {
   return findMemberReportColumnIndex(state.headers, ["DATE/WEEK", "DATE"]);
 }
@@ -1675,6 +1690,13 @@ function selectDashboardView(dashboard) {
   cancelScheduledSearchRender();
   const title = dashboardTitle(dashboard);
   if (!title) return;
+  if (
+    state.profile &&
+    state.profile.role !== "master_admin" &&
+    !state.sources.some((source) =>
+      dashboardKey(source.category) === dashboardKey(dashboard)
+    )
+  ) return;
 
   if (dashboard !== state.activeDashboard) {
     state.dataLoadId += 1;
@@ -1852,6 +1874,7 @@ async function loadAssignedDashboard() {
     .order("spreadsheet_name");
   if (error) throw error;
   if (!data?.length) {
+    updateDashboardNavigationAccess();
     els.connectionLabel.textContent = "No dashboard assigned";
     setSelectPlaceholder(els.sourceSelect, "No dashboard assigned");
     setSelectPlaceholder(els.sheetSelect, "No dashboard assigned");
@@ -1869,8 +1892,12 @@ async function loadAssignedDashboard() {
       ? source.allowed_sheets
       : [source.sheet_name]
   }));
-  renderSourceOptions();
-  selectDashboardView(state.activeDashboard);
+  const visibleDashboardButtons = updateDashboardNavigationAccess();
+  const initialDashboard = state.profile.role === "master_admin"
+    ? state.activeDashboard
+    : visibleDashboardButtons[0]?.dataset.dashboard ||
+      dashboardKey(state.sources[0].category);
+  selectDashboardView(initialDashboard);
 }
 
 async function selectSource(sourceKey) {
