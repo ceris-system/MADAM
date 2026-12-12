@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v228",
-  "./styles.css?v=pwa-v116",
+  "./app.js?v=pwa-v233",
+  "./styles.css?v=pwa-v117",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -911,13 +911,13 @@ const state = {
   sources: [],
   activeCategory: "",
   activeDashboard: "manning",
+  changingPassword: false,
   manningSectionSummaryOpen: false,
   manningSummaryEdits: {},
   manningSummarySaveQueue: Promise.resolve(),
   manningSummarySaveVersion: 0,
   manningSummarySaveCount: 0,
   manningSummaryLoadToken: 0,
-  manningSummaryLoadFailed: false,
   spreadsheetId: "",
   sheetName: "",
   headerRowNumber: 0,
@@ -1049,6 +1049,16 @@ const els = {
   manningSummaryPieChart: document.querySelector("#manningSummaryPieChart"),
   manningSummaryPieLegend: document.querySelector("#manningSummaryPieLegend"),
   manningSummaryHeatmap: document.querySelector("#manningSummaryHeatmap"),
+  changePasswordButton: document.querySelector("#changePasswordButton"),
+  changePasswordDialog: document.querySelector("#changePasswordDialog"),
+  changePasswordForm: document.querySelector("#changePasswordForm"),
+  currentPasswordInput: document.querySelector("#currentPasswordInput"),
+  newAccountPasswordInput: document.querySelector("#newAccountPasswordInput"),
+  confirmAccountPasswordInput: document.querySelector("#confirmAccountPasswordInput"),
+  changePasswordMessage: document.querySelector("#changePasswordMessage"),
+  closeChangePasswordButton: document.querySelector("#closeChangePasswordButton"),
+  cancelChangePasswordButton: document.querySelector("#cancelChangePasswordButton"),
+  submitChangePasswordButton: document.querySelector("#submitChangePasswordButton"),
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
@@ -1511,6 +1521,15 @@ document.querySelector("#closeRowEditDialogButton").addEventListener("click", ()
 els.closeDetailsDrawerButton.addEventListener("click", () => els.detailsDrawer.close());
 els.cancelDetailsEditButton.addEventListener("click", () => els.detailsDrawer.close());
 els.saveDetailsEditButton.addEventListener("click", saveTardinessRow);
+els.changePasswordButton.addEventListener("click", openChangePasswordDialog);
+els.changePasswordForm.addEventListener("submit", changeOwnPassword);
+els.closeChangePasswordButton.addEventListener("click", () =>
+  els.changePasswordDialog.close()
+);
+els.cancelChangePasswordButton.addEventListener("click", () =>
+  els.changePasswordDialog.close()
+);
+els.changePasswordDialog.addEventListener("close", applyPendingAppUpdate);
 els.logoutButton.addEventListener("click", signOut);
 
 window.MADAM_AUTH_READY.then(async (auth) => {
@@ -1730,8 +1749,7 @@ function updateCrudControls() {
   const canAddIdr = isIdrSheet();
   const isLeaveMonitoring = isLeaveMonitoringSheet();
   const isManningTable = isManningSheet();
-  const canShowManningSectionSummary = state.activeDashboard === "manning" &&
-    Boolean(state.spreadsheetId && state.sheetName);
+  const canShowManningSectionSummary = state.activeDashboard === "manning";
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
   const canAddRow = canEdit || canAddMasterlist || canAddIdr;
@@ -1775,8 +1793,7 @@ function updateCrudControls() {
     "hidden",
     !canShowManningSectionSummary,
   );
-  els.manningSectionSummaryTopButton.disabled =
-    !canShowManningSectionSummary || !state.headers.length;
+  els.manningSectionSummaryTopButton.disabled = !canShowManningSectionSummary;
   els.readOnlyNotice.classList.toggle(
     "hidden",
     canAddRow || isAttendanceDashboard() || isMom ||
@@ -2547,6 +2564,7 @@ function reloadForAppUpdate() {
   if (
     state.manningSectionSummaryOpen ||
     state.manningSummarySaveCount > 0 ||
+    state.changingPassword || els.changePasswordDialog.open ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
@@ -2572,12 +2590,14 @@ function applyPendingAppUpdate() {
     !state.appUpdatePending || state.isRefreshing || state.savingRow ||
     state.savingMikaUpload ||
     state.manningSummarySaveCount > 0 ||
+    state.changingPassword ||
     state.deletingRow || state.savingMomRows || state.savingMomCells > 0
     || state.savingTardinessEntry || state.savingDropdownOption ||
     state.isAttendanceSummaryLoading
   ) return;
   if (
     state.manningSectionSummaryOpen ||
+    els.changePasswordDialog.open ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
@@ -2876,7 +2896,9 @@ function renderManningSectionSummary() {
   );
   if (sectionIndex < 0) {
     els.manningSectionSummaryNotice.textContent =
-      "This sheet has no section column; the saved section roster is shown.";
+      state.headers.length
+        ? "This sheet has no section column; the saved section roster is shown."
+        : "No spreadsheet is selected; the saved section roster is shown.";
     els.manningSectionSummaryNotice.classList.remove("hidden");
   }
   const activeBySection = new Map();
@@ -2942,6 +2964,23 @@ function renderManningSectionSummary() {
     row.appendChild(cell);
     return cell;
   };
+  const getRequirementStatus = (item) => {
+    const hasRequiredCount = [3, 4].some((index) =>
+      String(item[index] ?? "").trim() !== ""
+    );
+    const lacking = Math.max(
+      0,
+      Number(item[3] || 0) + Number(item[4] || 0) - Number(item[5] || 0),
+    );
+    return {
+      lacking,
+      status: !hasRequiredCount
+        ? "PENDING"
+        : lacking === 0
+        ? "COMPLETE"
+        : "LACKING / PENDING",
+    };
+  };
   const header = document.createElement("tr");
   [
     "SECTION",
@@ -2956,18 +2995,56 @@ function renderManningSectionSummary() {
   ].forEach((label) => appendCell(header, label, true));
   els.manningSectionSummaryHead.appendChild(header);
 
+  const totalRow = document.createElement("tr");
+  totalRow.className = "manning-section-summary-total-row";
+  appendCell(totalRow, "TOTAL");
+  [1, 2, 3].forEach(() => appendCell(totalRow, ""));
+  const totalClientReqCell = appendCell(totalRow, "0");
+  const totalActiveCell = appendCell(totalRow, "0");
+  const totalLackingCell = appendCell(totalRow, "0");
+  [7, 8].forEach(() => appendCell(totalRow, ""));
+  const totalForField = (fieldIndex) =>
+    rows.reduce((total, item) => {
+      const value = Number(String(item[fieldIndex] ?? "").replace(/,/g, ""));
+      return total + (Number.isFinite(value) ? value : 0);
+    }, 0);
+  const updateTotals = () => {
+    const formatTotal = (value) => new Intl.NumberFormat("en-US", {
+      maximumFractionDigits: 2,
+    }).format(value);
+    totalClientReqCell.textContent = formatTotal(totalForField(4));
+    totalActiveCell.textContent = formatTotal(totalForField(5));
+    totalLackingCell.textContent = formatTotal(
+      rows.reduce((total, item) => total + getRequirementStatus(item).lacking, 0),
+    );
+  };
+  const collectEdits = () => {
+    const edits = {};
+    rows.forEach((item) => {
+      edits[normalizeHeader(item[0])] = {
+        1: item[1],
+        2: item[2],
+        3: item[3],
+        4: item[4],
+        6: item[6],
+      };
+    });
+    return edits;
+  };
+  const saveDraft = () => {
+    const edits = collectEdits();
+    state.manningSummaryEdits = edits;
+    state.manningSummarySaveVersion += 1;
+    const error = saveLocalManningSummaryEdits(edits, true);
+    if (error) {
+      els.manningSectionSummaryNotice.textContent =
+        "Could not save this edit on the device.";
+      els.manningSectionSummaryNotice.classList.remove("hidden");
+    }
+  };
   const save = () => {
     try {
-      const edits = {};
-      rows.forEach((item) => {
-        edits[normalizeHeader(item[0])] = {
-          1: item[1],
-          2: item[2],
-          3: item[3],
-          4: item[4],
-          6: item[6],
-        };
-      });
+      const edits = collectEdits();
       state.manningSummaryEdits = edits;
       saveManningSummaryEdits(edits);
     } catch (error) {
@@ -2984,7 +3061,6 @@ function renderManningSectionSummary() {
       const cell = document.createElement("td");
       const input = document.createElement("input");
       input.type = fieldIndex >= 3 ? "number" : "text";
-      input.disabled = state.manningSummaryLoadFailed;
       input.min = "0";
       input.step = "any";
       input.value = String(item[fieldIndex] ?? "");
@@ -2992,39 +3068,43 @@ function renderManningSectionSummary() {
       input.addEventListener("input", () => {
         if (input.type === "text") input.value = input.value.toUpperCase();
         item[fieldIndex] = input.value;
-        const lacking = Number(item[3] || 0) + Number(item[4] || 0) - Number(item[5] || 0);
+        const { lacking, status } = getRequirementStatus(item);
         row.children[6].textContent = String(lacking);
-        row.children[7].textContent = lacking === 0 ? "COMPLETE" : "LACKING / PENDING";
-        row.children[7].className = lacking === 0
+        row.children[7].textContent = status;
+        row.children[7].className = status === "COMPLETE"
           ? "manning-section-summary-completed"
           : "manning-section-summary-pending";
+        updateTotals();
         renderManningSectionSummaryChart(rows);
+        saveDraft();
       });
       input.addEventListener("change", save);
       cell.appendChild(input);
       row.appendChild(cell);
     });
     appendCell(row, item[5]);
-    const lacking = Number(item[3] || 0) + Number(item[4] || 0) - Number(item[5] || 0);
+    const { lacking, status } = getRequirementStatus(item);
     appendCell(row, lacking);
-    const statusCell = appendCell(row, lacking === 0 ? "COMPLETE" : "LACKING / PENDING");
-    statusCell.className = lacking === 0
+    const statusCell = appendCell(row, status);
+    statusCell.className = status === "COMPLETE"
       ? "manning-section-summary-completed"
       : "manning-section-summary-pending";
     const relieverCell = document.createElement("td");
     const reliever = document.createElement("input");
     reliever.type = "text";
-    reliever.disabled = state.manningSummaryLoadFailed;
     reliever.value = String(item[6] ?? "").toUpperCase();
     reliever.addEventListener("input", () => {
       reliever.value = reliever.value.toUpperCase();
       item[6] = reliever.value;
+      saveDraft();
     });
     reliever.addEventListener("change", save);
     relieverCell.appendChild(reliever);
     row.appendChild(relieverCell);
     els.manningSectionSummaryBody.appendChild(row);
   });
+  updateTotals();
+  els.manningSectionSummaryBody.appendChild(totalRow);
   renderManningSectionSummaryChart(rows);
 }
 
@@ -3040,7 +3120,15 @@ function renderManningSectionSummaryChart(rows) {
     client: getNumber(item[4]),
     required: getNumber(item[3]) + getNumber(item[4]),
     active: getNumber(item[5]),
-    lacking: getNumber(item[3]) + getNumber(item[4]) - getNumber(item[5]),
+    lacking: Math.max(
+      0,
+      getNumber(item[3]) + getNumber(item[4]) - getNumber(item[5]),
+    ),
+    status: !String(item[3] ?? "").trim() && !String(item[4] ?? "").trim()
+      ? "PENDING"
+      : getNumber(item[3]) + getNumber(item[4]) <= getNumber(item[5])
+      ? "COMPLETE"
+      : "LACKING / PENDING",
   }));
   const format = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 2,
@@ -3156,7 +3244,7 @@ function renderManningSectionSummaryChart(rows) {
   });
   els.manningSummaryBarChart.replaceChildren(barSvg);
 
-  const completeCount = metrics.filter(({ lacking }) => lacking === 0).length;
+  const completeCount = metrics.filter(({ status }) => status === "COMPLETE").length;
   const pendingCount = metrics.length - completeCount;
   const totalSections = Math.max(metrics.length, 1);
   const pieSize = 220;
@@ -3182,18 +3270,27 @@ function renderManningSectionSummaryChart(rows) {
     const endX = center + radius * Math.cos(nextAngle);
     const endY = center + radius * Math.sin(nextAngle);
     const largeArc = nextAngle - angle > Math.PI ? 1 : 0;
-    const path = document.createElementNS(svgNamespace, "path");
-    path.setAttribute(
-      "d",
-      `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`,
+    const slice = document.createElementNS(
+      svgNamespace,
+      count === totalSections ? "circle" : "path",
     );
-    path.setAttribute("fill", color);
-    path.setAttribute("stroke", "#fff");
-    path.setAttribute("stroke-width", "2");
+    if (count === totalSections) {
+      slice.setAttribute("cx", String(center));
+      slice.setAttribute("cy", String(center));
+      slice.setAttribute("r", String(radius));
+    } else {
+      slice.setAttribute(
+        "d",
+        `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`,
+      );
+    }
+    slice.setAttribute("fill", color);
+    slice.setAttribute("stroke", "#fff");
+    slice.setAttribute("stroke-width", "2");
     const title = document.createElementNS(svgNamespace, "title");
     title.textContent = `${label}: ${count}`;
-    path.appendChild(title);
-    pieSvg.appendChild(path);
+    slice.appendChild(title);
+    pieSvg.appendChild(slice);
     angle = nextAngle;
   });
   els.manningSummaryPieChart.replaceChildren(pieSvg);
@@ -3260,18 +3357,101 @@ function renderManningSectionSummaryChart(rows) {
   els.manningSummaryHeatmap.replaceChildren(heatmap);
 }
 
-function getLegacyManningSummaryEdits() {
-  const storageKey = `manning-summary:${state.profile?.username || "user"}:${state.spreadsheetId || "sheet"}:${state.sheetName || ""}`;
-  const saved = localStorage.getItem(storageKey);
-  if (!saved) return null;
-  const parsed = JSON.parse(saved);
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-    ? parsed
-    : null;
+function getManningSummaryLocalStorageKey() {
+  return `manning-summary-shared:${state.profile?.username || "user"}`;
+}
+
+function readLocalManningSummaryEdits() {
+  const edits = {};
+  let unsynced = false;
+  const merge = (value) => {
+    let parsed = value;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+    if (
+      parsed.summary && typeof parsed.summary === "object" &&
+      !Array.isArray(parsed.summary)
+    ) {
+      unsynced = parsed.unsynced === true;
+      parsed = parsed.summary;
+    }
+    Object.entries(parsed).forEach(([section, rawFields]) => {
+      if (
+        normalizeHeader(section) !== section || !rawFields ||
+        typeof rawFields !== "object" || Array.isArray(rawFields)
+      ) {
+        return;
+      }
+      const fields = {};
+      Object.entries(rawFields).forEach(([field, value]) => {
+        if (["1", "2", "3", "4", "6"].includes(field) && typeof value === "string") {
+          fields[field] = value;
+        }
+      });
+      edits[section] = { ...edits[section], ...fields };
+    });
+  };
+  let localError = null;
+  try {
+    const username = state.profile?.username || "user";
+    const legacyPrefix = `manning-summary:${username}:`;
+    const legacyKeys = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(legacyPrefix)) legacyKeys.push(key);
+    }
+    const currentKey =
+      `${legacyPrefix}${state.spreadsheetId || "sheet"}:${state.sheetName || ""}`;
+    legacyKeys.sort((first, second) =>
+      first === currentKey ? 1 : second === currentKey ? -1 : 0
+    );
+    legacyKeys.forEach((key) => {
+      const saved = localStorage.getItem(key);
+      if (!saved) return;
+      try {
+        merge(JSON.parse(saved));
+      } catch (error) {
+        console.warn("Could not read a previous Manning summary cache:", error);
+      }
+    });
+    const shared = localStorage.getItem(getManningSummaryLocalStorageKey());
+    if (shared) {
+      try {
+        merge(JSON.parse(shared));
+      } catch (error) {
+        console.warn("Could not read the shared Manning summary cache:", error);
+      }
+    }
+  } catch (error) {
+    console.error("Could not read Manning summary data from this device:", error);
+    localError = error;
+  }
+  return {
+    edits: Object.keys(edits).length ? edits : null,
+    unsynced,
+    localError,
+  };
+}
+
+function saveLocalManningSummaryEdits(edits, unsynced) {
+  try {
+    localStorage.setItem(
+      getManningSummaryLocalStorageKey(),
+      JSON.stringify({
+        summary: edits,
+        updatedAt: new Date().toISOString(),
+        unsynced,
+      }),
+    );
+    return null;
+  } catch (error) {
+    console.error("Could not save Manning summary data on this device:", error);
+    return error;
+  }
 }
 
 function saveManningSummaryEdits(edits) {
   const version = ++state.manningSummarySaveVersion;
+  const localError = saveLocalManningSummaryEdits(edits, true);
   state.manningSummarySaveCount += 1;
   state.manningSummarySaveQueue = state.manningSummarySaveQueue
     .catch(() => {})
@@ -3279,15 +3459,18 @@ function saveManningSummaryEdits(edits) {
       try {
         await api("manningSummarySave", { summary: edits });
         if (version === state.manningSummarySaveVersion) {
-          els.manningSectionSummaryNotice.textContent =
-            "Shared summary saved.";
+          const cacheError = saveLocalManningSummaryEdits(edits, false);
+          els.manningSectionSummaryNotice.textContent = cacheError
+            ? "Shared summary saved, but this device could not cache it."
+            : "Shared summary saved.";
           els.manningSectionSummaryNotice.classList.remove("hidden");
         }
       } catch (error) {
         console.error("Could not save shared Manning summary:", error);
         if (version === state.manningSummarySaveVersion) {
-          els.manningSectionSummaryNotice.textContent =
-            `Could not save the shared summary. ${error.message || ""}`.trim();
+          els.manningSectionSummaryNotice.textContent = localError
+            ? `Could not save on this device or sync to the cloud. ${error.message || ""}`.trim()
+            : `Saved on this device only; cloud sync failed. ${error.message || ""}`.trim();
           els.manningSectionSummaryNotice.classList.remove("hidden");
         }
       } finally {
@@ -3309,32 +3492,57 @@ async function openManningSectionSummaryPage() {
   els.manningSectionSummaryTableView.classList.add("hidden");
   els.manningSectionSummaryChartView.classList.add("hidden");
   els.manningSectionSummaryChartButton.disabled = true;
+  const localSummary = readLocalManningSummaryEdits();
   try {
     const result = await api("manningSummaryLoad");
     if (loadToken !== state.manningSummaryLoadToken) return;
-    state.manningSummaryLoadFailed = false;
     const saved = result?.summary;
-    state.manningSummaryEdits = saved && typeof saved === "object" &&
+    const serverEdits = saved && typeof saved === "object" &&
         !Array.isArray(saved)
       ? saved
       : {};
-    if (!Object.keys(state.manningSummaryEdits).length) {
-      const legacyEdits = getLegacyManningSummaryEdits();
-      if (legacyEdits && Object.keys(legacyEdits).length) {
-        state.manningSummaryEdits = legacyEdits;
-        await api("manningSummarySave", { summary: legacyEdits });
-      }
+    if (localSummary.unsynced && localSummary.edits) {
+      state.manningSummaryEdits = localSummary.edits;
+      await api("manningSummarySave", {
+        summary: state.manningSummaryEdits,
+      });
+    } else if (Object.keys(serverEdits).length) {
+      state.manningSummaryEdits = serverEdits;
+    } else if (localSummary.edits) {
+      state.manningSummaryEdits = localSummary.edits;
+      await api("manningSummarySave", {
+        summary: state.manningSummaryEdits,
+      });
+    } else {
+      state.manningSummaryEdits = {};
     }
     if (loadToken !== state.manningSummaryLoadToken) return;
+    const cacheError = saveLocalManningSummaryEdits(
+      state.manningSummaryEdits,
+      false,
+    );
     renderManningSectionSummary();
+    if (cacheError) {
+      els.manningSectionSummaryNotice.textContent =
+        "Shared data loaded, but this device could not cache it.";
+      els.manningSectionSummaryNotice.classList.remove("hidden");
+    }
   } catch (error) {
     console.error("Could not load shared Manning summary:", error);
     if (loadToken !== state.manningSummaryLoadToken) return;
-    state.manningSummaryLoadFailed = true;
-    state.manningSummaryEdits = {};
+    state.manningSummaryEdits = localSummary.edits || {};
     renderManningSectionSummary();
+    const localStatus = localSummary.edits
+      ? "Showing this device's saved data."
+      : localSummary.localError
+      ? "This device's storage is unavailable."
+      : "You can edit; changes will be saved on this device.";
     els.manningSectionSummaryNotice.textContent =
-      `Could not load the shared summary. ${error.message || ""}`.trim();
+      `${localStatus} Cloud sync unavailable. ${error.message || ""}`.trim();
+    if (localSummary.localError) {
+      els.manningSectionSummaryNotice.textContent +=
+        " Local storage could not be read.";
+    }
     els.manningSectionSummaryNotice.classList.remove("hidden");
   } finally {
     if (loadToken === state.manningSummaryLoadToken) {
@@ -8452,6 +8660,84 @@ async function signOut() {
     return;
   }
   window.location.replace("./login.html");
+}
+
+function openChangePasswordDialog() {
+  els.changePasswordForm.reset();
+  els.changePasswordMessage.textContent = "";
+  els.changePasswordMessage.classList.remove("error", "success");
+  els.changePasswordDialog.showModal();
+  els.currentPasswordInput.focus();
+}
+
+async function changeOwnPassword(event) {
+  event.preventDefault();
+  els.changePasswordMessage.textContent = "";
+  els.changePasswordMessage.classList.remove("error", "success");
+  const currentPassword = els.currentPasswordInput.value;
+  const newPassword = els.newAccountPasswordInput.value;
+  const confirmation = els.confirmAccountPasswordInput.value;
+  if (newPassword.length < 6 || newPassword.length > 72) {
+    els.changePasswordMessage.textContent =
+      "Use a new password with 6–72 characters.";
+    els.changePasswordMessage.classList.add("error");
+    return;
+  }
+  if (newPassword !== confirmation) {
+    els.changePasswordMessage.textContent =
+      "The new passwords do not match.";
+    els.changePasswordMessage.classList.add("error");
+    return;
+  }
+  if (newPassword === currentPassword) {
+    els.changePasswordMessage.textContent =
+      "Choose a new password different from your current password.";
+    els.changePasswordMessage.classList.add("error");
+    return;
+  }
+  if (!state.user?.email) {
+    els.changePasswordMessage.textContent =
+      "Your signed-in account is unavailable. Sign in again and retry.";
+    els.changePasswordMessage.classList.add("error");
+    return;
+  }
+
+  state.changingPassword = true;
+  els.submitChangePasswordButton.disabled = true;
+  els.cancelChangePasswordButton.disabled = true;
+  els.closeChangePasswordButton.disabled = true;
+  els.submitChangePasswordButton.textContent = "Updating...";
+  try {
+    const { error: verificationError } = await window.madamSupabase.auth
+      .signInWithPassword({
+        email: state.user.email,
+        password: currentPassword,
+      });
+    if (verificationError) {
+      if (/invalid login credentials/i.test(verificationError.message)) {
+        throw new Error("Your current password is incorrect.");
+      }
+      throw verificationError;
+    }
+    const { error: updateError } = await window.madamSupabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (updateError) throw updateError;
+    els.changePasswordForm.reset();
+    els.changePasswordMessage.textContent = "Your password was updated.";
+    els.changePasswordMessage.classList.add("success");
+  } catch (error) {
+    els.changePasswordMessage.textContent =
+      error.message || "Could not update your password.";
+    els.changePasswordMessage.classList.add("error");
+  } finally {
+    state.changingPassword = false;
+    els.submitChangePasswordButton.disabled = false;
+    els.cancelChangePasswordButton.disabled = false;
+    els.closeChangePasswordButton.disabled = false;
+    els.submitChangePasswordButton.textContent = "Update password";
+    applyPendingAppUpdate();
+  }
 }
 
 function getMasterlistColumns() {

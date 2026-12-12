@@ -1933,6 +1933,35 @@ Deno.serve(async (request: Request) => {
     }
 
     const body = await readJson(request);
+    const action = typeof body.action === "string" ? body.action : "";
+    if (action === "manningSummaryLoad") {
+      const { data, error } = await adminClient
+        .from("shared_manning_summaries")
+        .select("summary")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (error) {
+        throw new HttpError(500, "Could not load the shared Manning summary.");
+      }
+      return jsonResponse({ summary: data?.summary || {} });
+    }
+    if (action === "manningSummarySave") {
+      const summary = validateManningSummary(body.summary);
+      if (JSON.stringify(summary).length > 100_000) {
+        throw new HttpError(400, "The shared Manning summary is too large.");
+      }
+      const { error } = await adminClient
+        .from("shared_manning_summaries")
+        .upsert({
+          user_id: user.id,
+          summary,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: "user_id" });
+      if (error) {
+        throw new HttpError(500, "Could not save the shared Manning summary.");
+      }
+      return jsonResponse({ saved: true });
+    }
     const { data: assignments, error: assignmentError } = await adminClient
       .from("user_dashboards")
       .select("category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets")
@@ -1974,7 +2003,6 @@ Deno.serve(async (request: Request) => {
         "You can only access the spreadsheet assigned to your account.",
       );
     }
-    const action = typeof body.action === "string" ? body.action : "";
     if (
       ![
         "metadata",
@@ -1983,8 +2011,6 @@ Deno.serve(async (request: Request) => {
         "dropdownOptions",
         "dropdownOptionAdd",
         "dropdownOptionDelete",
-        "manningSummaryLoad",
-        "manningSummarySave",
         "append",
         "update",
         "delete",
@@ -2017,34 +2043,6 @@ Deno.serve(async (request: Request) => {
         .includes(action)
     ) {
       throw new HttpError(400, "Unsupported spreadsheet action.");
-    }
-    if (action === "manningSummaryLoad") {
-      const { data, error } = await adminClient
-        .from("shared_manning_summaries")
-        .select("summary")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      if (error) {
-        throw new HttpError(500, "Could not load the shared Manning summary.");
-      }
-      return jsonResponse({ summary: data?.summary || {} });
-    }
-    if (action === "manningSummarySave") {
-      const summary = validateManningSummary(body.summary);
-      if (JSON.stringify(summary).length > 100_000) {
-        throw new HttpError(400, "The shared Manning summary is too large.");
-      }
-      const { error } = await adminClient
-        .from("shared_manning_summaries")
-        .upsert({
-          user_id: user.id,
-          summary,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: "user_id" });
-      if (error) {
-        throw new HttpError(500, "Could not save the shared Manning summary.");
-      }
-      return jsonResponse({ saved: true });
     }
     if (
       action === "dropdownOptions" ||

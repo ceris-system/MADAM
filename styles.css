@@ -1280,8 +1280,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .manning-section-summary-completed { color: #15803d; font-weight: 700; }
 .manning-section-summary-pending { color: #b45309; font-weight: 700; }
 .manning-section-summary-total-row td {
-  background: #202124;
-  color: #fff;
+  background: #dfe8f6;
+  color: #263a5b;
   font-weight: 700;
 }
 .leave-summary-panel {

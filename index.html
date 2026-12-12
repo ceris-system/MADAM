@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v116" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v117" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -83,6 +83,7 @@
           <h1></h1>
         </div>
         <div class="topbar-actions">
+          <button id="changePasswordButton" class="secondary-button" type="button">Change password</button>
           <button id="logoutButton" class="secondary-button" type="button">Sign out</button>
         </div>
       </header>
@@ -884,6 +885,30 @@
       </section>
     </main>
 
+    <dialog id="changePasswordDialog" aria-labelledby="changePasswordTitle">
+      <form id="changePasswordForm">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">Account security</p>
+            <h2 id="changePasswordTitle">Change your password</h2>
+          </div>
+          <button id="closeChangePasswordButton" class="close-button" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="field-help">Verify your current password, then choose a new password with 6–72 characters.</p>
+        <label for="currentPasswordInput">Current password</label>
+        <input id="currentPasswordInput" name="currentPassword" type="password" autocomplete="current-password" maxlength="72" required />
+        <label for="newAccountPasswordInput">New password</label>
+        <input id="newAccountPasswordInput" name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        <label for="confirmAccountPasswordInput">Confirm new password</label>
+        <input id="confirmAccountPasswordInput" name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        <p id="changePasswordMessage" class="form-message" role="status" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button id="cancelChangePasswordButton" class="secondary-button" type="button">Cancel</button>
+          <button id="submitChangePasswordButton" class="primary-button" type="submit">Update password</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="rowDialog">
       <form id="rowForm">
         <div id="rowAddHeader" class="dialog-header">
@@ -1022,6 +1047,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v228"></script>
+    <script src="app.js?v=pwa-v233"></script>
   </body>
 </html>
