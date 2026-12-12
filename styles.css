@@ -612,6 +612,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .table-toolbar.summary-toolbar-layout #mikaUploadButton,
 .table-toolbar.summary-toolbar-layout #masterlistSummaryButton,
 .table-toolbar.summary-toolbar-layout #masterlistAttritionButton,
+.table-toolbar.summary-toolbar-layout #leaveSummaryButton,
 .table-toolbar.summary-toolbar-layout #tableAddButton,
 .table-toolbar.summary-toolbar-layout #idrSummaryButton {
   width: auto;
@@ -997,6 +998,59 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   white-space: normal;
 }
 .summary-report-table td { font-size: 12px; }
+.leave-summary-panel {
+  gap: 18px;
+  overflow: auto;
+  background: #f3f5f8;
+}
+.leave-summary-section {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 14px;
+}
+.leave-summary-section h3 {
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: 13px;
+  letter-spacing: .04em;
+}
+.leave-summary-table-scroll { max-width: 100%; overflow: auto; }
+.leave-summary-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+}
+.leave-summary-table th,
+.leave-summary-table td {
+  border: 1px solid #8a969f;
+  padding: 8px 10px;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.leave-summary-table th {
+  background: #bd202e;
+  color: #fff;
+  font-weight: 700;
+}
+.leave-summary-table tbody tr:nth-child(odd) { background: #e4f2f7; }
+.leave-summary-table tbody tr:nth-child(even) { background: #f5fafc; }
+.leave-summary-table td:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+.leave-summary-table .leave-summary-total-row td {
+  background: #202124;
+  color: #fff;
+  font-weight: 700;
+}
+.leave-status-summary-table td:last-child {
+  min-width: 280px;
+  text-align: left;
+  white-space: normal;
+}
 .tardiness-summary-table-scroll { flex: 0 1 auto; max-height: 32vh; }
 .tardiness-area-detail {
   min-height: 0;

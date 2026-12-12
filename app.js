@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v204",
-  "./styles.css?v=pwa-v103",
+  "./app.js?v=pwa-v208",
+  "./styles.css?v=pwa-v106",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1019,6 +1019,14 @@ const els = {
   memberReportNotice: document.querySelector("#memberReportNotice"),
   masterlistSummaryToolbar: document.querySelector("#masterlistSummaryToolbar"),
   masterlistSummaryButton: document.querySelector("#masterlistSummaryButton"),
+  leaveSummaryButton: document.querySelector("#leaveSummaryButton"),
+  leaveSummaryDialog: document.querySelector("#leaveSummaryDialog"),
+  closeLeaveSummaryButton: document.querySelector("#closeLeaveSummaryButton"),
+  leaveSummaryNotice: document.querySelector("#leaveSummaryNotice"),
+  leaveTypeSummaryHead: document.querySelector("#leaveTypeSummaryHead"),
+  leaveTypeSummaryBody: document.querySelector("#leaveTypeSummaryBody"),
+  leaveStatusSummaryHead: document.querySelector("#leaveStatusSummaryHead"),
+  leaveStatusSummaryBody: document.querySelector("#leaveStatusSummaryBody"),
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
@@ -1230,6 +1238,7 @@ els.mikaUploadDialog.addEventListener("cancel", (event) => {
   if (state.savingMikaUpload) event.preventDefault();
 });
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
+els.leaveSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.idrSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.attendanceSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.tardinessSummaryDialog.addEventListener("close", applyPendingAppUpdate);
@@ -1257,6 +1266,14 @@ els.summaryReportButton.addEventListener("click", () => {
   renderSummaryReport(filteredRows());
   els.summaryReportDialog.showModal();
 });
+els.leaveSummaryButton.addEventListener("click", () => {
+  if (!isLeaveMonitoringSheet()) return;
+  renderLeaveMonitoringSummary();
+  els.leaveSummaryDialog.showModal();
+});
+els.closeLeaveSummaryButton.addEventListener("click", () =>
+  els.leaveSummaryDialog.close()
+);
 els.masterlistSummaryButton.addEventListener("click", async () => {
   if (!isMasterlistTemplateSheet()) return;
   state.masterlistAttritionOpen = false;
@@ -1666,11 +1683,13 @@ function updateCrudControls() {
   const canEdit = canEditManningRows();
   const canAddMasterlist = isMasterlistTemplateSheet();
   const canAddIdr = isIdrSheet();
+  const isLeaveMonitoring = isLeaveMonitoringSheet();
   const isManningTable = isManningSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
   const canAddRow = canEdit || canAddMasterlist || canAddIdr;
-  const usesSummaryToolbar = canAddMasterlist || isManningTable || canAddIdr;
+  const usesSummaryToolbar = canAddMasterlist || isManningTable || canAddIdr ||
+    isLeaveMonitoring;
   els.tableToolbar.classList.toggle(
     "summary-toolbar-layout",
     usesSummaryToolbar,
@@ -1703,6 +1722,8 @@ function updateCrudControls() {
   els.masterlistSummaryButton.disabled = !canAddMasterlist || !state.headers.length;
   els.masterlistAttritionButton.classList.toggle("hidden", !canAddMasterlist);
   els.masterlistAttritionButton.disabled = !canAddMasterlist || !state.headers.length;
+  els.leaveSummaryButton.classList.toggle("hidden", !isLeaveMonitoring);
+  els.leaveSummaryButton.disabled = !isLeaveMonitoring || !state.headers.length;
   els.readOnlyNotice.classList.toggle(
     "hidden",
     canAddRow || isAttendanceDashboard() || isMom ||
@@ -2472,7 +2493,8 @@ async function checkForAppAssetUpdates() {
 function reloadForAppUpdate() {
   if (
     els.rowDialog.open || els.mikaUploadDialog.open ||
-    els.summaryReportDialog.open || els.idrSummaryDialog.open ||
+    els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
+    els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -2500,7 +2522,8 @@ function applyPendingAppUpdate() {
   ) return;
   if (
     els.rowDialog.open || els.mikaUploadDialog.open ||
-    els.summaryReportDialog.open || els.idrSummaryDialog.open ||
+    els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
+    els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -2578,10 +2601,206 @@ function updateDashboardStats(visibleRows = filteredRows()) {
     return;
   }
 
+  if (isLeaveMonitoringSheet()) {
+    els.totalCountLabel.textContent = "TOTAL LEAVE REQUESTS";
+    els.visibleCountLabel.textContent = "TOTAL LEAVE DAYS";
+    const leaveDaysIndex = state.headers.findIndex((header) =>
+      normalizeHeader(header) === "noofdays"
+    );
+    const totalLeaveDays = leaveDaysIndex < 0
+      ? 0
+      : state.rows.reduce((total, row) => {
+        const value = Number(row[leaveDaysIndex]);
+        return total + (Number.isFinite(value) && value > 0 ? value : 0);
+      }, 0);
+    els.totalCount.textContent = String(state.rows.length);
+    els.visibleCount.textContent = String(totalLeaveDays);
+    return;
+  }
+
   els.totalCountLabel.textContent = "Total apps";
   els.visibleCountLabel.textContent = "Visible rows";
   els.totalCount.textContent = String(state.rows.length);
   els.visibleCount.textContent = String(visibleRows.length);
+}
+
+function renderLeaveMonitoringSummary() {
+  els.leaveSummaryNotice.textContent = "";
+  els.leaveSummaryNotice.classList.add("hidden");
+  els.leaveTypeSummaryHead.replaceChildren();
+  els.leaveTypeSummaryBody.replaceChildren();
+  els.leaveStatusSummaryHead.replaceChildren();
+  els.leaveStatusSummaryBody.replaceChildren();
+
+  const getIndex = (aliases) => state.headers.findIndex((header) =>
+    aliases.includes(normalizeHeader(header))
+  );
+  const areaIndex = getIndex([
+    "sectionbldg",
+    "sectionbuilding",
+    "section",
+    "area",
+    "areaassignmentsection",
+  ]);
+  const leaveTypeIndex = getIndex(["leavetype", "typeofleave"]);
+  const statusIndex = getIndex(["status"]);
+  const approverIndex = getIndex([
+    "approvebyint",
+    "approvedbyint",
+    "approveby",
+    "approvedby",
+  ]);
+  const missingColumns = [
+    areaIndex < 0 ? "AREA/SECTION BLDG" : "",
+    leaveTypeIndex < 0 ? "LEAVE TYPE" : "",
+    statusIndex < 0 ? "STATUS" : "",
+  ].filter(Boolean);
+  if (missingColumns.length) {
+    els.leaveSummaryNotice.textContent =
+      `The summary could not find these required columns: ${missingColumns.join(", ")}.`;
+    els.leaveSummaryNotice.classList.remove("hidden");
+    return;
+  }
+
+  const leaveTypes = new Map();
+  [...LEAVE_TYPE_OPTIONS, ...getDashboardDropdownOptionValues(
+    "leavetype",
+    LEAVE_TYPE_OPTIONS,
+  )].forEach((value) => {
+    const label = String(value).trim();
+    const key = normalizeHeader(label);
+    if (key && !leaveTypes.has(key)) leaveTypes.set(key, label);
+  });
+  const statuses = ["APPROVED", "PENDING", "CANCELLED", "DISAPPROVED"];
+  const groups = new Map();
+  const normalizeStatus = (value) => {
+    const status = normalizeHeader(value);
+    return status === "dissapproved" ? "disapproved" : status;
+  };
+  const addApprover = (map, value) => {
+    const name = String(value ?? "").trim();
+    const key = normalizeHeader(name);
+    if (name && key && !map.has(key)) map.set(key, name);
+  };
+
+  state.rows.forEach((row) => {
+    const area = String(row[areaIndex] ?? "").trim() || "(NO AREA)";
+    const areaKey = normalizeHeader(area);
+    if (!groups.has(areaKey)) {
+      groups.set(areaKey, {
+        area,
+        recordCount: 0,
+        leaveTypeCounts: new Map(),
+        statusCounts: new Map(statuses.map((status) => [
+          normalizeHeader(status),
+          0,
+        ])),
+        approvedNames: new Map(),
+      });
+    }
+
+    const group = groups.get(areaKey);
+    group.recordCount += 1;
+    const leaveType = String(row[leaveTypeIndex] ?? "").trim();
+    const leaveTypeKey = normalizeHeader(leaveType);
+    if (leaveTypeKey) {
+      if (!leaveTypes.has(leaveTypeKey)) leaveTypes.set(leaveTypeKey, leaveType);
+      group.leaveTypeCounts.set(
+        leaveTypeKey,
+        (group.leaveTypeCounts.get(leaveTypeKey) || 0) + 1,
+      );
+    }
+
+    const statusKey = normalizeStatus(row[statusIndex]);
+    if (group.statusCounts.has(statusKey)) {
+      group.statusCounts.set(statusKey, group.statusCounts.get(statusKey) + 1);
+    }
+    if (approverIndex >= 0 && statusKey === "approved") {
+      addApprover(group.approvedNames, row[approverIndex]);
+    }
+  });
+
+  const orderedTypes = [...leaveTypes.entries()];
+  const typeTotals = new Map(orderedTypes.map(([key]) => [key, 0]));
+  const statusTotals = new Map(statuses.map((status) => [
+    normalizeHeader(status),
+    0,
+  ]));
+  const appendCell = (row, value, isHeader = false) => {
+    const cell = document.createElement(isHeader ? "th" : "td");
+    if (isHeader) cell.scope = "col";
+    cell.textContent = String(value);
+    row.appendChild(cell);
+  };
+  const appendNames = (names) => [...names.values()]
+    .sort((first, second) => first.localeCompare(second, undefined, {
+      sensitivity: "base",
+    }))
+    .join(", ") || "—";
+  const appendHeader = (head, labels) => {
+    const row = document.createElement("tr");
+    labels.forEach((label) => appendCell(row, label, true));
+    head.appendChild(row);
+  };
+  const appendTotalsRow = (body, values) => {
+    const row = document.createElement("tr");
+    row.className = "leave-summary-total-row";
+    values.forEach((value) => appendCell(row, value));
+    body.appendChild(row);
+  };
+
+  appendHeader(els.leaveTypeSummaryHead, [
+    "AREA",
+    ...orderedTypes.map(([, label]) => label),
+    "TOTAL",
+  ]);
+  appendHeader(els.leaveStatusSummaryHead, [
+    "AREA",
+    ...statuses,
+    "TOTAL",
+    "APPROVED BY",
+  ]);
+
+  const totalLeaveRequests = state.rows.length;
+  [...groups.values()]
+    .sort((first, second) => first.area.localeCompare(second.area, undefined, {
+      sensitivity: "base",
+    }))
+    .forEach((group) => {
+      const typeRow = document.createElement("tr");
+      appendCell(typeRow, group.area);
+      orderedTypes.forEach(([key]) => {
+        const count = group.leaveTypeCounts.get(key) || 0;
+        typeTotals.set(key, typeTotals.get(key) + count);
+        appendCell(typeRow, count);
+      });
+      appendCell(typeRow, group.recordCount);
+      els.leaveTypeSummaryBody.appendChild(typeRow);
+
+      const statusRow = document.createElement("tr");
+      appendCell(statusRow, group.area);
+      statuses.forEach((status) => {
+        const key = normalizeHeader(status);
+        const count = group.statusCounts.get(key) || 0;
+        statusTotals.set(key, statusTotals.get(key) + count);
+        appendCell(statusRow, count);
+      });
+      appendCell(statusRow, group.recordCount);
+      appendCell(statusRow, appendNames(group.approvedNames));
+      els.leaveStatusSummaryBody.appendChild(statusRow);
+    });
+
+  appendTotalsRow(els.leaveTypeSummaryBody, [
+    "TOTAL",
+    ...orderedTypes.map(([key]) => typeTotals.get(key)),
+    totalLeaveRequests,
+  ]);
+  appendTotalsRow(els.leaveStatusSummaryBody, [
+    "TOTAL",
+    ...statuses.map((status) => statusTotals.get(normalizeHeader(status))),
+    totalLeaveRequests,
+    "",
+  ]);
 }
 
 function renderTardinessSummary(rows) {

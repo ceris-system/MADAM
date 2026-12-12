@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v103" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v106" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -425,6 +425,7 @@
               <button id="mikaUploadButton" class="secondary-button compact hidden" type="button" disabled>MIKA UPLOAD</button>
               <button id="masterlistSummaryButton" class="secondary-button compact hidden" type="button" disabled>SUMMARY</button>
               <button id="masterlistAttritionButton" class="secondary-button compact hidden" type="button" disabled>ATTRITION</button>
+              <button id="leaveSummaryButton" class="secondary-button compact hidden" type="button" aria-haspopup="dialog">SUMMARY</button>
               <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
               <button id="idrSummaryButton" class="secondary-button compact hidden" type="button">IDR SUMMARY</button>
             </div>
@@ -482,6 +483,33 @@
         </div>
       </section>
       </div>
+      <dialog id="leaveSummaryDialog" class="summary-report-dialog leave-summary-dialog" aria-labelledby="leaveSummaryTitle">
+        <header class="summary-report-dialog-header">
+          <h2 id="leaveSummaryTitle">LEAVE MONITORING SUMMARY</h2>
+          <button id="closeLeaveSummaryButton" class="secondary-button compact" type="button">Close</button>
+        </header>
+        <section class="summary-report-panel leave-summary-panel" aria-label="Leave summaries by area">
+          <p id="leaveSummaryNotice" class="summary-report-notice hidden" role="status"></p>
+          <section class="leave-summary-section">
+            <h3>LEAVE TYPE BY AREA</h3>
+            <div class="leave-summary-table-scroll">
+              <table class="leave-summary-table">
+                <thead id="leaveTypeSummaryHead"></thead>
+                <tbody id="leaveTypeSummaryBody"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="leave-summary-section">
+            <h3>STATUS BY AREA</h3>
+            <div class="leave-summary-table-scroll">
+              <table class="leave-summary-table leave-status-summary-table">
+                <thead id="leaveStatusSummaryHead"></thead>
+                <tbody id="leaveStatusSummaryBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </dialog>
       <dialog id="summaryReportDialog" class="summary-report-dialog" aria-labelledby="summaryReportDialogTitle">
         <header class="summary-report-dialog-header">
           <h2 id="summaryReportDialogTitle">SUMMARY REPORT</h2>
@@ -941,6 +969,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v204"></script>
+    <script src="app.js?v=pwa-v208"></script>
   </body>
 </html>
