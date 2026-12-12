@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17233c" />
     <title>Sign in | Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v5" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v118" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-page">
@@ -28,6 +28,10 @@
         <input id="passwordInput" name="password" type="password" autocomplete="current-password" maxlength="72" required />
         <p id="loginMessage" class="form-message" role="status" aria-live="polite"></p>
         <button id="loginButton" class="primary-button auth-submit" type="submit">Sign in</button>
+        <button id="forgotPasswordButton" class="auth-recovery-link" type="button" aria-expanded="false" aria-controls="forgotPasswordHelp">Forgot password?</button>
+        <p id="forgotPasswordHelp" class="form-message hidden" role="status">
+          Self-service recovery is not configured for this username-only account. A username alone cannot verify account ownership. Contact your administrator for a temporary password, then change it after signing in.
+        </p>
       </form>
 
       <form id="passwordChangeForm" class="auth-form" hidden>
@@ -47,6 +51,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./login.js?v=login-v2"></script>
+    <script src="./login.js?v=login-v3"></script>
   </body>
 </html>

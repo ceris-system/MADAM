@@ -1957,6 +1957,8 @@ body.auth-page {
 .auth-form input { height: 46px; border-radius: 10px; }
 .auth-submit { width: 100%; height: 46px; margin-top: 20px; border-radius: 10px; transition: transform .16s ease, box-shadow .16s ease; }
 .auth-submit:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(85,118,223,.28); }
+.auth-recovery-link { align-self: flex-end; margin-top: 12px; padding: 0; border: 0; background: transparent; color: var(--blue-dark); font-size: 11px; font-weight: 700; cursor: pointer; }
+.auth-recovery-link:hover { text-decoration: underline; }
 .form-message { min-height: 16px; margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .form-message.error { color: #b54747; }
 .form-message.success { color: #25754d; }

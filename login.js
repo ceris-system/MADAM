@@ -2,6 +2,8 @@ const loginForm = document.querySelector("#loginForm");
 const passwordChangeForm = document.querySelector("#passwordChangeForm");
 const loginMessage = document.querySelector("#loginMessage");
 const passwordMessage = document.querySelector("#passwordMessage");
+const forgotPasswordButton = document.querySelector("#forgotPasswordButton");
+const forgotPasswordHelp = document.querySelector("#forgotPasswordHelp");
 const loginButton = document.querySelector("#loginButton");
 const changePasswordButton = document.querySelector("#changePasswordButton");
 let authenticatedUser = null;
@@ -15,6 +17,12 @@ function showMessage(element, message, isError = true) {
 function usernameAuthEmail(username) {
   return `${username.trim().toLowerCase()}@users.madam.invalid`;
 }
+
+forgotPasswordButton.addEventListener("click", () => {
+  const isExpanded = forgotPasswordButton.getAttribute("aria-expanded") === "true";
+  forgotPasswordButton.setAttribute("aria-expanded", String(!isExpanded));
+  forgotPasswordHelp.classList.toggle("hidden", isExpanded);
+});
 
 if (new URLSearchParams(window.location.search).get("accountUpdated") === "1") {
   showMessage(loginMessage, "Admin login updated. Sign in with your new username and password.", false);
