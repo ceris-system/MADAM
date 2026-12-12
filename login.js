@@ -5,7 +5,7 @@ const loginMessage = document.querySelector("#loginMessage");
 const passwordMessage = document.querySelector("#passwordMessage");
 const forgotPasswordButton = document.querySelector("#forgotPasswordButton");
 const resetUsernameInput = document.querySelector("#resetUsernameInput");
-const resetCurrentPasswordInput = document.querySelector("#resetCurrentPasswordInput");
+const resetTemporaryPasswordInput = document.querySelector("#resetTemporaryPasswordInput");
 const resetNewPasswordInput = document.querySelector("#resetNewPasswordInput");
 const resetConfirmPasswordInput = document.querySelector("#resetConfirmPasswordInput");
 const forgotPasswordMessage = document.querySelector("#forgotPasswordMessage");
@@ -28,6 +28,7 @@ function usernameAuthEmail(username) {
 }
 
 forgotPasswordButton.addEventListener("click", () => {
+  document.body.classList.add("auth-reset-mode");
   loginForm.hidden = true;
   passwordChangeForm.hidden = true;
   forgotPasswordForm.hidden = false;
@@ -35,13 +36,16 @@ forgotPasswordButton.addEventListener("click", () => {
     document.querySelector("#usernameInput").value.trim().toLowerCase();
   document.querySelector(".auth-heading h1").textContent = "Reset your password";
   document.querySelector(".auth-heading > p:last-child").textContent =
-    "Verify your account with your username and current password.";
+    "Enter the temporary password provided by your administrator, then choose a new password.";
   forgotPasswordButton.setAttribute("aria-expanded", "true");
   resetUsernameInput.focus();
 });
 
 backToSignInButton.addEventListener("click", () => {
+  const username = resetUsernameInput.value.trim();
+  document.body.classList.remove("auth-reset-mode");
   forgotPasswordForm.reset();
+  document.querySelector("#usernameInput").value = username;
   forgotPasswordForm.hidden = true;
   loginForm.hidden = false;
   document.querySelector(".auth-heading h1").textContent = loginTitle;
@@ -65,6 +69,7 @@ async function showRequiredPasswordChange(user) {
     throw error || new Error("Your account profile could not be loaded.");
   }
   if (profile.must_change_password) {
+    document.body.classList.remove("auth-reset-mode");
     authenticatedUser = user;
     loginForm.hidden = true;
     forgotPasswordForm.hidden = true;
@@ -116,7 +121,7 @@ forgotPasswordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   showMessage(forgotPasswordMessage, "");
   const username = resetUsernameInput.value.trim().toLowerCase();
-  const currentPassword = resetCurrentPasswordInput.value;
+  const temporaryPassword = resetTemporaryPasswordInput.value;
   const newPassword = resetNewPasswordInput.value;
   const confirmation = resetConfirmPasswordInput.value;
   if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
@@ -131,10 +136,10 @@ forgotPasswordForm.addEventListener("submit", async (event) => {
     showMessage(forgotPasswordMessage, "The new passwords do not match.");
     return;
   }
-  if (newPassword === currentPassword) {
+  if (newPassword === temporaryPassword) {
     showMessage(
       forgotPasswordMessage,
-      "Choose a new password different from your current password.",
+      "Choose a new password different from the temporary password.",
     );
     return;
   }
@@ -148,11 +153,11 @@ forgotPasswordForm.addEventListener("submit", async (event) => {
     const { data, error: signInError } = await window.madamSupabase.auth
       .signInWithPassword({
         email: usernameAuthEmail(username),
-        password: currentPassword,
+        password: temporaryPassword,
       });
     if (signInError) {
       if (/invalid login credentials/i.test(signInError.message)) {
-        throw new Error("Username or current password is incorrect.");
+        throw new Error("Username or temporary password is incorrect.");
       }
       throw signInError;
     }
@@ -164,20 +169,23 @@ forgotPasswordForm.addEventListener("submit", async (event) => {
       .eq("id", data.user.id)
       .single();
     if (profileError || !profile) {
+      await window.madamSupabase.auth.signOut();
       throw profileError || new Error("Your account profile could not be loaded.");
+    }
+    if (!profile.must_change_password) {
+      await window.madamSupabase.auth.signOut();
+      throw new Error("Ask your administrator to issue a temporary password before resetting your password.");
     }
 
     const { error: updateError } = await window.madamSupabase.auth.updateUser({
       password: newPassword,
     });
     if (updateError) throw updateError;
-    if (profile.must_change_password) {
-      const { error: completionError } = await window.madamSupabase.functions
-        .invoke("complete-password-change", {
-          body: { newPassword },
-        });
-      if (completionError) throw completionError;
-    }
+    const { error: completionError } = await window.madamSupabase.functions
+      .invoke("complete-password-change", {
+        body: { newPassword },
+      });
+    if (completionError) throw completionError;
     window.location.replace("./index.html");
   } catch (error) {
     showMessage(
@@ -186,7 +194,7 @@ forgotPasswordForm.addEventListener("submit", async (event) => {
     );
   } finally {
     resetPasswordSubmitButton.disabled = false;
-    resetPasswordSubmitButton.textContent = "Update password";
+    resetPasswordSubmitButton.textContent = "Reset password";
   }
 });
 

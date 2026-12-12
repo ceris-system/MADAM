@@ -436,6 +436,118 @@ async function createUser(body: Record<string, unknown>) {
   };
 }
 
+async function restorePasswordResetState(
+  userId: string,
+  mustChangePassword: boolean,
+  previousChallenge: { temporary_password_hash: string } | null,
+): Promise<boolean> {
+  const { error: profileError } = await adminClient
+    .from("profiles")
+    .update({ must_change_password: mustChangePassword })
+    .eq("id", userId);
+  const challengeRestore = previousChallenge
+    ? await adminClient.from("password_change_challenges").upsert({
+      user_id: userId,
+      temporary_password_hash: previousChallenge.temporary_password_hash,
+    }, { onConflict: "user_id" })
+    : await adminClient.from("password_change_challenges").delete().eq(
+      "user_id",
+      userId,
+    );
+  if (profileError || challengeRestore.error) {
+    console.error("Could not fully roll back a password reset:", {
+      profileError,
+      challengeError: challengeRestore.error,
+    });
+    return false;
+  }
+  return true;
+}
+
+async function resetUserPassword(value: unknown) {
+  const userId = requiredUserId(value);
+  const { data: profile, error: profileError } = await adminClient
+    .from("profiles")
+    .select("id, username, role, must_change_password")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError) {
+    throw new HttpError(500, "Could not load the selected account.");
+  }
+  if (!profile) {
+    throw new HttpError(404, "The selected account does not exist.");
+  }
+  if (profile.role === "master_admin") {
+    throw new HttpError(403, "Master-admin passwords cannot be reset here.");
+  }
+
+  const { data: previousChallenge, error: challengeReadError } = await adminClient
+    .from("password_change_challenges")
+    .select("temporary_password_hash")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (challengeReadError) {
+    throw new HttpError(500, "Could not prepare the password reset.");
+  }
+
+  const randomBytes = crypto.getRandomValues(new Uint8Array(18));
+  const temporaryPassword = Array.from(
+    randomBytes,
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const temporaryPasswordHash = await passwordHash(temporaryPassword);
+  const { error: challengeError } = await adminClient
+    .from("password_change_challenges")
+    .upsert({
+      user_id: userId,
+      temporary_password_hash: temporaryPasswordHash,
+    }, { onConflict: "user_id" });
+  if (challengeError) {
+    throw new HttpError(500, "Could not prepare the password reset.");
+  }
+
+  const { error: profileUpdateError } = await adminClient
+    .from("profiles")
+    .update({ must_change_password: true })
+    .eq("id", userId);
+  if (profileUpdateError) {
+    const restored = await restorePasswordResetState(
+      userId,
+      profile.must_change_password,
+      previousChallenge,
+    );
+    if (!restored) {
+      throw new HttpError(
+        500,
+        "Password reset setup failed and could not be fully rolled back. Contact support.",
+      );
+    }
+    throw new HttpError(500, "Could not prepare the password reset.");
+  }
+
+  const { error: authUpdateError } = await adminClient.auth.admin
+    .updateUserById(userId, { password: temporaryPassword });
+  if (authUpdateError) {
+    const restored = await restorePasswordResetState(
+      userId,
+      profile.must_change_password,
+      previousChallenge,
+    );
+    if (!restored) {
+      throw new HttpError(
+        500,
+        "Password reset failed and could not be fully rolled back. Contact support.",
+      );
+    }
+    throw new HttpError(
+      500,
+      authUpdateError.message || "Could not reset this password.",
+    );
+  }
+
+  return { username: profile.username, temporaryPassword };
+}
+
 async function assignDashboard(body: Record<string, unknown>) {
   const userId = requiredUserId(body.userId);
 
@@ -794,6 +906,9 @@ Deno.serve(async (request: Request) => {
     }
     if (body.action === "create") {
       return jsonResponse({ user: await createUser(body) }, 201);
+    }
+    if (body.action === "reset-password") {
+      return jsonResponse(await resetUserPassword(body.userId), 200);
     }
     if (body.action === "assign") {
       return jsonResponse({ assignment: await assignDashboard(body) }, 200);

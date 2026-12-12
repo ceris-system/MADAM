@@ -136,6 +136,15 @@
             <button id="reloadUsersButton" class="secondary-button compact" type="button">Refresh</button>
           </div>
           <p id="usersMessage" class="form-message" role="status" aria-live="polite"></p>
+          <div id="resetCredentialResult" class="credential-result hidden" aria-live="polite">
+            <div><span>Username</span><code id="resetCredentialUsername"></code></div>
+            <div><span>Temporary password</span><code id="resetCredentialPassword"></code></div>
+            <p class="field-help">Share this temporary password securely. It is shown only here and must be changed at the user's next sign-in.</p>
+            <div class="credential-actions">
+              <button id="copyResetCredentialButton" class="secondary-button compact" type="button">Copy credentials</button>
+              <span id="copyResetCredentialMessage" class="form-message" role="status"></span>
+            </div>
+          </div>
           <div class="user-list-wrap">
             <table class="user-list">
               <thead>
@@ -151,6 +160,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./admin.js?v=admin-v14"></script>
+    <script src="./admin.js?v=admin-v15"></script>
   </body>
 </html>

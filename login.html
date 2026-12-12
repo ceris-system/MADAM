@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17233c" />
     <title>Sign in | Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v118" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v119" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-page">
@@ -45,20 +45,16 @@
       </form>
 
       <form id="forgotPasswordForm" class="auth-form" hidden>
-        <div class="password-change-note">
-          <strong>Reset your password</strong>
-          <span>Enter your username and current password to verify your account, then choose a new password.</span>
-        </div>
         <label for="resetUsernameInput">Username</label>
         <input id="resetUsernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" minlength="3" maxlength="30" required />
-        <label for="resetCurrentPasswordInput">Current password</label>
-        <input id="resetCurrentPasswordInput" name="currentPassword" type="password" autocomplete="current-password" maxlength="72" required />
+        <label for="resetTemporaryPasswordInput">Temporary password</label>
+        <input id="resetTemporaryPasswordInput" name="temporaryPassword" type="password" autocomplete="current-password" maxlength="72" required />
         <label for="resetNewPasswordInput">New password</label>
         <input id="resetNewPasswordInput" name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
         <label for="resetConfirmPasswordInput">Confirm new password</label>
         <input id="resetConfirmPasswordInput" name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
         <p id="forgotPasswordMessage" class="form-message" role="status" aria-live="polite"></p>
-        <button id="resetPasswordSubmitButton" class="primary-button auth-submit" type="submit">Update password</button>
+        <button id="resetPasswordSubmitButton" class="primary-button auth-submit" type="submit">Reset password</button>
         <button id="backToSignInButton" class="auth-recovery-link" type="button">Back to sign in</button>
       </form>
 
@@ -66,6 +62,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./login.js?v=login-v4"></script>
+    <script src="./login.js?v=login-v6"></script>
   </body>
 </html>

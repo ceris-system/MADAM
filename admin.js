@@ -7,6 +7,10 @@ const createdTemporaryPassword = document.querySelector("#createdTemporaryPasswo
 const copyCredentialMessage = document.querySelector("#copyCredentialMessage");
 const usersTableBody = document.querySelector("#usersTableBody");
 const usersMessage = document.querySelector("#usersMessage");
+const resetCredentialResult = document.querySelector("#resetCredentialResult");
+const resetCredentialUsername = document.querySelector("#resetCredentialUsername");
+const resetCredentialPassword = document.querySelector("#resetCredentialPassword");
+const copyResetCredentialMessage = document.querySelector("#copyResetCredentialMessage");
 const assignDashboardForm = document.querySelector("#assignDashboardForm");
 const assignDashboardButton = document.querySelector("#assignDashboardButton");
 const assignAllSilButton = document.querySelector("#assignAllSilButton");
@@ -141,6 +145,15 @@ async function loadUsers(successMessage = "") {
       if (user.role === "master_admin") {
         actionsCell.textContent = "Protected";
       } else {
+        const resetButton = document.createElement("button");
+        resetButton.type = "button";
+        resetButton.className = "secondary-button compact";
+        resetButton.textContent = "Reset password";
+        resetButton.setAttribute("aria-label", `Reset ${user.username}'s password`);
+        resetButton.addEventListener("click", () =>
+          issueTemporaryPassword(user.id, user.username, resetButton)
+        );
+        actionsCell.appendChild(resetButton);
         const deleteButton = document.createElement("button");
         deleteButton.type = "button";
         deleteButton.className = "secondary-button danger-button compact";
@@ -163,6 +176,31 @@ async function loadUsers(successMessage = "") {
     }
   } catch (error) {
     setFormMessage(usersMessage, error.message || "Could not load users.");
+  }
+}
+
+async function issueTemporaryPassword(userId, username, button) {
+  const confirmed = window.confirm(
+    `Issue a new temporary password for ${username}? Their current password will stop working.`,
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  button.textContent = "Resetting...";
+  try {
+    const result = await invokeAdmin("reset-password", { userId });
+    resetCredentialUsername.textContent = result.username;
+    resetCredentialPassword.textContent = result.temporaryPassword;
+    copyResetCredentialMessage.textContent = "";
+    resetCredentialResult.classList.remove("hidden");
+    await loadUsers(
+      `${username}'s password was reset. Share the temporary password securely.`,
+    );
+  } catch (error) {
+    setFormMessage(usersMessage, error.message || "Could not reset this password.");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Reset password";
   }
 }
 
@@ -399,6 +437,18 @@ document.querySelector("#copyCredentialButton").addEventListener("click", async 
     setFormMessage(copyCredentialMessage, "Credentials copied. Share them securely.", "success");
   } catch (error) {
     setFormMessage(copyCredentialMessage, error.message || "Could not copy credentials. Select them to copy manually.");
+  }
+});
+
+document.querySelector("#copyResetCredentialButton").addEventListener("click", async () => {
+  const username = resetCredentialUsername.textContent;
+  const password = resetCredentialPassword.textContent;
+  if (!username || !password) return;
+  try {
+    await navigator.clipboard.writeText(`Username: ${username}\nTemporary password: ${password}`);
+    setFormMessage(copyResetCredentialMessage, "Credentials copied. Share them securely.", "success");
+  } catch (error) {
+    setFormMessage(copyResetCredentialMessage, error.message || "Could not copy credentials. Select them to copy manually.");
   }
 });
 
