@@ -1,12 +1,21 @@
 const loginForm = document.querySelector("#loginForm");
 const passwordChangeForm = document.querySelector("#passwordChangeForm");
+const forgotPasswordForm = document.querySelector("#forgotPasswordForm");
 const loginMessage = document.querySelector("#loginMessage");
 const passwordMessage = document.querySelector("#passwordMessage");
 const forgotPasswordButton = document.querySelector("#forgotPasswordButton");
-const forgotPasswordHelp = document.querySelector("#forgotPasswordHelp");
+const resetUsernameInput = document.querySelector("#resetUsernameInput");
+const resetCurrentPasswordInput = document.querySelector("#resetCurrentPasswordInput");
+const resetNewPasswordInput = document.querySelector("#resetNewPasswordInput");
+const resetConfirmPasswordInput = document.querySelector("#resetConfirmPasswordInput");
+const forgotPasswordMessage = document.querySelector("#forgotPasswordMessage");
+const resetPasswordSubmitButton = document.querySelector("#resetPasswordSubmitButton");
+const backToSignInButton = document.querySelector("#backToSignInButton");
 const loginButton = document.querySelector("#loginButton");
 const changePasswordButton = document.querySelector("#changePasswordButton");
 let authenticatedUser = null;
+const loginTitle = "Welcome back";
+const loginDescription = "Sign in with the username and password provided by your administrator.";
 
 function showMessage(element, message, isError = true) {
   element.textContent = message;
@@ -19,9 +28,26 @@ function usernameAuthEmail(username) {
 }
 
 forgotPasswordButton.addEventListener("click", () => {
-  const isExpanded = forgotPasswordButton.getAttribute("aria-expanded") === "true";
-  forgotPasswordButton.setAttribute("aria-expanded", String(!isExpanded));
-  forgotPasswordHelp.classList.toggle("hidden", isExpanded);
+  loginForm.hidden = true;
+  passwordChangeForm.hidden = true;
+  forgotPasswordForm.hidden = false;
+  resetUsernameInput.value =
+    document.querySelector("#usernameInput").value.trim().toLowerCase();
+  document.querySelector(".auth-heading h1").textContent = "Reset your password";
+  document.querySelector(".auth-heading > p:last-child").textContent =
+    "Verify your account with your username and current password.";
+  forgotPasswordButton.setAttribute("aria-expanded", "true");
+  resetUsernameInput.focus();
+});
+
+backToSignInButton.addEventListener("click", () => {
+  forgotPasswordForm.reset();
+  forgotPasswordForm.hidden = true;
+  loginForm.hidden = false;
+  document.querySelector(".auth-heading h1").textContent = loginTitle;
+  document.querySelector(".auth-heading > p:last-child").textContent =
+    loginDescription;
+  forgotPasswordButton.setAttribute("aria-expanded", "false");
 });
 
 if (new URLSearchParams(window.location.search).get("accountUpdated") === "1") {
@@ -41,6 +67,7 @@ async function showRequiredPasswordChange(user) {
   if (profile.must_change_password) {
     authenticatedUser = user;
     loginForm.hidden = true;
+    forgotPasswordForm.hidden = true;
     passwordChangeForm.hidden = false;
     document.querySelector(".auth-heading h1").textContent = "Secure your account";
     document.querySelector(".auth-heading > p:last-child").textContent = `Welcome, ${profile.username}. Update your temporary password to continue.`;
@@ -82,6 +109,84 @@ loginForm.addEventListener("submit", async (event) => {
   } finally {
     loginButton.disabled = false;
     loginButton.textContent = "Sign in";
+  }
+});
+
+forgotPasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showMessage(forgotPasswordMessage, "");
+  const username = resetUsernameInput.value.trim().toLowerCase();
+  const currentPassword = resetCurrentPasswordInput.value;
+  const newPassword = resetNewPasswordInput.value;
+  const confirmation = resetConfirmPasswordInput.value;
+  if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+    showMessage(forgotPasswordMessage, "Enter a valid username.");
+    return;
+  }
+  if (newPassword.length < 6 || newPassword.length > 72) {
+    showMessage(forgotPasswordMessage, "Use a new password with 6–72 characters.");
+    return;
+  }
+  if (newPassword !== confirmation) {
+    showMessage(forgotPasswordMessage, "The new passwords do not match.");
+    return;
+  }
+  if (newPassword === currentPassword) {
+    showMessage(
+      forgotPasswordMessage,
+      "Choose a new password different from your current password.",
+    );
+    return;
+  }
+
+  resetPasswordSubmitButton.disabled = true;
+  resetPasswordSubmitButton.textContent = "Updating...";
+  try {
+    if (window.MADAM_SUPABASE_ERROR || !window.madamSupabase) {
+      throw new Error(window.MADAM_SUPABASE_ERROR || "Supabase is not configured.");
+    }
+    const { data, error: signInError } = await window.madamSupabase.auth
+      .signInWithPassword({
+        email: usernameAuthEmail(username),
+        password: currentPassword,
+      });
+    if (signInError) {
+      if (/invalid login credentials/i.test(signInError.message)) {
+        throw new Error("Username or current password is incorrect.");
+      }
+      throw signInError;
+    }
+    if (!data.user) throw new Error("Account verification failed.");
+
+    const { data: profile, error: profileError } = await window.madamSupabase
+      .from("profiles")
+      .select("must_change_password")
+      .eq("id", data.user.id)
+      .single();
+    if (profileError || !profile) {
+      throw profileError || new Error("Your account profile could not be loaded.");
+    }
+
+    const { error: updateError } = await window.madamSupabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (updateError) throw updateError;
+    if (profile.must_change_password) {
+      const { error: completionError } = await window.madamSupabase.functions
+        .invoke("complete-password-change", {
+          body: { newPassword },
+        });
+      if (completionError) throw completionError;
+    }
+    window.location.replace("./index.html");
+  } catch (error) {
+    showMessage(
+      forgotPasswordMessage,
+      error.message || "Could not update your password.",
+    );
+  } finally {
+    resetPasswordSubmitButton.disabled = false;
+    resetPasswordSubmitButton.textContent = "Update password";
   }
 });
 
