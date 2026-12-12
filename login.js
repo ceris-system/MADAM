@@ -23,6 +23,16 @@ function showMessage(element, message, isError = true) {
   element.classList.toggle("success", !isError && Boolean(message));
 }
 
+async function passwordChangeFunctionError(error) {
+  let message = error?.message || "Could not complete the password change.";
+  if (error?.context instanceof Response) {
+    const body = await error.context.clone().json().catch(() => null);
+    if (typeof body?.error === "string") message = body.error;
+    else if (typeof body?.message === "string") message = body.message;
+  }
+  return new Error(message);
+}
+
 function usernameAuthEmail(username) {
   return `${username.trim().toLowerCase()}@users.madam.invalid`;
 }
@@ -185,7 +195,9 @@ forgotPasswordForm.addEventListener("submit", async (event) => {
       .invoke("complete-password-change", {
         body: { newPassword },
       });
-    if (completionError) throw completionError;
+    if (completionError) {
+      throw await passwordChangeFunctionError(completionError);
+    }
     window.location.replace("./index.html");
   } catch (error) {
     showMessage(
@@ -225,7 +237,9 @@ passwordChangeForm.addEventListener("submit", async (event) => {
     const { error: completionError } = await window.madamSupabase.functions.invoke("complete-password-change", {
       body: { newPassword }
     });
-    if (completionError) throw completionError;
+    if (completionError) {
+      throw await passwordChangeFunctionError(completionError);
+    }
     window.location.replace("./index.html");
   } catch (error) {
     showMessage(passwordMessage, error.message || "Could not update your password.");
