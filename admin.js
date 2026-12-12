@@ -7,7 +7,7 @@ const createdTemporaryPassword = document.querySelector("#createdTemporaryPasswo
 const copyCredentialMessage = document.querySelector("#copyCredentialMessage");
 const usersTableBody = document.querySelector("#usersTableBody");
 const usersMessage = document.querySelector("#usersMessage");
-const resetCredentialResult = document.querySelector("#resetCredentialResult");
+const resetCredentialDialog = document.querySelector("#resetCredentialDialog");
 const resetCredentialUsername = document.querySelector("#resetCredentialUsername");
 const resetCredentialPassword = document.querySelector("#resetCredentialPassword");
 const copyResetCredentialMessage = document.querySelector("#copyResetCredentialMessage");
@@ -180,11 +180,6 @@ async function loadUsers(successMessage = "") {
 }
 
 async function issueTemporaryPassword(userId, username, button) {
-  const confirmed = window.confirm(
-    `Issue a new temporary password for ${username}? Their current password will stop working.`,
-  );
-  if (!confirmed) return;
-
   button.disabled = true;
   button.textContent = "Resetting...";
   try {
@@ -192,12 +187,13 @@ async function issueTemporaryPassword(userId, username, button) {
     resetCredentialUsername.textContent = result.username;
     resetCredentialPassword.textContent = result.temporaryPassword;
     copyResetCredentialMessage.textContent = "";
-    resetCredentialResult.classList.remove("hidden");
+    resetCredentialDialog.showModal();
     await loadUsers(
       `${username}'s password was reset. Share the temporary password securely.`,
     );
   } catch (error) {
     setFormMessage(usersMessage, error.message || "Could not reset this password.");
+    usersMessage.scrollIntoView({ behavior: "smooth", block: "center" });
   } finally {
     button.disabled = false;
     button.textContent = "Reset password";

@@ -2000,6 +2000,19 @@ body.admin-page { display: block; min-height: 100vh; min-height: 100dvh; }
 .credential-result code { color: #1e293b; overflow-wrap: anywhere; user-select: text; }
 .credential-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .credential-actions .form-message { margin: 0; }
+dialog.reset-credential-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  border: 1px solid #d5ebdf;
+  border-radius: 14px;
+}
+dialog.reset-credential-dialog form { padding: 22px; }
+dialog.reset-credential-dialog .dialog-header { margin-bottom: 12px; }
+dialog.reset-credential-dialog .dialog-header h2 { font-size: 17px; }
+dialog.reset-credential-dialog .credential-result { margin-top: 16px; }
+dialog.reset-credential-dialog .form-message { min-height: 18px; }
+dialog.reset-credential-dialog .dialog-actions { margin-top: 12px; }
 .users-card { grid-column: 1 / -1; overflow: hidden; }
 .user-list-wrap { width: 100%; overflow-x: auto; }
 .user-list { min-width: 640px; }
