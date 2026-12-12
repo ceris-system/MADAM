@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v210",
+  "./app.js?v=pwa-v211",
   "./styles.css?v=pwa-v107",
   "./login-background.svg",
   "./login.html",
@@ -2842,19 +2842,34 @@ function renderManningSectionSummary() {
 
   const groups = new Map();
   const invalidCells = [];
-  const readQuantity = (value, rowIndex, fieldLabel) => {
+  const readQuantity = (value, rowNumber, fieldLabel) => {
     const text = String(value ?? "").trim();
     if (!text) return 0;
     const number = Number(text.replace(/,/g, ""));
     if (Number.isFinite(number)) return number;
     invalidCells.push({
-      rowNumber: state.rowNumbers[rowIndex],
+      rowNumber,
       fieldLabel,
     });
     return 0;
   };
 
-  state.rows.forEach((row, rowIndex) => {
+  const summaryColumns = [
+    columns.section,
+    columns.seasonalClientRequest,
+    columns.clientRequest,
+    columns.active,
+  ];
+  const summaryRows = Array.isArray(state.displayRows)
+    ? state.displayRows
+    : [];
+  summaryRows.forEach((row, rowIndex) => {
+    if (rowIndex <= columns.headerRowIndex) return;
+    const rawRow = state.rawRows[rowIndex] || [];
+    const values = summaryColumns.map((columnIndex) =>
+      rawRow[columnIndex] ?? row[columnIndex]
+    );
+    if (!values.some((value) => String(value ?? "").trim())) return;
     const section = String(row[columns.section] ?? "").trim() ||
       "(NO SECTION)";
     const sectionKey = normalizeHeader(section);
@@ -2868,18 +2883,18 @@ function renderManningSectionSummary() {
     }
     const group = groups.get(sectionKey);
     group.seasonalClientRequest += readQuantity(
-      row[columns.seasonalClientRequest],
-      rowIndex,
+      values[1],
+      rowIndex + 1,
       "SEASONAL FROM CLIENT REQ",
     );
     group.clientRequest += readQuantity(
-      row[columns.clientRequest],
-      rowIndex,
+      values[2],
+      rowIndex + 1,
       "CLIENT REQ",
     );
     group.active += readQuantity(
-      row[columns.active],
-      rowIndex,
+      values[3],
+      rowIndex + 1,
       "ACTIVE",
     );
   });
@@ -8677,23 +8692,32 @@ function isManningSheet() {
 
 function getManningSectionSummaryColumns() {
   if (!isManningSheet()) return null;
-  const findIndex = (aliases) => state.headers.findIndex((header) =>
+  const rows = Array.isArray(state.displayRows) && state.displayRows.length
+    ? state.displayRows
+    : [state.headers];
+  const findRowIndex = (headerRow, aliases) => headerRow.findIndex((header) =>
     aliases.includes(normalizeHeader(header))
   );
-  const indexes = {
-    section: findIndex([
-      "section",
-      "sectionbldg",
-      "areaassignmentsection",
-      "areaassignment",
-    ]),
-    seasonalClientRequest: findIndex(["seasonalfromclientreq"]),
-    clientRequest: findIndex(["clientreq"]),
-    active: findIndex(["active"]),
-  };
-  return Object.values(indexes).every((index) => index >= 0)
-    ? indexes
-    : null;
+  for (let headerRowIndex = 0; headerRowIndex < rows.length; headerRowIndex++) {
+    const headerRow = rows[headerRowIndex] || [];
+    const indexes = {
+      section: findRowIndex(headerRow, [
+        "section",
+        "sectionbldg",
+        "areaassignmentsection",
+        "areaassignment",
+      ]),
+      seasonalClientRequest: findRowIndex(headerRow, [
+        "seasonalfromclientreq",
+      ]),
+      clientRequest: findRowIndex(headerRow, ["clientreq"]),
+      active: findRowIndex(headerRow, ["active"]),
+    };
+    if (Object.values(indexes).every((index) => index >= 0)) {
+      return { ...indexes, headerRowIndex };
+    }
+  }
+  return null;
 }
 
 function isManningCrossTrainingSheet() {
