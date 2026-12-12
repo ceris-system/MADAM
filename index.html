@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v106" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v107" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -426,6 +426,7 @@
               <button id="masterlistSummaryButton" class="secondary-button compact hidden" type="button" disabled>SUMMARY</button>
               <button id="masterlistAttritionButton" class="secondary-button compact hidden" type="button" disabled>ATTRITION</button>
               <button id="leaveSummaryButton" class="secondary-button compact hidden" type="button" aria-haspopup="dialog">SUMMARY</button>
+              <button id="manningSectionSummaryButton" class="secondary-button compact hidden" type="button" aria-haspopup="dialog">SUMMARY</button>
               <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
               <button id="idrSummaryButton" class="secondary-button compact hidden" type="button">IDR SUMMARY</button>
             </div>
@@ -508,6 +509,21 @@
               </table>
             </div>
           </section>
+        </section>
+      </dialog>
+      <dialog id="manningSectionSummaryDialog" class="summary-report-dialog" aria-labelledby="manningSectionSummaryTitle">
+        <header class="summary-report-dialog-header">
+          <h2 id="manningSectionSummaryTitle">MANNING SECTION SUMMARY</h2>
+          <button id="closeManningSectionSummaryButton" class="secondary-button compact" type="button">Close</button>
+        </header>
+        <section class="summary-report-panel manning-section-summary-panel" aria-label="Manning totals by section">
+          <p id="manningSectionSummaryNotice" class="summary-report-notice hidden" role="status"></p>
+          <div class="summary-report-table-scroll">
+            <table class="summary-report-table manning-section-summary-table">
+              <thead id="manningSectionSummaryHead"></thead>
+              <tbody id="manningSectionSummaryBody"></tbody>
+            </table>
+          </div>
         </section>
       </dialog>
       <dialog id="summaryReportDialog" class="summary-report-dialog" aria-labelledby="summaryReportDialogTitle">
@@ -969,6 +985,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v208"></script>
+    <script src="app.js?v=pwa-v210"></script>
   </body>
 </html>

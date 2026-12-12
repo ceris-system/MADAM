@@ -613,6 +613,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .table-toolbar.summary-toolbar-layout #masterlistSummaryButton,
 .table-toolbar.summary-toolbar-layout #masterlistAttritionButton,
 .table-toolbar.summary-toolbar-layout #leaveSummaryButton,
+.table-toolbar.summary-toolbar-layout #manningSectionSummaryButton,
 .table-toolbar.summary-toolbar-layout #tableAddButton,
 .table-toolbar.summary-toolbar-layout #idrSummaryButton {
   width: auto;
@@ -998,6 +999,16 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   white-space: normal;
 }
 .summary-report-table td { font-size: 12px; }
+.manning-section-summary-panel { overflow: auto; }
+.manning-section-summary-table { min-width: 900px; }
+.manning-section-summary-table th { background: #dfe8f6; color: #263a5b; }
+.manning-section-summary-completed { color: #15803d; font-weight: 700; }
+.manning-section-summary-pending { color: #b45309; font-weight: 700; }
+.manning-section-summary-total-row td {
+  background: #202124;
+  color: #fff;
+  font-weight: 700;
+}
 .leave-summary-panel {
   gap: 18px;
   overflow: auto;

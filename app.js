@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v208",
-  "./styles.css?v=pwa-v106",
+  "./app.js?v=pwa-v210",
+  "./styles.css?v=pwa-v107",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1027,6 +1027,12 @@ const els = {
   leaveTypeSummaryBody: document.querySelector("#leaveTypeSummaryBody"),
   leaveStatusSummaryHead: document.querySelector("#leaveStatusSummaryHead"),
   leaveStatusSummaryBody: document.querySelector("#leaveStatusSummaryBody"),
+  manningSectionSummaryButton: document.querySelector("#manningSectionSummaryButton"),
+  manningSectionSummaryDialog: document.querySelector("#manningSectionSummaryDialog"),
+  closeManningSectionSummaryButton: document.querySelector("#closeManningSectionSummaryButton"),
+  manningSectionSummaryNotice: document.querySelector("#manningSectionSummaryNotice"),
+  manningSectionSummaryHead: document.querySelector("#manningSectionSummaryHead"),
+  manningSectionSummaryBody: document.querySelector("#manningSectionSummaryBody"),
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
@@ -1239,6 +1245,7 @@ els.mikaUploadDialog.addEventListener("cancel", (event) => {
 });
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
 els.leaveSummaryDialog.addEventListener("close", applyPendingAppUpdate);
+els.manningSectionSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.idrSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.attendanceSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.tardinessSummaryDialog.addEventListener("close", applyPendingAppUpdate);
@@ -1273,6 +1280,13 @@ els.leaveSummaryButton.addEventListener("click", () => {
 });
 els.closeLeaveSummaryButton.addEventListener("click", () =>
   els.leaveSummaryDialog.close()
+);
+els.manningSectionSummaryButton.addEventListener("click", () => {
+  renderManningSectionSummary();
+  els.manningSectionSummaryDialog.showModal();
+});
+els.closeManningSectionSummaryButton.addEventListener("click", () =>
+  els.manningSectionSummaryDialog.close()
 );
 els.masterlistSummaryButton.addEventListener("click", async () => {
   if (!isMasterlistTemplateSheet()) return;
@@ -1685,6 +1699,7 @@ function updateCrudControls() {
   const canAddIdr = isIdrSheet();
   const isLeaveMonitoring = isLeaveMonitoringSheet();
   const isManningTable = isManningSheet();
+  const canShowManningSectionSummary = isManningSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
   const canAddRow = canEdit || canAddMasterlist || canAddIdr;
@@ -1724,6 +1739,12 @@ function updateCrudControls() {
   els.masterlistAttritionButton.disabled = !canAddMasterlist || !state.headers.length;
   els.leaveSummaryButton.classList.toggle("hidden", !isLeaveMonitoring);
   els.leaveSummaryButton.disabled = !isLeaveMonitoring || !state.headers.length;
+  els.manningSectionSummaryButton.classList.toggle(
+    "hidden",
+    !canShowManningSectionSummary,
+  );
+  els.manningSectionSummaryButton.disabled =
+    !canShowManningSectionSummary || !state.headers.length;
   els.readOnlyNotice.classList.toggle(
     "hidden",
     canAddRow || isAttendanceDashboard() || isMom ||
@@ -2494,6 +2515,7 @@ function reloadForAppUpdate() {
   if (
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
+    els.manningSectionSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
@@ -2523,6 +2545,7 @@ function applyPendingAppUpdate() {
   if (
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
+    els.manningSectionSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
@@ -2801,6 +2824,153 @@ function renderLeaveMonitoringSummary() {
     totalLeaveRequests,
     "",
   ]);
+}
+
+function renderManningSectionSummary() {
+  els.manningSectionSummaryNotice.textContent = "";
+  els.manningSectionSummaryNotice.classList.add("hidden");
+  els.manningSectionSummaryHead.replaceChildren();
+  els.manningSectionSummaryBody.replaceChildren();
+
+  const columns = getManningSectionSummaryColumns();
+  if (!columns) {
+    els.manningSectionSummaryNotice.textContent =
+      "The summary requires SECTION (or AREA ASSIGNMENT/SECTION), SEASONAL FROM CLIENT REQ, CLIENT REQ, and ACTIVE columns.";
+    els.manningSectionSummaryNotice.classList.remove("hidden");
+    return;
+  }
+
+  const groups = new Map();
+  const invalidCells = [];
+  const readQuantity = (value, rowIndex, fieldLabel) => {
+    const text = String(value ?? "").trim();
+    if (!text) return 0;
+    const number = Number(text.replace(/,/g, ""));
+    if (Number.isFinite(number)) return number;
+    invalidCells.push({
+      rowNumber: state.rowNumbers[rowIndex],
+      fieldLabel,
+    });
+    return 0;
+  };
+
+  state.rows.forEach((row, rowIndex) => {
+    const section = String(row[columns.section] ?? "").trim() ||
+      "(NO SECTION)";
+    const sectionKey = normalizeHeader(section);
+    if (!groups.has(sectionKey)) {
+      groups.set(sectionKey, {
+        section,
+        seasonalClientRequest: 0,
+        clientRequest: 0,
+        active: 0,
+      });
+    }
+    const group = groups.get(sectionKey);
+    group.seasonalClientRequest += readQuantity(
+      row[columns.seasonalClientRequest],
+      rowIndex,
+      "SEASONAL FROM CLIENT REQ",
+    );
+    group.clientRequest += readQuantity(
+      row[columns.clientRequest],
+      rowIndex,
+      "CLIENT REQ",
+    );
+    group.active += readQuantity(
+      row[columns.active],
+      rowIndex,
+      "ACTIVE",
+    );
+  });
+
+  if (invalidCells.length) {
+    const details = [...new Set(invalidCells.map(({ rowNumber, fieldLabel }) =>
+      `${fieldLabel} at row ${rowNumber}`
+    ))];
+    const shownDetails = details.slice(0, 5).join(", ");
+    const additionalCount = details.length - 5;
+    els.manningSectionSummaryNotice.textContent =
+      `Cannot calculate the summary: non-numeric values found in ${shownDetails}${
+        additionalCount > 0 ? `, and ${additionalCount} more` : ""
+      }.`;
+    els.manningSectionSummaryNotice.classList.remove("hidden");
+    return;
+  }
+
+  const roundQuantity = (value) => Math.round(value * 1e6) / 1e6;
+  const formatQuantity = (value) =>
+    new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 })
+      .format(roundQuantity(value));
+  const getStatus = (lacking) =>
+    Math.abs(lacking) < 1e-6 ? "COMPLETED" : "LACKING / PENDING";
+  const appendCell = (row, value, isHeader = false) => {
+    const cell = document.createElement(isHeader ? "th" : "td");
+    if (isHeader) cell.scope = "col";
+    cell.textContent = String(value);
+    row.appendChild(cell);
+    return cell;
+  };
+  const headerRow = document.createElement("tr");
+  [
+    "SECTION",
+    "SEASONAL FROM CLIENT REQ",
+    "CLIENT REQ",
+    "TOTAL REQUIRED",
+    "ACTIVE",
+    "LACKING",
+    "STATUS",
+  ].forEach((label) => appendCell(headerRow, label, true));
+  els.manningSectionSummaryHead.appendChild(headerRow);
+
+  let seasonalClientRequestTotal = 0;
+  let clientRequestTotal = 0;
+  let activeTotal = 0;
+  const sortedGroups = [...groups.values()].sort((first, second) =>
+    first.section.localeCompare(second.section, undefined, {
+      sensitivity: "base",
+    })
+  );
+  const renderRow = (section, seasonalClientRequest, clientRequest, active, isTotal = false) => {
+    const totalRequired = roundQuantity(
+      seasonalClientRequest + clientRequest,
+    );
+    const lacking = roundQuantity(totalRequired - active);
+    const row = document.createElement("tr");
+    if (isTotal) row.className = "manning-section-summary-total-row";
+    appendCell(row, section);
+    appendCell(row, formatQuantity(seasonalClientRequest));
+    appendCell(row, formatQuantity(clientRequest));
+    appendCell(row, formatQuantity(totalRequired));
+    appendCell(row, formatQuantity(active));
+    appendCell(row, formatQuantity(lacking));
+    const statusCell = appendCell(row, getStatus(lacking));
+    statusCell.classList.add(
+      getStatus(lacking) === "COMPLETED"
+        ? "manning-section-summary-completed"
+        : "manning-section-summary-pending",
+    );
+    return row;
+  };
+
+  sortedGroups.forEach((group) => {
+    seasonalClientRequestTotal += group.seasonalClientRequest;
+    clientRequestTotal += group.clientRequest;
+    activeTotal += group.active;
+    els.manningSectionSummaryBody.appendChild(renderRow(
+      group.section,
+      group.seasonalClientRequest,
+      group.clientRequest,
+      group.active,
+    ));
+  });
+  els.manningSectionSummaryBody.appendChild(renderRow(
+    "TOTAL",
+    seasonalClientRequestTotal,
+    clientRequestTotal,
+    activeTotal,
+    true,
+  ));
 }
 
 function renderTardinessSummary(rows) {
@@ -8503,6 +8673,27 @@ function isManningSheet() {
   const sheetName = normalizeHeader(state.sheetName);
   return state.activeDashboard === "manning" &&
     (sheetName === "manning" || sheetName === "manningsheet");
+}
+
+function getManningSectionSummaryColumns() {
+  if (!isManningSheet()) return null;
+  const findIndex = (aliases) => state.headers.findIndex((header) =>
+    aliases.includes(normalizeHeader(header))
+  );
+  const indexes = {
+    section: findIndex([
+      "section",
+      "sectionbldg",
+      "areaassignmentsection",
+      "areaassignment",
+    ]),
+    seasonalClientRequest: findIndex(["seasonalfromclientreq"]),
+    clientRequest: findIndex(["clientreq"]),
+    active: findIndex(["active"]),
+  };
+  return Object.values(indexes).every((index) => index >= 0)
+    ? indexes
+    : null;
 }
 
 function isManningCrossTrainingSheet() {
