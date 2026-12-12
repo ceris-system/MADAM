@@ -4,8 +4,8 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v211",
-  "./styles.css?v=pwa-v107",
+  "./app.js?v=pwa-v228",
+  "./styles.css?v=pwa-v116",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -911,6 +911,13 @@ const state = {
   sources: [],
   activeCategory: "",
   activeDashboard: "manning",
+  manningSectionSummaryOpen: false,
+  manningSummaryEdits: {},
+  manningSummarySaveQueue: Promise.resolve(),
+  manningSummarySaveVersion: 0,
+  manningSummarySaveCount: 0,
+  manningSummaryLoadToken: 0,
+  manningSummaryLoadFailed: false,
   spreadsheetId: "",
   sheetName: "",
   headerRowNumber: 0,
@@ -1015,6 +1022,7 @@ const els = {
   reportsToDate: document.querySelector("#reportsToDate"),
   sectionFilterLabel: document.querySelector("#sectionFilterLabel"),
   sectionFilterSelect: document.querySelector("#sectionFilterSelect"),
+  manningSectionSummaryTopButton: document.querySelector("#manningSectionSummaryTopButton"),
   memberReportView: document.querySelector("#memberReportView"),
   memberReportNotice: document.querySelector("#memberReportNotice"),
   masterlistSummaryToolbar: document.querySelector("#masterlistSummaryToolbar"),
@@ -1027,12 +1035,20 @@ const els = {
   leaveTypeSummaryBody: document.querySelector("#leaveTypeSummaryBody"),
   leaveStatusSummaryHead: document.querySelector("#leaveStatusSummaryHead"),
   leaveStatusSummaryBody: document.querySelector("#leaveStatusSummaryBody"),
-  manningSectionSummaryButton: document.querySelector("#manningSectionSummaryButton"),
-  manningSectionSummaryDialog: document.querySelector("#manningSectionSummaryDialog"),
+  manningSectionSummaryPage: document.querySelector("#manningSectionSummaryPage"),
+  manningSectionSummaryChartButton: document.querySelector("#manningSectionSummaryChartButton"),
   closeManningSectionSummaryButton: document.querySelector("#closeManningSectionSummaryButton"),
   manningSectionSummaryNotice: document.querySelector("#manningSectionSummaryNotice"),
   manningSectionSummaryHead: document.querySelector("#manningSectionSummaryHead"),
   manningSectionSummaryBody: document.querySelector("#manningSectionSummaryBody"),
+  manningSectionSummaryTableView: document.querySelector("#manningSectionSummaryTableView"),
+  manningSectionSummaryChartView: document.querySelector("#manningSectionSummaryChartView"),
+  manningSummaryTotalRequired: document.querySelector("#manningSummaryTotalRequired"),
+  manningSummaryTotalActive: document.querySelector("#manningSummaryTotalActive"),
+  manningSummaryBarChart: document.querySelector("#manningSummaryBarChart"),
+  manningSummaryPieChart: document.querySelector("#manningSummaryPieChart"),
+  manningSummaryPieLegend: document.querySelector("#manningSummaryPieLegend"),
+  manningSummaryHeatmap: document.querySelector("#manningSummaryHeatmap"),
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
@@ -1245,7 +1261,6 @@ els.mikaUploadDialog.addEventListener("cancel", (event) => {
 });
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
 els.leaveSummaryDialog.addEventListener("close", applyPendingAppUpdate);
-els.manningSectionSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.idrSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.attendanceSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.tardinessSummaryDialog.addEventListener("close", applyPendingAppUpdate);
@@ -1281,12 +1296,22 @@ els.leaveSummaryButton.addEventListener("click", () => {
 els.closeLeaveSummaryButton.addEventListener("click", () =>
   els.leaveSummaryDialog.close()
 );
-els.manningSectionSummaryButton.addEventListener("click", () => {
-  renderManningSectionSummary();
-  els.manningSectionSummaryDialog.showModal();
+els.manningSectionSummaryTopButton.addEventListener("click", () => {
+  openManningSectionSummaryPage();
+});
+els.manningSectionSummaryChartButton.addEventListener("click", () => {
+  const showChart = els.manningSectionSummaryChartView.classList.contains("hidden");
+  els.manningSectionSummaryChartView.classList.toggle("hidden", !showChart);
+  els.manningSectionSummaryTableView.classList.toggle("hidden", showChart);
+  els.manningSectionSummaryChartButton.textContent =
+    showChart ? "SHOW TABLE" : "SHOW CHART";
+  els.manningSectionSummaryChartButton.setAttribute(
+    "aria-pressed",
+    String(showChart),
+  );
 });
 els.closeManningSectionSummaryButton.addEventListener("click", () =>
-  els.manningSectionSummaryDialog.close()
+  closeManningSectionSummaryPage()
 );
 els.masterlistSummaryButton.addEventListener("click", async () => {
   if (!isMasterlistTemplateSheet()) return;
@@ -1671,6 +1696,12 @@ function selectDashboardView(dashboard) {
 }
 
 function updateDashboardView(dashboard) {
+  if (state.manningSectionSummaryOpen) {
+    state.manningSectionSummaryOpen = false;
+    state.manningSummaryLoadToken += 1;
+    document.body.classList.remove("manning-summary-open");
+    els.manningSectionSummaryPage.classList.add("hidden");
+  }
   const showsData = isDataDashboard(dashboard);
   const title = dashboardTitle(dashboard);
   els.dashboardTitle.textContent = title;
@@ -1699,7 +1730,8 @@ function updateCrudControls() {
   const canAddIdr = isIdrSheet();
   const isLeaveMonitoring = isLeaveMonitoringSheet();
   const isManningTable = isManningSheet();
-  const canShowManningSectionSummary = isManningSheet();
+  const canShowManningSectionSummary = state.activeDashboard === "manning" &&
+    Boolean(state.spreadsheetId && state.sheetName);
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const hasMomColumns = isMom && getMomEditableColumnIndexes();
   const canAddRow = canEdit || canAddMasterlist || canAddIdr;
@@ -1739,11 +1771,11 @@ function updateCrudControls() {
   els.masterlistAttritionButton.disabled = !canAddMasterlist || !state.headers.length;
   els.leaveSummaryButton.classList.toggle("hidden", !isLeaveMonitoring);
   els.leaveSummaryButton.disabled = !isLeaveMonitoring || !state.headers.length;
-  els.manningSectionSummaryButton.classList.toggle(
+  els.manningSectionSummaryTopButton.classList.toggle(
     "hidden",
     !canShowManningSectionSummary,
   );
-  els.manningSectionSummaryButton.disabled =
+  els.manningSectionSummaryTopButton.disabled =
     !canShowManningSectionSummary || !state.headers.length;
   els.readOnlyNotice.classList.toggle(
     "hidden",
@@ -2513,9 +2545,10 @@ async function checkForAppAssetUpdates() {
 
 function reloadForAppUpdate() {
   if (
+    state.manningSectionSummaryOpen ||
+    state.manningSummarySaveCount > 0 ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
-    els.manningSectionSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
@@ -2538,14 +2571,15 @@ function applyPendingAppUpdate() {
   if (
     !state.appUpdatePending || state.isRefreshing || state.savingRow ||
     state.savingMikaUpload ||
+    state.manningSummarySaveCount > 0 ||
     state.deletingRow || state.savingMomRows || state.savingMomCells > 0
     || state.savingTardinessEntry || state.savingDropdownOption ||
     state.isAttendanceSummaryLoading
   ) return;
   if (
+    state.manningSectionSummaryOpen ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
-    els.manningSectionSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
@@ -2831,94 +2865,76 @@ function renderManningSectionSummary() {
   els.manningSectionSummaryNotice.classList.add("hidden");
   els.manningSectionSummaryHead.replaceChildren();
   els.manningSectionSummaryBody.replaceChildren();
+  els.manningSectionSummaryTableView.classList.add("hidden");
+  els.manningSectionSummaryChartView.classList.remove("hidden");
+  els.manningSectionSummaryChartButton.textContent = "SHOW TABLE";
+  els.manningSectionSummaryChartButton.setAttribute("aria-pressed", "true");
 
-  const columns = getManningSectionSummaryColumns();
-  if (!columns) {
+  const sectionIndex = state.headers.findIndex((header) =>
+    ["section", "sectionbldg", "areaassignmentsection", "areaassignment"]
+      .includes(normalizeHeader(header))
+  );
+  if (sectionIndex < 0) {
     els.manningSectionSummaryNotice.textContent =
-      "The summary requires SECTION (or AREA ASSIGNMENT/SECTION), SEASONAL FROM CLIENT REQ, CLIENT REQ, and ACTIVE columns.";
+      "This sheet has no section column; the saved section roster is shown.";
     els.manningSectionSummaryNotice.classList.remove("hidden");
-    return;
   }
-
-  const groups = new Map();
-  const invalidCells = [];
-  const readQuantity = (value, rowNumber, fieldLabel) => {
-    const text = String(value ?? "").trim();
-    if (!text) return 0;
-    const number = Number(text.replace(/,/g, ""));
-    if (Number.isFinite(number)) return number;
-    invalidCells.push({
-      rowNumber,
-      fieldLabel,
-    });
-    return 0;
-  };
-
-  const summaryColumns = [
-    columns.section,
-    columns.seasonalClientRequest,
-    columns.clientRequest,
-    columns.active,
-  ];
-  const summaryRows = Array.isArray(state.displayRows)
-    ? state.displayRows
-    : [];
-  summaryRows.forEach((row, rowIndex) => {
-    if (rowIndex <= columns.headerRowIndex) return;
-    const rawRow = state.rawRows[rowIndex] || [];
-    const values = summaryColumns.map((columnIndex) =>
-      rawRow[columnIndex] ?? row[columnIndex]
-    );
-    if (!values.some((value) => String(value ?? "").trim())) return;
-    const section = String(row[columns.section] ?? "").trim() ||
-      "(NO SECTION)";
-    const sectionKey = normalizeHeader(section);
-    if (!groups.has(sectionKey)) {
-      groups.set(sectionKey, {
-        section,
-        seasonalClientRequest: 0,
-        clientRequest: 0,
-        active: 0,
+  const activeBySection = new Map();
+  if (sectionIndex >= 0) {
+    state.rows.forEach((sourceRow) => {
+      const section = String(sourceRow[sectionIndex] ?? "").trim();
+      if (!section) return;
+      const key = normalizeHeader(section);
+      const existing = activeBySection.get(key);
+      activeBySection.set(key, {
+        section: existing?.section || section,
+        active: (existing?.active || 0) + 1,
       });
-    }
-    const group = groups.get(sectionKey);
-    group.seasonalClientRequest += readQuantity(
-      values[1],
-      rowIndex + 1,
-      "SEASONAL FROM CLIENT REQ",
-    );
-    group.clientRequest += readQuantity(
-      values[2],
-      rowIndex + 1,
-      "CLIENT REQ",
-    );
-    group.active += readQuantity(
-      values[3],
-      rowIndex + 1,
-      "ACTIVE",
-    );
+    });
+  }
+  const baselineSections = [
+    ["COMPLIANCE", 2],
+    ["COMPLIANCE - RELIEVER", 1],
+    ["COORDINATOR", 4],
+    ["CROSS TRAINEE - PM", 2],
+    ["FG", 30],
+    ["FG-SANDOVAL", 16],
+    ["FLO", 24],
+    ["FLO - BUFFER", 5],
+    ["PM", 19],
+    ["PRE-WEIGHING", 2],
+    ["RAW MAT", 13],
+    ["RELIEVER - GEN WORKER", 7],
+    ["SALES", 3],
+    ["Transport", 19],
+    ["WASHING AREA", 8],
+    ["WIP", 37],
+    ["WIP - SEASONAL", 5],
+  ];
+  // Keep the requested section roster visible; live counts override the reference values.
+  const baselineKeys = new Set(baselineSections.map(([section]) => normalizeHeader(section)));
+  const rows = baselineSections.map(([section, fallbackActive]) => [
+    section,
+    "",
+    "",
+    "",
+    "",
+    activeBySection.get(normalizeHeader(section))?.active ?? fallbackActive,
+    "",
+  ]);
+  [...activeBySection.values()]
+    .filter(({ section }) => !baselineKeys.has(normalizeHeader(section)))
+    .sort((first, second) => first.section.localeCompare(second.section))
+    .forEach(({ section, active }) => rows.push([section, "", "", "", "", active, ""]));
+  const savedEdits = state.manningSummaryEdits;
+  rows.forEach((row) => {
+    const saved = savedEdits[normalizeHeader(row[0])];
+    if (!saved || typeof saved !== "object") return;
+    [1, 2, 3, 4, 6].forEach((fieldIndex) => {
+      if (typeof saved[fieldIndex] === "string") row[fieldIndex] = saved[fieldIndex];
+    });
   });
 
-  if (invalidCells.length) {
-    const details = [...new Set(invalidCells.map(({ rowNumber, fieldLabel }) =>
-      `${fieldLabel} at row ${rowNumber}`
-    ))];
-    const shownDetails = details.slice(0, 5).join(", ");
-    const additionalCount = details.length - 5;
-    els.manningSectionSummaryNotice.textContent =
-      `Cannot calculate the summary: non-numeric values found in ${shownDetails}${
-        additionalCount > 0 ? `, and ${additionalCount} more` : ""
-      }.`;
-    els.manningSectionSummaryNotice.classList.remove("hidden");
-    return;
-  }
-
-  const roundQuantity = (value) => Math.round(value * 1e6) / 1e6;
-  const formatQuantity = (value) =>
-    new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 })
-      .format(roundQuantity(value));
-  const getStatus = (lacking) =>
-    Math.abs(lacking) < 1e-6 ? "COMPLETED" : "LACKING / PENDING";
   const appendCell = (row, value, isHeader = false) => {
     const cell = document.createElement(isHeader ? "th" : "td");
     if (isHeader) cell.scope = "col";
@@ -2926,66 +2942,418 @@ function renderManningSectionSummary() {
     row.appendChild(cell);
     return cell;
   };
-  const headerRow = document.createElement("tr");
+  const header = document.createElement("tr");
   [
     "SECTION",
+    "ASSIGNED COORDINATOR",
+    "TRAINING COOR",
     "SEASONAL FROM CLIENT REQ",
     "CLIENT REQ",
-    "TOTAL REQUIRED",
     "ACTIVE",
     "LACKING",
     "STATUS",
-  ].forEach((label) => appendCell(headerRow, label, true));
-  els.manningSectionSummaryHead.appendChild(headerRow);
+    "NAME OF RELIEVER",
+  ].forEach((label) => appendCell(header, label, true));
+  els.manningSectionSummaryHead.appendChild(header);
 
-  let seasonalClientRequestTotal = 0;
-  let clientRequestTotal = 0;
-  let activeTotal = 0;
-  const sortedGroups = [...groups.values()].sort((first, second) =>
-    first.section.localeCompare(second.section, undefined, {
-      sensitivity: "base",
-    })
-  );
-  const renderRow = (section, seasonalClientRequest, clientRequest, active, isTotal = false) => {
-    const totalRequired = roundQuantity(
-      seasonalClientRequest + clientRequest,
-    );
-    const lacking = roundQuantity(totalRequired - active);
-    const row = document.createElement("tr");
-    if (isTotal) row.className = "manning-section-summary-total-row";
-    appendCell(row, section);
-    appendCell(row, formatQuantity(seasonalClientRequest));
-    appendCell(row, formatQuantity(clientRequest));
-    appendCell(row, formatQuantity(totalRequired));
-    appendCell(row, formatQuantity(active));
-    appendCell(row, formatQuantity(lacking));
-    const statusCell = appendCell(row, getStatus(lacking));
-    statusCell.classList.add(
-      getStatus(lacking) === "COMPLETED"
-        ? "manning-section-summary-completed"
-        : "manning-section-summary-pending",
-    );
-    return row;
+  const save = () => {
+    try {
+      const edits = {};
+      rows.forEach((item) => {
+        edits[normalizeHeader(item[0])] = {
+          1: item[1],
+          2: item[2],
+          3: item[3],
+          4: item[4],
+          6: item[6],
+        };
+      });
+      state.manningSummaryEdits = edits;
+      saveManningSummaryEdits(edits);
+    } catch (error) {
+      console.error("Could not prepare shared Manning summary edits:", error);
+      els.manningSectionSummaryNotice.textContent =
+        "Could not prepare the shared summary edits.";
+      els.manningSectionSummaryNotice.classList.remove("hidden");
+    }
   };
-
-  sortedGroups.forEach((group) => {
-    seasonalClientRequestTotal += group.seasonalClientRequest;
-    clientRequestTotal += group.clientRequest;
-    activeTotal += group.active;
-    els.manningSectionSummaryBody.appendChild(renderRow(
-      group.section,
-      group.seasonalClientRequest,
-      group.clientRequest,
-      group.active,
-    ));
+  rows.forEach((item) => {
+    const row = document.createElement("tr");
+    appendCell(row, item[0]);
+    [1, 2, 3, 4].forEach((fieldIndex) => {
+      const cell = document.createElement("td");
+      const input = document.createElement("input");
+      input.type = fieldIndex >= 3 ? "number" : "text";
+      input.disabled = state.manningSummaryLoadFailed;
+      input.min = "0";
+      input.step = "any";
+      input.value = String(item[fieldIndex] ?? "");
+      if (input.type === "text") input.value = input.value.toUpperCase();
+      input.addEventListener("input", () => {
+        if (input.type === "text") input.value = input.value.toUpperCase();
+        item[fieldIndex] = input.value;
+        const lacking = Number(item[3] || 0) + Number(item[4] || 0) - Number(item[5] || 0);
+        row.children[6].textContent = String(lacking);
+        row.children[7].textContent = lacking === 0 ? "COMPLETE" : "LACKING / PENDING";
+        row.children[7].className = lacking === 0
+          ? "manning-section-summary-completed"
+          : "manning-section-summary-pending";
+        renderManningSectionSummaryChart(rows);
+      });
+      input.addEventListener("change", save);
+      cell.appendChild(input);
+      row.appendChild(cell);
+    });
+    appendCell(row, item[5]);
+    const lacking = Number(item[3] || 0) + Number(item[4] || 0) - Number(item[5] || 0);
+    appendCell(row, lacking);
+    const statusCell = appendCell(row, lacking === 0 ? "COMPLETE" : "LACKING / PENDING");
+    statusCell.className = lacking === 0
+      ? "manning-section-summary-completed"
+      : "manning-section-summary-pending";
+    const relieverCell = document.createElement("td");
+    const reliever = document.createElement("input");
+    reliever.type = "text";
+    reliever.disabled = state.manningSummaryLoadFailed;
+    reliever.value = String(item[6] ?? "").toUpperCase();
+    reliever.addEventListener("input", () => {
+      reliever.value = reliever.value.toUpperCase();
+      item[6] = reliever.value;
+    });
+    reliever.addEventListener("change", save);
+    relieverCell.appendChild(reliever);
+    row.appendChild(relieverCell);
+    els.manningSectionSummaryBody.appendChild(row);
   });
-  els.manningSectionSummaryBody.appendChild(renderRow(
-    "TOTAL",
-    seasonalClientRequestTotal,
-    clientRequestTotal,
-    activeTotal,
-    true,
-  ));
+  renderManningSectionSummaryChart(rows);
+}
+
+function renderManningSectionSummaryChart(rows) {
+  const svgNamespace = "http://www.w3.org/2000/svg";
+  const getNumber = (value) => {
+    const number = Number(String(value ?? "").replace(/,/g, ""));
+    return Number.isFinite(number) ? number : 0;
+  };
+  const metrics = rows.map((item) => ({
+    section: String(item[0]),
+    seasonal: getNumber(item[3]),
+    client: getNumber(item[4]),
+    required: getNumber(item[3]) + getNumber(item[4]),
+    active: getNumber(item[5]),
+    lacking: getNumber(item[3]) + getNumber(item[4]) - getNumber(item[5]),
+  }));
+  const format = (value) => new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: 2,
+  }).format(value);
+  els.manningSummaryTotalRequired.textContent = format(
+    metrics.reduce((total, item) => total + item.required, 0),
+  );
+  els.manningSummaryTotalActive.textContent = format(
+    metrics.reduce((total, item) => total + item.active, 0),
+  );
+
+  const largestValue = Math.max(
+    1,
+    ...metrics.flatMap(({ required, active }) => [required, active]),
+  );
+  const maxValue = Math.max(10, Math.ceil(largestValue / 10) * 10);
+  const chartWidth = Math.max(900, metrics.length * 62 + 80);
+  const left = 48;
+  const right = 28;
+  const top = 42;
+  const plotHeight = 235;
+  const bottom = 128;
+  const chartHeight = top + plotHeight + bottom;
+  const plotWidth = chartWidth - left - right;
+  const groupWidth = plotWidth / Math.max(metrics.length, 1);
+  const barWidth = Math.min(18, groupWidth * 0.3);
+  const barDepth = 6;
+  const pairGap = 5;
+  const barSvg = document.createElementNS(svgNamespace, "svg");
+  barSvg.classList.add("manning-summary-bar-svg");
+  barSvg.setAttribute("viewBox", `0 0 ${chartWidth} ${chartHeight}`);
+  barSvg.setAttribute("role", "img");
+  barSvg.setAttribute("aria-label", "Required and active staffing by section");
+  const addBarElement = (tagName, attributes, text = "") => {
+    const element = document.createElementNS(svgNamespace, tagName);
+    Object.entries(attributes).forEach(([name, value]) =>
+      element.setAttribute(name, String(value))
+    );
+    if (text) element.textContent = text;
+    barSvg.appendChild(element);
+    return element;
+  };
+  addBarElement("text", {
+    x: left,
+    y: 16,
+    class: "bar-heading",
+  }, "EMPLOYEE COUNT");
+  for (let tick = 0; tick <= 4; tick += 1) {
+    const value = (maxValue / 4) * tick;
+    const y = top + plotHeight - (plotHeight / 4) * tick;
+    addBarElement("line", {
+      x1: left,
+      y1: y,
+      x2: chartWidth - right,
+      y2: y,
+      class: "bar-grid-line",
+    });
+    addBarElement("text", {
+      x: left - 8,
+      y: y + 3,
+      "text-anchor": "end",
+      class: "bar-axis-label",
+    }, format(value));
+  }
+  metrics.forEach(({ section, required, active }, index) => {
+    const centerX = left + groupWidth * (index + 0.5);
+    const pairWidth = barWidth * 2 + pairGap;
+    const baseY = top + plotHeight;
+    [
+      { label: "Required", value: required, className: "required" },
+      { label: "Active", value: active, className: "active" },
+    ].forEach((bar, seriesIndex) => {
+      const x = centerX - pairWidth / 2 +
+        seriesIndex * (barWidth + pairGap);
+      const barHeight = (bar.value / maxValue) * plotHeight;
+      const y = baseY - barHeight;
+      if (barHeight > 0) {
+        addBarElement("path", {
+          d: `M ${x + barWidth} ${y} L ${x + barWidth + barDepth} ${y - barDepth} L ${x + barWidth + barDepth} ${baseY - barDepth} L ${x + barWidth} ${baseY} Z`,
+          class: `bar-side ${bar.className}`,
+        });
+        addBarElement("path", {
+          d: `M ${x} ${y} L ${x + barDepth} ${y - barDepth} L ${x + barWidth + barDepth} ${y - barDepth} L ${x + barWidth} ${y} Z`,
+          class: `bar-top ${bar.className}`,
+        });
+        const rect = addBarElement("rect", {
+          x,
+          y,
+          width: barWidth,
+          height: barHeight,
+          class: `bar-fill ${bar.className}`,
+        });
+        const title = document.createElementNS(svgNamespace, "title");
+        title.textContent = `${section} - ${bar.label}: ${format(bar.value)}`;
+        rect.appendChild(title);
+      }
+      addBarElement("text", {
+        x: x + (barWidth + barDepth) / 2,
+        y: Math.max(barHeight ? y - 5 : baseY - 5, top - 4),
+        "text-anchor": "middle",
+        class: "bar-value",
+      }, format(bar.value));
+    });
+    const labelX = centerX + groupWidth * 0.36;
+    const labelY = baseY + 18;
+    addBarElement("text", {
+      x: labelX,
+      y: labelY,
+      transform: `rotate(-52 ${labelX} ${labelY})`,
+      "text-anchor": "end",
+      class: "bar-section-label",
+    }, section);
+  });
+  els.manningSummaryBarChart.replaceChildren(barSvg);
+
+  const completeCount = metrics.filter(({ lacking }) => lacking === 0).length;
+  const pendingCount = metrics.length - completeCount;
+  const totalSections = Math.max(metrics.length, 1);
+  const pieSize = 220;
+  const center = pieSize / 2;
+  const radius = 82;
+  const pieSvg = document.createElementNS(svgNamespace, "svg");
+  pieSvg.setAttribute("viewBox", `0 0 ${pieSize} ${pieSize}`);
+  pieSvg.setAttribute("role", "img");
+  pieSvg.setAttribute(
+    "aria-label",
+    `${completeCount} complete sections, ${pendingCount} lacking or pending sections`,
+  );
+  const slices = [
+    { label: "COMPLETE", count: completeCount, color: "#1d9a72" },
+    { label: "LACKING / PENDING", count: pendingCount, color: "#f07836" },
+  ];
+  let angle = -Math.PI / 2;
+  slices.forEach(({ label, count, color }) => {
+    if (!count) return;
+    const nextAngle = angle + (count / totalSections) * Math.PI * 2;
+    const startX = center + radius * Math.cos(angle);
+    const startY = center + radius * Math.sin(angle);
+    const endX = center + radius * Math.cos(nextAngle);
+    const endY = center + radius * Math.sin(nextAngle);
+    const largeArc = nextAngle - angle > Math.PI ? 1 : 0;
+    const path = document.createElementNS(svgNamespace, "path");
+    path.setAttribute(
+      "d",
+      `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`,
+    );
+    path.setAttribute("fill", color);
+    path.setAttribute("stroke", "#fff");
+    path.setAttribute("stroke-width", "2");
+    const title = document.createElementNS(svgNamespace, "title");
+    title.textContent = `${label}: ${count}`;
+    path.appendChild(title);
+    pieSvg.appendChild(path);
+    angle = nextAngle;
+  });
+  els.manningSummaryPieChart.replaceChildren(pieSvg);
+  els.manningSummaryPieLegend.replaceChildren();
+  slices.forEach(({ label, count, color }) => {
+    const item = document.createElement("div");
+    item.className = "manning-summary-pie-legend-item";
+    const swatch = document.createElement("i");
+    swatch.style.backgroundColor = color;
+    const labelElement = document.createElement("span");
+    labelElement.textContent = label;
+    const countElement = document.createElement("strong");
+    countElement.textContent =
+      `${count} (${Math.round((count / totalSections) * 100)}%)`;
+    item.append(swatch, labelElement, countElement);
+    els.manningSummaryPieLegend.appendChild(item);
+  });
+
+  const heatmap = document.createElement("table");
+  heatmap.className = "manning-summary-heatmap-table";
+  const heatmapHead = document.createElement("thead");
+  const headingRow = document.createElement("tr");
+  ["SECTION", "SEASONAL", "CLIENT REQ", "ACTIVE", "LACKING"].forEach((label) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    headingRow.appendChild(cell);
+  });
+  heatmapHead.appendChild(headingRow);
+  heatmap.appendChild(heatmapHead);
+  const heatmapBody = document.createElement("tbody");
+  const columns = ["seasonal", "client", "active", "lacking"];
+  const columnMaxima = columns.map((key) =>
+    Math.max(1, ...metrics.map((item) => Math.abs(item[key])))
+  );
+  metrics.forEach((item) => {
+    const row = document.createElement("tr");
+    const sectionCell = document.createElement("th");
+    sectionCell.scope = "row";
+    sectionCell.textContent = item.section;
+    row.appendChild(sectionCell);
+    columns.forEach((key, index) => {
+      const value = item[key];
+      const intensity = Math.abs(value) / columnMaxima[index];
+      const cell = document.createElement("td");
+      cell.textContent = format(value);
+      if (key === "lacking") {
+        const color = value > 0
+          ? [240, 120, 54]
+          : value < 0
+          ? [59, 111, 196]
+          : [29, 154, 114];
+        cell.style.backgroundColor =
+          `rgba(${color.join(",")},${0.1 + intensity * 0.48})`;
+      } else {
+        cell.style.backgroundColor =
+          `rgba(59,111,196,${0.08 + intensity * 0.42})`;
+      }
+      row.appendChild(cell);
+    });
+    heatmapBody.appendChild(row);
+  });
+  heatmap.appendChild(heatmapBody);
+  els.manningSummaryHeatmap.replaceChildren(heatmap);
+}
+
+function getLegacyManningSummaryEdits() {
+  const storageKey = `manning-summary:${state.profile?.username || "user"}:${state.spreadsheetId || "sheet"}:${state.sheetName || ""}`;
+  const saved = localStorage.getItem(storageKey);
+  if (!saved) return null;
+  const parsed = JSON.parse(saved);
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? parsed
+    : null;
+}
+
+function saveManningSummaryEdits(edits) {
+  const version = ++state.manningSummarySaveVersion;
+  state.manningSummarySaveCount += 1;
+  state.manningSummarySaveQueue = state.manningSummarySaveQueue
+    .catch(() => {})
+    .then(async () => {
+      try {
+        await api("manningSummarySave", { summary: edits });
+        if (version === state.manningSummarySaveVersion) {
+          els.manningSectionSummaryNotice.textContent =
+            "Shared summary saved.";
+          els.manningSectionSummaryNotice.classList.remove("hidden");
+        }
+      } catch (error) {
+        console.error("Could not save shared Manning summary:", error);
+        if (version === state.manningSummarySaveVersion) {
+          els.manningSectionSummaryNotice.textContent =
+            `Could not save the shared summary. ${error.message || ""}`.trim();
+          els.manningSectionSummaryNotice.classList.remove("hidden");
+        }
+      } finally {
+        state.manningSummarySaveCount -= 1;
+        applyPendingAppUpdate();
+      }
+    });
+}
+
+async function openManningSectionSummaryPage() {
+  const loadToken = ++state.manningSummaryLoadToken;
+  state.manningSectionSummaryOpen = true;
+  document.body.classList.add("manning-summary-open");
+  els.manningDashboardView.classList.add("hidden");
+  els.comingSoonView.classList.add("hidden");
+  els.manningSectionSummaryPage.classList.remove("hidden");
+  els.manningSectionSummaryNotice.textContent = "Loading shared summary...";
+  els.manningSectionSummaryNotice.classList.remove("hidden");
+  els.manningSectionSummaryTableView.classList.add("hidden");
+  els.manningSectionSummaryChartView.classList.add("hidden");
+  els.manningSectionSummaryChartButton.disabled = true;
+  try {
+    const result = await api("manningSummaryLoad");
+    if (loadToken !== state.manningSummaryLoadToken) return;
+    state.manningSummaryLoadFailed = false;
+    const saved = result?.summary;
+    state.manningSummaryEdits = saved && typeof saved === "object" &&
+        !Array.isArray(saved)
+      ? saved
+      : {};
+    if (!Object.keys(state.manningSummaryEdits).length) {
+      const legacyEdits = getLegacyManningSummaryEdits();
+      if (legacyEdits && Object.keys(legacyEdits).length) {
+        state.manningSummaryEdits = legacyEdits;
+        await api("manningSummarySave", { summary: legacyEdits });
+      }
+    }
+    if (loadToken !== state.manningSummaryLoadToken) return;
+    renderManningSectionSummary();
+  } catch (error) {
+    console.error("Could not load shared Manning summary:", error);
+    if (loadToken !== state.manningSummaryLoadToken) return;
+    state.manningSummaryLoadFailed = true;
+    state.manningSummaryEdits = {};
+    renderManningSectionSummary();
+    els.manningSectionSummaryNotice.textContent =
+      `Could not load the shared summary. ${error.message || ""}`.trim();
+    els.manningSectionSummaryNotice.classList.remove("hidden");
+  } finally {
+    if (loadToken === state.manningSummaryLoadToken) {
+      els.manningSectionSummaryChartButton.disabled = false;
+    }
+  }
+}
+
+function closeManningSectionSummaryPage() {
+  state.manningSectionSummaryOpen = false;
+  state.manningSummaryLoadToken += 1;
+  document.body.classList.remove("manning-summary-open");
+  els.manningSectionSummaryPage.classList.add("hidden");
+  if (isDataDashboard(state.activeDashboard)) {
+    els.manningDashboardView.classList.remove("hidden");
+  } else {
+    els.comingSoonView.classList.remove("hidden");
+  }
+  applyPendingAppUpdate();
 }
 
 function renderTardinessSummary(rows) {
@@ -8688,36 +9056,6 @@ function isManningSheet() {
   const sheetName = normalizeHeader(state.sheetName);
   return state.activeDashboard === "manning" &&
     (sheetName === "manning" || sheetName === "manningsheet");
-}
-
-function getManningSectionSummaryColumns() {
-  if (!isManningSheet()) return null;
-  const rows = Array.isArray(state.displayRows) && state.displayRows.length
-    ? state.displayRows
-    : [state.headers];
-  const findRowIndex = (headerRow, aliases) => headerRow.findIndex((header) =>
-    aliases.includes(normalizeHeader(header))
-  );
-  for (let headerRowIndex = 0; headerRowIndex < rows.length; headerRowIndex++) {
-    const headerRow = rows[headerRowIndex] || [];
-    const indexes = {
-      section: findRowIndex(headerRow, [
-        "section",
-        "sectionbldg",
-        "areaassignmentsection",
-        "areaassignment",
-      ]),
-      seasonalClientRequest: findRowIndex(headerRow, [
-        "seasonalfromclientreq",
-      ]),
-      clientRequest: findRowIndex(headerRow, ["clientreq"]),
-      active: findRowIndex(headerRow, ["active"]),
-    };
-    if (Object.values(indexes).every((index) => index >= 0)) {
-      return { ...indexes, headerRowIndex };
-    }
-  }
-  return null;
 }
 
 function isManningCrossTrainingSheet() {

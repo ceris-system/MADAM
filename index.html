@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v107" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v116" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -127,6 +127,7 @@
           <svg viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a5 5 0 1 0 4.58 7l1.8 1.8A7 7 0 1 1 12 5z" /></svg>
           <span id="refreshButtonLabel">Refresh</span>
         </button>
+        <button id="manningSectionSummaryTopButton" class="secondary-button hidden" type="button">SUMMARY</button>
       </section>
 
       <section class="stats-grid">
@@ -426,7 +427,6 @@
               <button id="masterlistSummaryButton" class="secondary-button compact hidden" type="button" disabled>SUMMARY</button>
               <button id="masterlistAttritionButton" class="secondary-button compact hidden" type="button" disabled>ATTRITION</button>
               <button id="leaveSummaryButton" class="secondary-button compact hidden" type="button" aria-haspopup="dialog">SUMMARY</button>
-              <button id="manningSectionSummaryButton" class="secondary-button compact hidden" type="button" aria-haspopup="dialog">SUMMARY</button>
               <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
               <button id="idrSummaryButton" class="secondary-button compact hidden" type="button">IDR SUMMARY</button>
             </div>
@@ -511,21 +511,58 @@
           </section>
         </section>
       </dialog>
-      <dialog id="manningSectionSummaryDialog" class="summary-report-dialog" aria-labelledby="manningSectionSummaryTitle">
+      <section id="manningSectionSummaryPage" class="manning-section-summary-page hidden" aria-labelledby="manningSectionSummaryTitle">
         <header class="summary-report-dialog-header">
           <h2 id="manningSectionSummaryTitle">MANNING SECTION SUMMARY</h2>
-          <button id="closeManningSectionSummaryButton" class="secondary-button compact" type="button">Close</button>
+          <div class="manning-section-summary-actions">
+            <button id="manningSectionSummaryChartButton" class="secondary-button compact" type="button" aria-controls="manningSectionSummaryChartView">SHOW CHART</button>
+            <button id="closeManningSectionSummaryButton" class="secondary-button compact" type="button">BACK TO DASHBOARD</button>
+          </div>
         </header>
         <section class="summary-report-panel manning-section-summary-panel" aria-label="Manning totals by section">
           <p id="manningSectionSummaryNotice" class="summary-report-notice hidden" role="status"></p>
-          <div class="summary-report-table-scroll">
+          <div id="manningSectionSummaryTableView" class="summary-report-table-scroll">
             <table class="summary-report-table manning-section-summary-table">
               <thead id="manningSectionSummaryHead"></thead>
               <tbody id="manningSectionSummaryBody"></tbody>
             </table>
           </div>
+          <div id="manningSectionSummaryChartView" class="manning-section-summary-chart-view hidden" aria-label="Active compared with required staffing by section">
+            <div id="manningSectionSummaryChart" class="manning-section-summary-chart">
+              <div class="manning-section-summary-dashboard">
+                <section class="manning-summary-kpis" aria-label="Staffing totals">
+                  <article class="manning-summary-kpi">
+                    <span>TOTAL REQUIRED</span>
+                    <strong id="manningSummaryTotalRequired">0</strong>
+                  </article>
+                  <article class="manning-summary-kpi">
+                    <span>TOTAL ACTIVE</span>
+                    <strong id="manningSummaryTotalActive">0</strong>
+                  </article>
+                </section>
+                <section class="manning-summary-panel manning-summary-bar-panel">
+                  <h3>ACTIVE VS REQUIRED</h3>
+                  <div class="manning-summary-bar-legend">
+                    <span><i class="required"></i> Required</span>
+                    <span><i class="active"></i> Active</span>
+                  </div>
+                  <div id="manningSummaryBarChart" class="manning-summary-bar-chart"></div>
+                </section>
+                <section class="manning-summary-panel manning-summary-pie-panel">
+                  <h3>SECTION STATUS</h3>
+                  <div class="manning-summary-pie-content">
+                    <div id="manningSummaryPieChart" class="manning-summary-pie-chart"></div>
+                    <div id="manningSummaryPieLegend" class="manning-summary-pie-legend"></div>
+                  </div>
+                </section>
+                <section class="manning-summary-panel manning-summary-heatmap-panel">
+                  <h3>STAFFING BY SECTION</h3>
+                  <div id="manningSummaryHeatmap" class="manning-summary-heatmap"></div>
+                </section>
+              </div>
+          </div>
         </section>
-      </dialog>
+      </section>
       <dialog id="summaryReportDialog" class="summary-report-dialog" aria-labelledby="summaryReportDialogTitle">
         <header class="summary-report-dialog-header">
           <h2 id="summaryReportDialogTitle">SUMMARY REPORT</h2>
@@ -985,6 +1022,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v211"></script>
+    <script src="app.js?v=pwa-v228"></script>
   </body>
 </html>

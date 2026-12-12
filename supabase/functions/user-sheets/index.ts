@@ -460,6 +460,62 @@ function normalizeHeader(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function validateManningSummary(
+  value: unknown,
+): Record<string, Record<string, string>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new HttpError(400, "The shared Manning summary must be an object.");
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > 100) {
+    throw new HttpError(400, "The shared Manning summary has too many sections.");
+  }
+  const allowedFields = new Set(["1", "2", "3", "4", "6"]);
+  const numberFields = new Set(["3", "4"]);
+  const summary: Record<string, Record<string, string>> = {};
+  for (const [section, rawFields] of entries) {
+    if (
+      !section || section.length > 120 || normalizeHeader(section) !== section ||
+      !rawFields || typeof rawFields !== "object" || Array.isArray(rawFields)
+    ) {
+      throw new HttpError(
+        400,
+        "The shared Manning summary contains an invalid section.",
+      );
+    }
+    const fields: Record<string, string> = {};
+    for (const [field, rawValue] of Object.entries(
+      rawFields as Record<string, unknown>,
+    )) {
+      if (
+        !allowedFields.has(field) || typeof rawValue !== "string" ||
+        rawValue.length > 200
+      ) {
+        throw new HttpError(
+          400,
+          "The shared Manning summary contains an invalid field.",
+        );
+      }
+      const fieldValue = rawValue.trim();
+      if (numberFields.has(field) && fieldValue) {
+        const quantity = Number(fieldValue.replace(/,/g, ""));
+        if (!Number.isFinite(quantity) || quantity < 0) {
+          throw new HttpError(400, "Required quantities must be non-negative numbers.");
+        }
+      }
+      if (numberFields.has(field)) {
+        fields[field] = fieldValue
+          ? String(Number(fieldValue.replace(/,/g, "")))
+          : "";
+      } else {
+        fields[field] = fieldValue.toUpperCase();
+      }
+    }
+    summary[section] = fields;
+  }
+  return summary;
+}
+
 async function getDashboardDropdownOptions(
   category: string,
   spreadsheetId: string,
@@ -1927,6 +1983,8 @@ Deno.serve(async (request: Request) => {
         "dropdownOptions",
         "dropdownOptionAdd",
         "dropdownOptionDelete",
+        "manningSummaryLoad",
+        "manningSummarySave",
         "append",
         "update",
         "delete",
@@ -1959,6 +2017,34 @@ Deno.serve(async (request: Request) => {
         .includes(action)
     ) {
       throw new HttpError(400, "Unsupported spreadsheet action.");
+    }
+    if (action === "manningSummaryLoad") {
+      const { data, error } = await adminClient
+        .from("shared_manning_summaries")
+        .select("summary")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (error) {
+        throw new HttpError(500, "Could not load the shared Manning summary.");
+      }
+      return jsonResponse({ summary: data?.summary || {} });
+    }
+    if (action === "manningSummarySave") {
+      const summary = validateManningSummary(body.summary);
+      if (JSON.stringify(summary).length > 100_000) {
+        throw new HttpError(400, "The shared Manning summary is too large.");
+      }
+      const { error } = await adminClient
+        .from("shared_manning_summaries")
+        .upsert({
+          user_id: user.id,
+          summary,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: "user_id" });
+      if (error) {
+        throw new HttpError(500, "Could not save the shared Manning summary.");
+      }
+      return jsonResponse({ saved: true });
     }
     if (
       action === "dropdownOptions" ||
